@@ -746,6 +746,33 @@ function booleanLike(value: unknown) {
   return Boolean(value);
 }
 
+export function isPaidPublication(p: Publication | null | undefined): boolean {
+  if (!p) return false;
+  const fields = (p.fields && typeof p.fields === "object" ? p.fields : {}) as Record<string, any>;
+
+  // 1. Explícito en fields (configurado por admin o flujo de pago)
+  if (fields.isPaid === true || fields.isPaid === "true" || fields.isPaid === 1 || fields.isPaid === "1") return true;
+  if (fields.billingType === "paga" || fields.billingType === "paid") return true;
+  if (fields.isPaid === false || fields.isPaid === "false" || fields.billingType === "gratis" || fields.billingType === "free") return false;
+
+  // 2. Pagos aprobados en base de datos
+  const payments = (p as any).payments;
+  if (Array.isArray(payments) && payments.some((pm: any) => {
+    const st = String(pm?.status ?? "").toLowerCase();
+    return st === "paid" || st === "completed";
+  })) {
+    return true;
+  }
+
+  // 3. Planes de pago activos solicitados por oferentes o partners
+  const plan = String(fields.publicationPlan ?? fields.requestedPlan ?? fields.planType ?? "").toLowerCase();
+  if (["featured", "featured_120d", "monthly", "featured_monthly"].some((pl) => plan.includes(pl))) {
+    return true;
+  }
+
+  return false;
+}
+
 function isActivePublicationLifecycle(status: unknown) {
   const normalized = normalizeLifecycleStatus(status);
   return ["active", "activo", "published", "publicado"].includes(normalized);
@@ -1357,6 +1384,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [publicationSearch, setPublicationSearch] = useState("");
   const [publicationTypeFilter, setPublicationTypeFilter] = useState<"todas" | "publicacion" | "prestacion">("todas");
   const [publicationFeatureFilter, setPublicationFeatureFilter] = useState<"todas" | "destacadas" | "partner">("todas");
+  const [publicationCountryFilter, setPublicationCountryFilter] = useState<string>("todos");
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
   const publicationsListContainerRef = useRef<HTMLDivElement | null>(null);
   const [feedbackSearch, setFeedbackSearch] = useState("");
@@ -1546,6 +1574,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [pStatus, setPStatus] = useState("active");
   const [pFeatured, setPFeatured] = useState(false);
   const [pPartner, setPPartner] = useState(false);
+  const [pIsPaid, setPIsPaid] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [pCategory, setPCategory] = useState("");
@@ -2911,6 +2940,8 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       website: pWebsite || null,
       fields: {
         ...pFieldsBase,
+        isPaid: pIsPaid,
+        billingType: pIsPaid ? "paga" : "gratis",
         partner: pPartner,
         providerEmail: pProviderEmail || null,
         locationAddress: pLocationAddress || null,
@@ -3031,6 +3062,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setPProviderEmail("");
       setPFeatured(false);
       setPPartner(false);
+      setPIsPaid(false);
       setEditingId(null);
       setPCategory("");
       setPCategoryI18n(null);
@@ -4351,6 +4383,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPStatus(pub.status ?? "active");
     setPFeatured(Boolean(pub.featured));
     setPPartner(Boolean((pub.fields as any)?.partner));
+    setPIsPaid(isPaidPublication(pub));
     setPCategory(pub.category ?? "");
     setPCategoryI18n(pub.categoryI18n ?? null);
     setPSubcategory(pub.subcategory ?? "");
@@ -4678,6 +4711,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPStatus("draft");
     setPFeatured(false);
     setPPartner(false);
+    setPIsPaid(false);
     setPTitleI18n((prev) => ({ ...prev, es: `${String(prev.es ?? pub.title ?? "").trim()} (copia)` }));
     setPTitle((prev) => `${String(prev || pub.title || "").trim()} (copia)`);
       setSaveMessage("Copia cargada. Editá los campos necesarios y guardá como nueva publicación.");
@@ -4697,6 +4731,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPStatus("active");
     setPFeatured(false);
     setPPartner(false);
+    setPIsPaid(false);
     setPCategory("");
     setPCategoryI18n(null);
     setPSubcategory("");
@@ -5590,11 +5625,8 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setHomeHowSaveMessage("No se pudo guardar. Intenta nuevamente.");
     } finally { setHomeHowSaving(false); }
   };
-  const paidPublications = publications.filter((item) => {
-    const value = String(item.price ?? "").trim();
-    return Boolean(value) && value !== "0";
-  });
-  const freePublicationsList = publications.filter((item) => !String(item.price ?? "").trim() || item.price === "0");
+  const paidPublications = publications.filter((item) => !isHomeHowPublication(item) && isPaidPublication(item));
+  const freePublicationsList = publications.filter((item) => !isHomeHowPublication(item) && !isPaidPublication(item));
   const freePublications = freePublicationsList.length;
 
   const userOferentes = travelServices.filter((item) => String(item.taxonomyType ?? "").toLowerCase() === "oferente");
@@ -5641,7 +5673,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       item: publication,
       category: normalize(String(publication.category ?? "")),
       subcategory: normalize(String(publication.subcategory ?? "")),
-      paid: Boolean(String(publication.price ?? "").trim() && publication.price !== "0"),
+      paid: isPaidPublication(publication),
       destination: firstNonEmpty(publication.country, publication.headquarterCountry),
     }));
 
@@ -5729,7 +5761,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       keys.forEach((key) => {
         const current = map.get(key) ?? { total: 0, paid: 0, free: 0, visits: 0 };
         current.total += 1;
-        if (String(publication.price ?? "").trim() && publication.price !== "0") current.paid += 1;
+        if (isPaidPublication(publication)) current.paid += 1;
         else current.free += 1;
         map.set(key, current);
       });
@@ -5929,17 +5961,17 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     () =>
       seriesFromDates(
         toDates(
-          dashboardPublicationHistory
-            .filter((item) => Boolean(String(item.price ?? "").trim()) && item.price !== "0")
+          publications
+            .filter((item) => !isHomeHowPublication(item) && isPaidPublication(item))
             .map((item) => item.createdAt)
         ),
         toDates(
-          dashboardPublicationHistory
-            .filter((item) => !String(item.price ?? "").trim() || item.price === "0")
+          publications
+            .filter((item) => !isHomeHowPublication(item) && !isPaidPublication(item))
             .map((item) => item.createdAt)
         )
-    ),
-    [dashboardPublicationHistory]
+      ),
+    [publications]
   );
   const feedbackReports = useMemo(
     () => reports.filter(isFeedbackReport),
@@ -6352,8 +6384,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const selectedPlanRaw = String(extra.requestedPlan ?? extra.publicationPlan ?? selected.publicationPlan ?? "").trim().toLowerCase();
     const isSelectedPaidPlan = ["featured", "featured_120d", "monthly", "featured_monthly"].includes(selectedPlanRaw);
     const isPartnerPromo = extra.promoMeta && typeof extra.promoMeta === "object" && (extra.promoMeta as any).scope === "partners";
+    const isPaidDetected = Boolean(isSelectedPaidPlan || extra.isPaid === true || extra.billingType === "paga" || isPartnerPromo);
     setPFeatured(Boolean(isSelectedPaidPlan || isPartnerPromo));
     setPPartner(Boolean(selected.isIntermediario || extra.isIntermediario || extra.isIntermediario === "true" || extra.isIntermediario === true || isPartnerPromo));
+    setPIsPaid(isPaidDetected);
     setPProviderLogo(providerLogo);
     setPFieldsBase((prev) => ({
       ...prev,
@@ -7919,6 +7953,32 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     return false;
   };
 
+  const availablePublicationCountries = useMemo(() => {
+    const counts = new Map<string, number>();
+    publications.forEach((p) => {
+      if (isHomeHowPublication(p)) return;
+      const c = String(p.country ?? "").trim();
+      if (c) {
+        counts.set(c, (counts.get(c) ?? 0) + 1);
+      }
+    });
+    return Array.from(counts.entries())
+      .map(([country, count]) => ({ country, count }))
+      .sort((a, b) => a.country.localeCompare(b.country, "es", { sensitivity: "base" }));
+  }, [publications]);
+
+  const baseFilteredByCountry = useMemo(() => {
+    return publications.filter((p) => {
+      if (isHomeHowPublication(p)) return false;
+      if (publicationCountryFilter === "todos") return true;
+      const itemCountry = String(p.country ?? "").trim().toLowerCase();
+      const targetCountry = publicationCountryFilter.toLowerCase().trim();
+      if (itemCountry === targetCountry) return true;
+      const hqs = Array.isArray((p.fields as any)?.headquarterLocations) ? (p.fields as any).headquarterLocations : [];
+      return hqs.some((hq: any) => String(hq.country ?? "").trim().toLowerCase() === targetCountry);
+    });
+  }, [publications, publicationCountryFilter]);
+
   const filteredPublications = publications
     .filter((item) => {
       if (isHomeHowPublication(item)) return false;
@@ -7949,7 +8009,17 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           || (publicationFeatureFilter === "destacadas" && isFeatured)
           || (publicationFeatureFilter === "partner" && isPartner);
 
-      return matchesSearch && matchesType && matchesFeature;
+      const itemCountry = String(item.country ?? "").trim().toLowerCase();
+      const targetCountry = publicationCountryFilter.toLowerCase().trim();
+      const matchesCountry =
+        publicationCountryFilter === "todos"
+          || itemCountry === targetCountry
+          || (Array.isArray((item.fields as any)?.headquarterLocations) &&
+              (item.fields as any).headquarterLocations.some(
+                (hq: any) => String(hq.country ?? "").trim().toLowerCase() === targetCountry
+              ));
+
+      return matchesSearch && matchesType && matchesFeature && matchesCountry;
     })
     .sort((a, b) => {
       // Ordenar estrictamente desde la publicación más reciente creada hasta la más antigua
@@ -9706,17 +9776,23 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
             </div>
 
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-100 bg-white/90 p-3">
-              <label htmlFor="featured" className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700">
+              <label htmlFor="featured" className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 cursor-pointer">
                 <input
                   id="featured"
                   type="checkbox"
                   checked={pFeatured}
-                  onChange={(e) => setPFeatured(e.target.checked)}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setPFeatured(val);
+                    if (val && !pIsPaid) {
+                      setPIsPaid(true);
+                    }
+                  }}
                   className="h-4 w-4 rounded border-slate-300 text-[#00A9C6]"
                 />
-                Destacado
+                ⭐ Destacado
               </label>
-              <label htmlFor="partner" className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700">
+              <label htmlFor="partner" className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 cursor-pointer">
                 <input
                   id="partner"
                   type="checkbox"
@@ -9724,7 +9800,17 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   onChange={(e) => setPPartner(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-cyan-600"
                 />
-                Partner
+                🤝 Partner
+              </label>
+              <label htmlFor="isPaid" className="inline-flex items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-medium text-violet-700 cursor-pointer" title="Marcar si esta publicación fue pagada por el oferente/partner">
+                <input
+                  id="isPaid"
+                  type="checkbox"
+                  checked={pIsPaid}
+                  onChange={(e) => setPIsPaid(e.target.checked)}
+                  className="h-4 w-4 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+                />
+                💳 Publicación Paga
               </label>
             </div>
 
@@ -11273,7 +11359,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             : "text-slate-500 hover:text-slate-700"
                         }`}
                       >
-                        Todas ({publications.filter((p) => !isHomeHowPublication(p)).length})
+                        Todas ({baseFilteredByCountry.length})
                       </button>
                       <button
                         type="button"
@@ -11287,7 +11373,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             : "text-slate-500 hover:text-slate-700"
                         }`}
                       >
-                        <span>🤝 Solo Partner ({publications.filter((p) => !isHomeHowPublication(p) && isPartnerPublication(p)).length})</span>
+                        <span>🤝 Solo Partner ({baseFilteredByCountry.filter(isPartnerPublication).length})</span>
                       </button>
                       <button
                         type="button"
@@ -11301,7 +11387,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             : "text-slate-500 hover:text-slate-700"
                         }`}
                       >
-                        <span>⭐ Solo Destacadas ({publications.filter((p) => !isHomeHowPublication(p) && isFeaturedPublication(p)).length})</span>
+                        <span>⭐ Solo Destacadas ({baseFilteredByCountry.filter(isFeaturedPublication).length})</span>
                       </button>
                     </div>
                   )}
@@ -11309,12 +11395,28 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    value={publicationCountryFilter}
+                    onChange={(event) => {
+                      setPublicationCountryFilter(event.target.value);
+                      setPublicationCurrentPage(1);
+                    }}
+                    className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+                  >
+                    <option value="todos">🌐 Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
+                    {availablePublicationCountries.map(({ country, count }) => (
+                      <option key={country} value={country}>
+                        {country} ({count})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
                     value={publicationTypeFilter}
                     onChange={(event) => {
                       setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
                       setPublicationCurrentPage(1);
                     }}
-                    className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
+                    className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer"
                   >
                     <option value="todas">Todos los tipos</option>
                     <option value="publicacion">Publicaciones</option>
@@ -11456,6 +11558,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       {isPartnerPublication(p) ? (
                         <span className="rounded-full bg-cyan-100 px-2 py-0.5 text-xs font-semibold text-cyan-700">partner</span>
                       ) : null}
+                      {isPaidPublication(p) ? (
+                        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">paga</span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">gratis</span>
+                      )}
                     </div>
                     <div className="mt-2 text-base font-semibold text-slate-900">
                       {normalizeVisibleText(
