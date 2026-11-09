@@ -436,7 +436,7 @@ export default async function BuscarPage({
 
   if (hasActiveSearchQuery) {
     const [pubs, prests] = await Promise.all([
-      loadPublications(sp, { page: normalPage, perPage: "50", prestacionesPage: undefined }),
+      loadPublications(sp, { page: normalPage, perPage: "50", prestacionesPage: undefined, q: undefined }),
       loadPublications(sp, { page: "1", perPage: "50", primaryGroupKey: "prestacion", q: undefined }),
     ]);
 

@@ -18,6 +18,8 @@ export interface ParsedSearchIntent {
   targetLocation?: string | null;
   targetCountry?: string | null;
   targetCity?: string | null;
+  targetCities?: string[];
+  targetCountries?: string[];
   targetPassport?: string | null;
   isPrestacionQuery?: boolean;
   verifiedMatchingInstitutions?: string[];
@@ -231,20 +233,36 @@ export const KNOWN_LOCATIONS: Array<{
   { names: ["corea", "corea del sur", "korea"], country: "corea del sur" },
 ];
 
-export function extractLocationEntities(q: string): { country: string | null; city: string | null; location: string | null } {
+export function extractLocationEntities(q: string): {
+  country: string | null;
+  city: string | null;
+  location: string | null;
+  targetCities: string[];
+  targetCountries: string[];
+} {
+  const cities = new Set<string>();
+  const countries = new Set<string>();
+
   for (const loc of KNOWN_LOCATIONS) {
     for (const name of loc.names) {
       const regex = new RegExp(`\\b${name}\\b`, "i");
       if (regex.test(q)) {
-        return {
-          country: loc.country,
-          city: loc.city || null,
-          location: loc.city || loc.country,
-        };
+        if (loc.city) cities.add(loc.city);
+        if (loc.country) countries.add(loc.country);
       }
     }
   }
-  return { country: null, city: null, location: null };
+
+  const cityList = Array.from(cities);
+  const countryList = Array.from(countries);
+
+  return {
+    country: countryList[0] || null,
+    city: cityList[0] || null,
+    location: cityList[0] || countryList[0] || null,
+    targetCities: cityList,
+    targetCountries: countryList,
+  };
 }
 
 export function extractPassportEntities(q: string): string | null {
@@ -434,7 +452,7 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
 export function verifyInstitutionCareerOffering(
   p: any,
   requiredCareerKey: string,
-  targetCity?: string | null
+  targetCitiesInput?: string[] | string | null
 ): { matches: boolean; confidence: number; reason?: string } {
   const fields = ((p as any)?.fields ?? {}) as Record<string, unknown>;
   const category = normalizeSearchText(p.category || "");
@@ -464,38 +482,44 @@ export function verifyInstitutionCareerOffering(
   const fullText = normalizeSearchText(`${titleText} ${p.description || ""} ${extraDesc} ${careerSelections} ${subcategorySelections}`);
 
   const aliases = ACADEMIC_CAREERS_MAP[requiredCareerKey] || [requiredCareerKey];
-  const normalizedCity = targetCity ? normalizeSearchText(targetCity) : null;
+  const rawCities = Array.isArray(targetCitiesInput)
+    ? targetCitiesInput
+    : targetCitiesInput
+      ? [targetCitiesInput]
+      : [];
+  const normalizedCities = rawCities.map((c) => normalizeSearchText(c)).filter(Boolean);
 
   // 1. Check against Known Institution Knowledge Base
   for (const inst of INSTITUTION_KNOWLEDGE_BASE) {
     const matchesInstName = inst.nameAliases.some((alias) => titleText.includes(alias) || fullText.includes(alias));
     if (matchesInstName) {
-      if (inst.notOfferedInCities) {
-        for (const notOffered of inst.notOfferedInCities) {
-          if (notOffered.careerKey === requiredCareerKey) {
-            if (notOffered.city === "all" || (normalizedCity && notOffered.city === normalizedCity)) {
-              return {
-                matches: false,
-                confidence: 1,
-                reason: `${inst.nameAliases[0]} no ofrece la carrera de ${requiredCareerKey}${normalizedCity ? ` en ${normalizedCity}` : ""}`,
-              };
-            }
-          }
-        }
-      }
-
       const offering = inst.offeredCareers.find((c) => c.careerKey === requiredCareerKey);
       if (offering) {
-        if (!normalizedCity) return { matches: true, confidence: 1 };
+        if (normalizedCities.length === 0) return { matches: true, confidence: 1 };
         const allowedCities = offering.cities || ["all"];
-        if (allowedCities.includes("all") || allowedCities.includes(normalizedCity)) {
+        const matchesAnyCity = allowedCities.includes("all") || normalizedCities.some((c) => allowedCities.includes(c));
+        if (matchesAnyCity) {
           return { matches: true, confidence: 1 };
         } else {
           return {
             matches: false,
             confidence: 1,
-            reason: `${inst.nameAliases[0]} solo ofrece ${requiredCareerKey} en: ${allowedCities.join(", ")} (no en ${normalizedCity})`,
+            reason: `${inst.nameAliases[0]} solo ofrece ${requiredCareerKey} en: ${allowedCities.join(", ")}`,
           };
+        }
+      }
+
+      if (inst.notOfferedInCities) {
+        for (const notOffered of inst.notOfferedInCities) {
+          if (notOffered.careerKey === requiredCareerKey) {
+            if (notOffered.city === "all" || (normalizedCities.length > 0 && normalizedCities.every((c) => notOffered.city === c))) {
+              return {
+                matches: false,
+                confidence: 1,
+                reason: `${inst.nameAliases[0]} no ofrece la carrera de ${requiredCareerKey}`,
+              };
+            }
+          }
         }
       }
     }
@@ -508,7 +532,7 @@ export function verifyInstitutionCareerOffering(
   });
 
   if (hasDirectCareerMention) {
-    if (normalizedCity) {
+    if (normalizedCities.length > 0) {
       const travelDestinations = Array.isArray(fields.travelDestinations) ? fields.travelDestinations : [];
       const headquarterLocations = Array.isArray(fields.headquarterLocations) ? fields.headquarterLocations : [];
       const locText = normalizeSearchText([
@@ -518,7 +542,7 @@ export function verifyInstitutionCareerOffering(
         ...headquarterLocations.flatMap((d: any) => [d?.city, d?.country]),
       ].join(" "));
 
-      if (locText.includes(normalizedCity)) {
+      if (normalizedCities.some((c) => locText.includes(c))) {
         return { matches: true, confidence: 0.95 };
       }
       return { matches: true, confidence: 0.75 };
@@ -526,11 +550,10 @@ export function verifyInstitutionCareerOffering(
     return { matches: true, confidence: 0.9 };
   }
 
-  // 3. If user is searching generally for study in this city without naming an incompatible institution,
-  // institutions physically located in that city should be valid alternatives
-  if (normalizedCity) {
+  // 3. Fallback for general institutions in requested cities
+  if (normalizedCities.length > 0) {
     const locText = normalizeSearchText([p.city, p.country].filter(Boolean).join(" "));
-    if (locText.includes(normalizedCity)) {
+    if (normalizedCities.some((c) => locText.includes(c))) {
       return { matches: true, confidence: 0.8, reason: "Institución educativa en la ciudad solicitada" };
     }
   }
@@ -729,6 +752,8 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
     targetLocation: loc.location,
     targetCountry: loc.country,
     targetCity: loc.city,
+    targetCities: loc.targetCities,
+    targetCountries: loc.targetCountries,
     targetPassport: passport,
     isPrestacionQuery: isPrestacion,
   };
@@ -950,9 +975,23 @@ export function calculateSmartSearchScore(
   }
 
   // 2. Academic Career Offering Verification Gate
+  const isEducationPub = categoryText.includes("educacion") ||
+    categoryText.includes("universidad") ||
+    categoryText.includes("carreras") ||
+    titleText.includes("universidad") ||
+    publisherText.includes("universidad") ||
+    (categoryText.includes("curso") && !/\b(futbol|deporte|entrena)\b/i.test(titleText));
+
   if (activeIntents.includes("education") && intent.requiredCareer) {
-    const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, intent.targetCity);
-    if (!verification.matches) {
+    if (isEducationPub) {
+      const citiesToCheck = (intent.targetCities && intent.targetCities.length > 0)
+        ? intent.targetCities
+        : (intent.targetCity ? [intent.targetCity] : []);
+      const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesToCheck);
+      if (!verification.matches) {
+        return 0;
+      }
+    } else if (activeIntents.length === 1 && activeIntents[0] === "education") {
       return 0;
     }
   }
@@ -1091,14 +1130,18 @@ export function calculateSmartSearchScore(
   }
 
   // 9. Geographic Entity Match
-  if (intent.targetCity) {
-    const cityMatches = locationText.includes(intent.targetCity);
+  const citiesList = (intent.targetCities && intent.targetCities.length > 0)
+    ? intent.targetCities
+    : (intent.targetCity ? [intent.targetCity] : []);
+
+  if (citiesList.length > 0) {
+    const cityMatches = citiesList.some((c) => locationText.includes(c));
     if (cityMatches) {
       score += 450;
     } else {
-      const otherCities = KNOWN_LOCATIONS.filter((l) => l.city && l.city !== intent.targetCity).map((l) => l.city!);
+      const otherCities = KNOWN_LOCATIONS.filter((l) => l.city && !citiesList.includes(l.city)).map((l) => l.city!);
       const hasOtherCityOnly = otherCities.some((c) => locationText.includes(c)) && !locationText.includes("distancia") && !locationText.includes("online");
-      if (hasOtherCityOnly && !locationText.includes(intent.targetCity)) {
+      if (hasOtherCityOnly && !citiesList.some((c) => locationText.includes(c))) {
         score -= 250;
       }
     }
