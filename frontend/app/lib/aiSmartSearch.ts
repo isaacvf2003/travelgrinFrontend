@@ -5,7 +5,7 @@
  */
 
 export interface ParsedSearchIntent {
-  intent: "telephony" | "health" | "education" | "migration" | "housing" | "work" | "language" | "business" | "automotive" | "legal" | "entertainment" | "general";
+  intent: "telephony" | "health" | "education" | "migration" | "housing" | "work" | "language" | "business" | "automotive" | "legal" | "entertainment" | "teaching" | "sports" | "documents" | "volunteering" | "general";
   secondaryIntents?: string[];
   intents: string[];
   requiredCareer?: string | null;
@@ -81,6 +81,9 @@ export const CONVERSATIONAL_STOPWORDS = new Set([
   "y", "e", "o", "u", "pero", "sino", "mas", "más", "ademas", "además", "tambien", "también",
   "si", "no", "ni", "ya", "muy", "mucho", "mucha", "muchos", "muchas", "poco", "poca",
   "viaje", "viajes", "viajar", "viajero", "viajeros", "viajera", "viajeras",
+  "poder", "puedo", "pueda", "podria", "podemos", "pueden", "dar", "doy", "hacer", "hago", "tener", "tengo",
+  "ir", "voy", "estar", "ser", "soy", "ver", "veo", "saber", "opciones", "opcion", "forma", "manera",
+  "algun", "alguna", "algunos", "algunas",
   "hola", "buen", "buenos", "buenas", "dias", "tardes", "noches", "gracias", "porfavor", "favor",
   // English
   "i", "you", "we", "they", "he", "she", "it", "my", "your", "our", "their",
@@ -295,7 +298,7 @@ export function extractPassportEntities(q: string): string | null {
   };
 
   for (const [demonym, country] of Object.entries(demonymMap)) {
-    const regex = new RegExp(`\\b(?:pasaporte|ciudadan[io]a?|nacionalidad|soy)?\\s*${demonym}\\b`, "i");
+    const regex = new RegExp(`\\b(?:pasaporte|ciudadan[io]a?|nacionalidad|soy|origen)\\s+${demonym}\\b`, "i");
     if (regex.test(q)) {
       return country;
     }
@@ -675,7 +678,19 @@ export const DOMAIN_CORE_ANCHORS: Record<string, string[]> = {
   work: ["trabajo", "empleo", "pasantia", "pasantias", "practica", "practicas", "voluntariado", "laboral", "remunerado", "sueldo"],
   language: ["idioma", "idiomas", "ingles", "italiano", "portugues", "aleman", "frances", "curso de ingles", "clases de ingles", "curso de idiomas", "aprender ingles"],
   business: ["negocios", "emprendimiento", "empresa", "inversion", "sociedad", "comercio", "startup", "coworking", "oficinas"],
+  teaching: ["ensena", "ensenar", "docente", "docentes", "profesor", "profesores", "maestro", "escuelas", "dar clases", "dictar clases", "voluntario docente"],
+  sports: ["futbol", "futbolistica", "deporte", "deportivo", "tenis", "entrena en clubes", "alto rendimiento deportivo"],
+  documents: ["apostillar", "apostilla", "legalizar", "legalizaciones", "traductor", "traductores", "traducciones", "tad"],
+  volunteering: ["voluntariado", "voluntario", "ong", "conservacion", "aves", "planeta", "greenpeace"],
 };
+
+const LOCATION_WORD_SET = new Set<string>(
+  KNOWN_LOCATIONS.flatMap((loc) => [
+    ...(loc.city ? loc.city.split(/\s+/) : []),
+    ...loc.country.split(/\s+/),
+    ...loc.names.flatMap((n) => n.split(/\s+/)),
+  ]).filter((w) => w.length >= 2)
+);
 
 /**
  * Universal NLP Multi-Intent Analyzer (Tier 1 Offline Analyzer)
@@ -697,6 +712,10 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   let isPrestacion = false;
 
   // Signal detectors
+  const hasTeachingSignal = /(\bdar\s+clases?\b|\bdictar\s+clases?\b|\bensenar\b|\bensena\b|\bdocente\b|\bdocentes\b|\bprofesor\b|\bprofesora\b|\bprofesores\b|\bmaestro\b|\bmaestra\b|\bvoluntario\s+docente\b|\bteach\b|\bteaching\b|\bteacher\b)/.test(q);
+  const hasSportsSignal = /(\bfutbol\b|\bfutbolistica\b|\btenis\b|\bdeporte\b|\bdeportes\b|\bdeportivo\b|\bentrenar\b|\bentrena\b|\bclubes\b)/.test(q);
+  const hasDocumentsSignal = /(\bapostillar\b|\bapostilla\b|\blegalizar\b|\blegalizaciones\b|\btraductor\b|\btraductores\b|\btraducciones\b|\btraducir\b)/.test(q);
+  const hasVolunteeringSignal = /(\bvoluntariado\b|\bvoluntario\b|\bong\b|\bconservacion\b|\baves\b|\bplaneta\b|\bgreenpeace\b|\becologia\b)/.test(q);
   const hasStudySignal = /(estudiar|estudio|estudios|cursar|inscribirme|inscripcion|ingreso|carrera|carreras|grado|licenciatura|posgrado|master|maestria|doctorado|facultad|universidad|instituto|study|studying|degree|universita|laurea|faculdade|studieren|etudier|etudiant)/.test(q);
   const hasTelephonySignal = /(movil|celular|telefono|telefonica|telefonia|esim|chip|sim\s*card|datos\s*moviles|roaming|internet\s*movil|linea\s*movil|conectividad|5g|4g|gigas|mobile\s*data|scheda\s*sim|cartao\s*sim|dados\s*moveis|sim\s*karte)/.test(q) ||
     (/(cobertura|plan|pack)/.test(q) && /(movil|mobil|celular|datos|chip|esim|sim)/.test(q));
@@ -706,8 +725,8 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   const hasAutomotiveSignal = /(automotor|auto|autos|alquiler\s*de\s*auto|alquiler\s*de\s*autos|rent\s*a\s*car|vehiculo|vehiculos|coche|coches|registro\s*automotor|transferencia\s*automotor|licencia\s*de\s*conducir)/.test(q);
   const hasLegalSignal = /(abogado|abogada|abogados|estudio\s*juridico|asesoria\s*legal|asistencia\s*legal|derecho\s*legal|servicios\s*legales)/.test(q);
   const hasEntertainmentSignal = /(entretenimiento|ocio|turismo|tour|tours|excursion|excursiones|paseo|paseos|vida\s*nocturna|actividades|espectaculos|boliches|guias)/.test(q);
-  const hasWorkSignal = /(trabajo|empleo|pasantia|pasantias|practica|practicas|voluntariado|laboral|remunerado|sueldo|work|job|internship)/.test(q);
-  const hasLanguageSignal = /(idioma|idiomas|aprender\s*ingles|clases\s*de\s*ingles|curso\s*de\s*ingles|curso\s*de\s*italiano|toefl|ielts|curso\s*de\s*idiomas)/.test(q);
+  const hasWorkSignal = /(trabajo|empleo|pasantia|pasantias|practica|practicas|laboral|remunerado|sueldo|work|job|internship)/.test(q);
+  const hasLanguageSignal = /(idioma|idiomas|aprender\s*ingles|clases\s*de\s*ingles|curso\s*de\s*ingles|curso\s*de\s*italiano|aprender\s*espanol|estudiar\s*espanol|clases\s*de\s*espanol|curso\s*de\s*espanol|toefl|ielts|curso\s*de\s*idiomas)/.test(q);
   const hasBusinessSignal = /(negocios|emprendimiento|empresa|coworking|oficinas|inversion|sociedad|comercio|startup)/.test(q);
 
   // Check career key match
@@ -826,6 +845,34 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
     targetKeywords.push("negocios", "emprendimiento", "empresa", "inversion", "coworking", "oficinas");
   }
 
+  // 12. TEACHING / GIVING CLASSES INTENT
+  if (hasTeachingSignal) {
+    detectedIntents.push("teaching");
+    matchedCategories.push("voluntariado", "educacion", "trabajo");
+    targetKeywords.push("ensena", "ensenar", "docente", "profesor", "escuelas", "clases");
+  }
+
+  // 13. SPORTS INTENT
+  if (hasSportsSignal) {
+    detectedIntents.push("sports");
+    matchedCategories.push("deporte", "futbol", "tenis");
+    targetKeywords.push("futbol", "futbolistica", "tenis", "deporte", "deportivo", "entrena", "clubes");
+  }
+
+  // 14. DOCUMENTS / TRANSLATION / APOSTILLE INTENT
+  if (hasDocumentsSignal) {
+    detectedIntents.push("documents");
+    matchedCategories.push("gestiones migratorias y visas", "legalizaciones", "traducciones");
+    targetKeywords.push("apostillar", "apostilla", "legalizar", "legalizaciones", "traductor", "traductores", "traducciones");
+  }
+
+  // 15. VOLUNTEERING / ONG / ECOLOGY INTENT
+  if (hasVolunteeringSignal) {
+    detectedIntents.push("volunteering");
+    matchedCategories.push("ong", "voluntariado");
+    targetKeywords.push("voluntariado", "voluntario", "ong", "conservacion", "aves", "planeta", "greenpeace");
+  }
+
   // Prohibited categories and negative keywords ONLY when a single, isolated domain is requested
   // When multiple domains are requested (compound query), we DO NOT prohibit any detected domain!
   if (detectedIntents.length === 1) {
@@ -842,7 +889,9 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
     }
   }
 
-  const cleanTokens = q.split(/\s+/).filter((t) => t.length >= 2 && !CONVERSATIONAL_STOPWORDS.has(t));
+  const cleanTokens = q
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !CONVERSATIONAL_STOPWORDS.has(t) && !LOCATION_WORD_SET.has(t));
   cleanTokens.forEach((token) => {
     if (!targetKeywords.includes(token)) targetKeywords.push(token);
   });
@@ -1232,6 +1281,26 @@ export function calculateSmartSearchScore(
           }
         }
       }
+    } else if (it === "teaching") {
+      const isStudentCourse = /\b(aprende espanol|estudia espanol|cursos intensivos)\b/i.test(titleText) && !/\b(ensena|docente)\b/i.test(titleText);
+      const isTeachingProgram =
+        /\b(ensena|ensenar|docente|docentes|voluntario docente|colabora con escuelas|apoya a ninos en escuelas)\b/i.test(titleAndPublisher) ||
+        /\b(voluntario docente|ensena ingles|ensena a ninos|dar clases)\b/i.test(descText);
+      if (isTeachingProgram && !isStudentCourse) {
+        domainMatched = true;
+      }
+    } else if (it === "sports") {
+      if (/\b(futbol|futbolistica|tenis|deporte|deportivo|entrena en clubes|alto rendimiento deportivo)\b/i.test(titleAndPublisher)) {
+        domainMatched = true;
+      }
+    } else if (it === "documents") {
+      if (/\b(apostillar|apostilla|legaliza|legalizar|legalizaciones|traductor|traductores|traducciones)\b/i.test(titleAndPublisher)) {
+        domainMatched = true;
+      }
+    } else if (it === "volunteering") {
+      if (/\b(voluntariado|voluntario|ong|conservacion|aves|planeta|greenpeace|vulnerables)\b/i.test(titleAndPublisher) || categoryText.includes("ong")) {
+        domainMatched = true;
+      }
     } else {
       const anchors = DOMAIN_CORE_ANCHORS[it] || [];
       const hasCategoryMatch = intent.targetCategories.some((cat) => categoryText.includes(cat) || tagsText.includes(cat));
@@ -1347,28 +1416,32 @@ export function calculateSmartSearchScore(
     }
   }
 
-  // 11. Meaningful tokens + target intent keywords scoring
+  // 11. Meaningful non-location tokens + target intent keywords scoring (with word boundaries)
   const searchTokens = Array.from(new Set([
-    ...rawTokens.filter((t) => t.length >= 2 && !CONVERSATIONAL_STOPWORDS.has(t)),
-    ...intent.targetKeywords,
+    ...rawTokens.filter((t) => t.length >= 2 && !CONVERSATIONAL_STOPWORDS.has(t) && !LOCATION_WORD_SET.has(t)),
+    ...intent.targetKeywords.filter((t) => !LOCATION_WORD_SET.has(t)),
   ]));
 
   let matchedCount = 0;
 
   for (const token of searchTokens) {
     let tokenScore = 0;
+    const tokenRegex = token.length <= 5 ? new RegExp(`\\b${token}\\b`, "i") : new RegExp(`\\b${token}`, "i");
 
-    if (titleText.includes(token)) tokenScore += 70;
-    if (categoryText.includes(token)) tokenScore += 50;
-    if (tagsText.includes(token)) tokenScore += 45;
-    if (publisherText.includes(token)) tokenScore += 40;
-    if (locationText.includes(token)) tokenScore += 30;
-    if (descText.includes(token)) tokenScore += 15;
+    if (tokenRegex.test(titleText)) tokenScore += 70;
+    if (tokenRegex.test(categoryText)) tokenScore += 50;
+    if (tokenRegex.test(tagsText)) tokenScore += 45;
+    if (tokenRegex.test(publisherText)) tokenScore += 40;
+    if (tokenRegex.test(descText)) tokenScore += 15;
 
     if (tokenScore > 0) {
       matchedCount++;
       score += tokenScore;
     }
+  }
+
+  if (activeIntents.includes("general") && matchedCount === 0) {
+    return 0;
   }
 
   if (matchedCount > 1) {
