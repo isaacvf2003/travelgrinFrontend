@@ -721,7 +721,8 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
     (/(cobertura|plan|pack)/.test(q) && /(movil|mobil|celular|datos|chip|esim|sim)/.test(q));
   const hasHealthSignal = /(salud|obra\s*social|prepaga|cobertura\s*medica|cobertura\s*de\s*salud|seguro\s*medico|seguro\s*de\s*salud|asistencia\s*al\s*viajero|asistencia\s*medica|atencion\s*medica|sanatorio|clinica|hospital|osep|osde|swiss\s*medical|galeno|doctor|medicos)/.test(q);
   const hasMigrationSignal = /(visa|visas|visado|ciudadania|pasaporte|migratorio|migraciones|radicacion|residencia|tramite\s*de\s*visa|tramite\s*de\s*ciudadania|gestor\s*migratorio|consulado|embajada|working\s*holiday|nomada\s*digital)/.test(q);
-  const hasHousingSignal = /(alojamiento|hospedaje|residencia\s*estudiantil|habitacion|cuarto|departamento|depto|hotel|hoteles|motel|moteles|hostel|hostels|alquiler|alquiler\s*temporario|vivienda|piso|estadia|estadias)/.test(q);
+  const isOfficeRentalOnly = /\b(oficina|oficinas|coworking|espacio\s*de\s*trabajo|membresia|membresias)\b/.test(q) && !/\b(alojamiento|hospedaje|hotel|hostel|habitacion|dormir|vivienda|departamento)\b/.test(q);
+  const hasHousingSignal = !isOfficeRentalOnly && /(alojamiento|hospedaje|hospedarme|donde\s*dormir|donde\s*quedarme|donde\s*vivir|residencia\s*estudiantil|habitacion|cuarto|departamento|depto|hotel|hoteles|motel|moteles|hostel|hostels|alquiler|alquiler\s*temporario|vivienda|piso|estadia|estadias|accommodation|housing|lodging)/.test(q);
   const hasAutomotiveSignal = /(automotor|auto|autos|alquiler\s*de\s*auto|alquiler\s*de\s*autos|rent\s*a\s*car|vehiculo|vehiculos|coche|coches|registro\s*automotor|transferencia\s*automotor|licencia\s*de\s*conducir)/.test(q);
   const hasLegalSignal = /(abogado|abogada|abogados|estudio\s*juridico|asesoria\s*legal|asistencia\s*legal|derecho\s*legal|servicios\s*legales)/.test(q);
   const hasEntertainmentSignal = /(entretenimiento|ocio|turismo|tour|tours|excursion|excursiones|paseo|paseos|vida\s*nocturna|actividades|espectaculos|boliches|guias)/.test(q);
@@ -919,10 +920,279 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   };
 }
 
+export interface AIProviderConfig {
+  provider?: "auto" | "gemini" | "openai" | "anthropic" | "custom";
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+const WEBSITE_SCRAPE_CACHE = new Map<string, { snippet: string; timestamp: number }>();
+
+function extractJsonObject(rawText: string): any {
+  if (!rawText) return null;
+  const trimmed = rawText.trim();
+  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fence && fence[1]) {
+    try {
+      return JSON.parse(fence[1].trim());
+    } catch {}
+  }
+  try {
+    return JSON.parse(trimmed);
+  } catch {}
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first !== -1 && last > first) {
+    try {
+      return JSON.parse(trimmed.slice(first, last + 1));
+    } catch {}
+  }
+  return null;
+}
+
 /**
- * Universal Multilingual LLM Query Expander
+ * Pluggable Multi-Provider AI Adapter (Gemini, OpenAI, Anthropic/Claude, or any OpenAI-compatible Custom API)
+ * Ready to switch or combine providers via environment variables or runtime config.
  */
-export async function expandQueryWithAI(queryRaw: string, customApiKey?: string): Promise<ParsedSearchIntent> {
+export async function callUniversalSearchLLM(prompt: string, config?: AIProviderConfig): Promise<any> {
+  const providerPref = (config?.provider || process.env.AI_SEARCH_PROVIDER || "auto").toLowerCase();
+  const customKey = config?.apiKey || process.env.AI_SEARCH_API_KEY;
+  const customModel = config?.model || process.env.AI_SEARCH_MODEL;
+  const customBaseUrl = config?.baseUrl || process.env.AI_SEARCH_BASE_URL;
+  const timeoutMs = config?.timeoutMs ?? 2400;
+
+  const geminiKey =
+    (providerPref === "gemini" ? customKey : undefined) ||
+    (customKey && !customKey.startsWith("sk-") ? customKey : undefined) ||
+    process.env.GEMINI_API_KEY ||
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+
+  const openAiKey =
+    (providerPref === "openai" ? customKey : undefined) ||
+    (customKey && customKey.startsWith("sk-") && !customKey.startsWith("sk-ant-") ? customKey : undefined) ||
+    process.env.OPENAI_API_KEY ||
+    process.env.NEXT_PUBLIC_OPENAI_API_KEY;
+
+  const anthropicKey =
+    (providerPref === "anthropic" ? customKey : undefined) ||
+    (customKey && customKey.startsWith("sk-ant-") ? customKey : undefined) ||
+    process.env.ANTHROPIC_API_KEY;
+
+  // 1. Custom OpenAI-compatible provider (e.g. DeepSeek, Groq, OpenRouter, Mistral, Together, local vLLM)
+  if ((providerPref === "custom" || customBaseUrl) && customBaseUrl && (customKey || openAiKey)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const endpoint = customBaseUrl.endsWith("/chat/completions")
+        ? customBaseUrl
+        : `${customBaseUrl.replace(/\/+$/, "")}/chat/completions`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${customKey || openAiKey}`,
+        },
+        body: JSON.stringify({
+          model: customModel || "gpt-4o-mini",
+          messages: [{ role: "user", content: prompt }],
+          response_format: { type: "json_object" },
+          temperature: 0.1,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const json = await res.json();
+        const parsed = extractJsonObject(json?.choices?.[0]?.message?.content || "");
+        if (parsed) return parsed;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+
+  // 2. Google Gemini Provider (default primary when GEMINI_API_KEY is available)
+  if ((providerPref === "auto" || providerPref === "gemini") && geminiKey) {
+    const geminiModels = customModel
+      ? [customModel]
+      : ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash"];
+    for (const model of geminiModels) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const json = await res.json();
+          const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const parsed = extractJsonObject(rawText);
+          if (parsed) return parsed;
+        }
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  // 3. OpenAI Provider
+  if ((providerPref === "auto" || providerPref === "openai") && openAiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${openAiKey}`,
+        },
+        body: JSON.stringify({
+          model: customModel || "gpt-4o-mini",
+          messages: [{ role: "user", content: prompt }],
+          response_format: { type: "json_object" },
+          temperature: 0.1,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const json = await res.json();
+        const parsed = extractJsonObject(json?.choices?.[0]?.message?.content || "");
+        if (parsed) return parsed;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+
+  // 4. Anthropic / Claude Provider
+  if ((providerPref === "auto" || providerPref === "anthropic") && anthropicKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": anthropicKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: customModel || "claude-3-5-haiku-latest",
+          max_tokens: 512,
+          messages: [{ role: "user", content: `${prompt}\nRespond ONLY with valid JSON.` }],
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const json = await res.json();
+        const parsed = extractJsonObject(json?.content?.[0]?.text || "");
+        if (parsed) return parsed;
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Lightweight Mini-Scraper with 24h In-Memory Cache for Publication Websites
+ * Extracts title, meta description, headings, and key service paragraphs from an oferente's URL.
+ */
+export async function scrapeWebsiteMiniContext(urlRaw: string, timeoutMs = 1500): Promise<string> {
+  const url = String(urlRaw ?? "").trim();
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+
+  const cached = WEBSITE_SCRAPE_CACHE.get(url);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return cached.snippet;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; TravelgrinSmartSearchBot/2.0)",
+        Accept: "text/html,application/xhtml+xml",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      WEBSITE_SCRAPE_CACHE.set(url, { snippet: "", timestamp: Date.now() });
+      return "";
+    }
+    const html = (await res.text()).slice(0, 120000);
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";
+    const metaDescMatch =
+      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i)?.[1] ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1] ||
+      "";
+    const headings = Array.from(html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi))
+      .slice(0, 15)
+      .map((m) => m[1].replace(/<[^>]+>/g, " "));
+    const paragraphs = Array.from(html.matchAll(/<(?:p|li)[^>]*>([\s\S]*?)<\/(?:p|li)>/gi))
+      .slice(0, 25)
+      .map((m) => m[1].replace(/<[^>]+>/g, " "))
+      .filter((t) => t.trim().length > 25);
+
+    const snippet = normalizeSearchText([titleMatch, metaDescMatch, ...headings, ...paragraphs].join(" ")).slice(0, 2500);
+    WEBSITE_SCRAPE_CACHE.set(url, { snippet, timestamp: Date.now() });
+    return snippet;
+  } catch {
+    clearTimeout(timer);
+    WEBSITE_SCRAPE_CACHE.set(url, { snippet: "", timestamp: Date.now() });
+    return "";
+  }
+}
+
+/**
+ * Enriches candidate publications with cached or live mini-scraped website context
+ */
+export async function enrichPublicationsWithWebScraping(publications: any[], maxLiveFetches = 6): Promise<void> {
+  if (!Array.isArray(publications) || publications.length === 0) return;
+
+  const toFetch: Array<{ pub: any; url: string }> = [];
+  for (const p of publications) {
+    const url = String(p?.website || p?.fields?.website || "").trim();
+    if (!url || !/^https?:\/\//i.test(url)) continue;
+    const cached = WEBSITE_SCRAPE_CACHE.get(url);
+    if (cached) {
+      if (cached.snippet) (p as any).__scrapedWebSnippet = cached.snippet;
+    } else if (toFetch.length < maxLiveFetches) {
+      toFetch.push({ pub: p, url });
+    }
+  }
+
+  if (toFetch.length > 0) {
+    await Promise.allSettled(
+      toFetch.map(async ({ pub, url }) => {
+        const snippet = await scrapeWebsiteMiniContext(url, 1300);
+        if (snippet) (pub as any).__scrapedWebSnippet = snippet;
+      })
+    );
+  }
+}
+
+/**
+ * Universal Multilingual LLM Query Expander (Supports Gemini, OpenAI, Anthropic, or Custom API)
+ */
+export async function expandQueryWithAI(queryRaw: string, customConfig?: string | AIProviderConfig): Promise<ParsedSearchIntent> {
   const cleanQ = normalizeSearchText(queryRaw);
   if (!cleanQ) return parseContextualIntent(queryRaw);
 
@@ -932,84 +1202,25 @@ export async function expandQueryWithAI(queryRaw: string, customApiKey?: string)
   }
 
   const baseIntent = parseContextualIntent(queryRaw);
-  const geminiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-  const openAiKey = customApiKey?.startsWith("sk-") ? customApiKey : process.env.OPENAI_API_KEY;
-
-  if (!geminiKey && !openAiKey) {
-    AI_INTENT_CACHE.set(cleanQ, { intent: baseIntent, timestamp: Date.now() });
-    return baseIntent;
-  }
+  const config: AIProviderConfig = typeof customConfig === "string" ? { apiKey: customConfig } : (customConfig || {});
 
   try {
     const systemPrompt = `You are the master intelligent search engine for Travelgrin, a global travel, study and relocation marketplace.
 Given query: "${cleanQ}", return JSON with:
-- "intents": array of detected intents from ["education", "telephony", "health", "migration", "housing", "automotive", "legal", "entertainment", "work", "language", "business", "general"]
+- "intents": array of detected intents from ["education", "telephony", "health", "migration", "housing", "automotive", "legal", "entertainment", "work", "language", "business", "teaching", "sports", "documents", "volunteering", "general"]
 - "primaryIntent": primary intent string
 - "secondaryIntents": other intent strings
 - "requiredCareer": career key if mentioned (e.g. "medicina", "abogacia") or null
 - "careerAliases": array of string aliases or []
 - "targetCategories": array of categories
 - "targetSubcategories": array of subcategories
-- "targetKeywords": array of important search keywords
+- "targetKeywords": array of important search keywords and synonyms
 - "targetCountry": country mentioned (e.g. "argentina", "chile") or null
 - "targetCity": city or province mentioned (e.g. "mendoza", "cordoba", "buenos aires", "santiago") or null
 - "targetPassport": user origin country if mentioned or null
 - "isPrestacionQuery": boolean, true if query involves mobile data, health insurance, or prestations`;
 
-    let parsed: any = null;
-
-    if (geminiKey) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: systemPrompt }] }],
-            generationConfig: { responseMimeType: "application/json" },
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const json = await res.json();
-          const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (rawText) parsed = JSON.parse(rawText);
-        }
-      } catch {
-        clearTimeout(timeoutId);
-      }
-    }
-
-    if (!parsed && openAiKey) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      try {
-        const res = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${openAiKey}`,
-          },
-          body: JSON.stringify({
-            model: "gpt-4o-mini",
-            messages: [{ role: "user", content: systemPrompt }],
-            response_format: { type: "json_object" },
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const json = await res.json();
-          const rawText = json?.choices?.[0]?.message?.content;
-          if (rawText) parsed = JSON.parse(rawText);
-        }
-      } catch {
-        clearTimeout(timeoutId);
-      }
-    }
+    const parsed = await callUniversalSearchLLM(systemPrompt, config);
 
     if (parsed) {
       const allIntents: Array<ParsedSearchIntent["intent"]> = Array.isArray(parsed.intents) && parsed.intents.length > 0
@@ -1034,13 +1245,15 @@ Given query: "${cleanQ}", return JSON with:
         ])),
         targetKeywords: Array.from(new Set([
           ...baseIntent.targetKeywords,
-          ...(Array.isArray(parsed.targetKeywords) ? parsed.targetKeywords.map(normalizeSearchText) : [])
+          ...(Array.isArray(parsed.targetKeywords) ? parsed.targetKeywords.map(normalizeSearchText).filter((k: string) => !LOCATION_WORD_SET.has(k)) : [])
         ])),
         negativeKeywords: baseIntent.negativeKeywords,
         prohibitedCategories: baseIntent.prohibitedCategories,
         targetLocation: parsed.targetCity || parsed.targetCountry || baseIntent.targetLocation,
         targetCountry: parsed.targetCountry ? normalizeSearchText(parsed.targetCountry) : baseIntent.targetCountry,
         targetCity: parsed.targetCity ? normalizeSearchText(parsed.targetCity) : baseIntent.targetCity,
+        targetCities: baseIntent.targetCities,
+        targetCountries: baseIntent.targetCountries,
         targetPassport: parsed.targetPassport ? normalizeSearchText(parsed.targetPassport) : baseIntent.targetPassport,
         isPrestacionQuery: Boolean(parsed.isPrestacionQuery || baseIntent.isPrestacionQuery),
       };
@@ -1056,13 +1269,14 @@ Given query: "${cleanQ}", return JSON with:
 }
 
 /**
- * Universal Scoring function with Multi-dimensional Semantic Relevance,
- * Academic Career Offering Verification, Multi-Intent Compound Bonus, and Geographic Grounding.
+ * Universal Scoring function with 360° Deep Publication Extraction,
+ * Academic Career Offering Verification, Multi-Intent Compound Bonus, and 3-Tier Geographic Grounding.
  */
 export function calculateSmartSearchScore(
   p: any,
   queryRaw: string,
-  preParsedIntent?: ParsedSearchIntent | null
+  preParsedIntent?: ParsedSearchIntent | null,
+  selectedDestinationCountry?: string | null
 ): number {
   const qClean = normalizeSearchText(queryRaw);
   if (!qClean) return 1;
@@ -1078,15 +1292,46 @@ export function calculateSmartSearchScore(
   const descI18nValues = Object.values((p as any).descriptionI18n ?? {}).map(String);
   const catI18nValues = Object.values((p as any).categoryI18n ?? {}).map(String);
   const subcatI18nValues = Object.values((p as any).subcategoryI18n ?? {}).map(String);
+  const heroTitleI18nValues = Object.values((fields.prestationHeroTitleI18n as any) ?? {}).map(String);
+  const heroSubtitleI18nValues = Object.values((fields.prestationHeroSubtitleI18n as any) ?? {}).map(String);
+  const providerInfoI18nValues = Object.values((fields.providerInfoI18n as any) ?? {}).map(String);
 
-  const titleText = normalizeSearchText([p.title, ...titleI18nValues].filter(Boolean).join(" "));
-  const publisherText = normalizeSearchText((p as any).publisherName || "");
+  const titleText = normalizeSearchText([
+    p.title,
+    ...titleI18nValues,
+    fields.prestationHeroTitle,
+    ...heroTitleI18nValues,
+    fields.rawPageTitle,
+  ].filter(Boolean).join(" "));
+
+  const websiteUrlText = normalizeSearchText(
+    String((p as any).website || fields.website || "").replace(/^https?:\/\/(www\.)?/i, "")
+  );
+  const publisherText = normalizeSearchText([(p as any).publisherName, websiteUrlText].filter(Boolean).join(" "));
+
+  const providerActivities = Array.isArray(fields.providerActivities) ? fields.providerActivities : [];
+  const providerTypes = Array.isArray(fields.providerTypes) ? fields.providerTypes : [];
+  const providerModalities = Array.isArray(fields.providerModalities) ? fields.providerModalities : [];
+
   const categoryText = normalizeSearchText([
     p.category,
     ...catI18nValues,
     p.subcategory,
     ...subcatI18nValues,
-    (p as any).primaryGroupKey
+    (p as any).primaryGroupKey,
+    ...providerActivities,
+    fields.providerActivity,
+    fields.tourismType,
+  ].filter(Boolean).join(" "));
+
+  const providerInfoText = normalizeSearchText([
+    (p as any).providerInfo,
+    fields.providerInfo,
+    ...providerInfoI18nValues,
+    ...providerTypes,
+    fields.providerType,
+    ...providerModalities,
+    fields.providerModality,
   ].filter(Boolean).join(" "));
 
   const travelDestinations = Array.isArray(fields.travelDestinations) ? fields.travelDestinations : [];
@@ -1100,7 +1345,48 @@ export function calculateSmartSearchScore(
     ...headquarterLocations.flatMap((d: any) => [d?.country, d?.city]),
   ].filter(Boolean).join(" "));
 
-  const descText = normalizeSearchText([p.description, ...descI18nValues].filter(Boolean).join(" "));
+  // Extract 360° content blocks (strictly excluding internal scraper system prompts `e.prompt`)
+  const extraDescriptions = Array.isArray(fields.extraDescriptions)
+    ? fields.extraDescriptions.flatMap((e: any) => [
+        e?.title,
+        ...Object.values(e?.titleI18n ?? {}),
+        e?.body,
+        ...Object.values(e?.bodyI18n ?? {}),
+        e?.contenido,
+        ...(Array.isArray(e?.evidencias) ? e.evidencias : []),
+      ])
+    : [];
+
+  const prestationFaqs = Array.isArray(fields.prestationFaqs)
+    ? fields.prestationFaqs.flatMap((f: any) => [f?.question, f?.answer, f?.q, f?.a, f?.title, f?.body])
+    : [];
+  const prestationSteps = Array.isArray(fields.prestationSteps)
+    ? fields.prestationSteps.flatMap((s: any) => [s?.title, s?.description, s?.body])
+    : [];
+  const prestationBlocks = [
+    ...(Array.isArray(fields.prestationHeroInfoBlocks) ? fields.prestationHeroInfoBlocks : []),
+    ...(Array.isArray(fields.prestationColorBlocks) ? fields.prestationColorBlocks : []),
+  ].flatMap((b: any) => [b?.title, b?.subtitle, b?.body, b?.description]);
+
+  const scrapedSnapshot = [
+    ...(Array.isArray(fields.scrapedHeadings) ? fields.scrapedHeadings : []),
+    ...(Array.isArray(fields.scrapedParagraphs) ? fields.scrapedParagraphs : []),
+    fields.scrapedTextContent,
+    (p as any).__scrapedWebSnippet,
+  ];
+
+  const descText = normalizeSearchText([
+    p.description,
+    ...descI18nValues,
+    fields.prestationHeroSubtitle,
+    ...heroSubtitleI18nValues,
+    ...providerInfoI18nValues,
+    ...extraDescriptions,
+    ...prestationFaqs,
+    ...prestationSteps,
+    ...prestationBlocks,
+    ...scrapedSnapshot,
+  ].filter(Boolean).join(" "));
 
   const filterOptionLabels = (p.filterOptions ?? []).flatMap((entry: any) => [
     String(entry?.filterOption?.label ?? ""),
@@ -1112,18 +1398,18 @@ export function calculateSmartSearchScore(
   const categorySelections = Array.isArray(fields.categorySelections) ? fields.categorySelections : [];
   const subcategorySelections = Array.isArray(fields.subcategorySelections) ? fields.subcategorySelections : [];
   const prestacionesList = Array.isArray(fields.prestaciones) ? fields.prestaciones : [];
-  const extraDescriptions = Array.isArray(fields.extraDescriptions) ? fields.extraDescriptions.flatMap((e: any) => [e?.title, e?.body]) : [];
 
   const tagsText = normalizeSearchText([
     ...filterOptionLabels,
     ...categorySelections,
     ...subcategorySelections,
     ...prestacionesList,
-    ...extraDescriptions,
+    ...providerActivities,
+    ...providerModalities,
   ].filter(Boolean).join(" "));
 
   const isPrestacionItem = (p as any).primaryGroupKey === "prestacion" || tagsText.includes("prestacion") || categoryText.includes("prestacion");
-  const fullHaystack = `${titleText} ${publisherText} ${categoryText} ${locationText} ${descText} ${tagsText}`;
+  const fullHaystack = `${titleText} ${publisherText} ${categoryText} ${providerInfoText} ${locationText} ${descText} ${tagsText}`;
 
   // 0. Invalid / Placeholder Scraped Publication Gate
   if (
@@ -1136,18 +1422,45 @@ export function calculateSmartSearchScore(
     return 0;
   }
 
+  // 3-Tier Geographic Resolution:
+  // Tier 1: Explicit location in search query (`intent.targetCountries` / `intent.targetCities`)
+  // Tier 2: Selected Destination Country in UI (`selectedDestinationCountry`) when query has no location
+  // Tier 3: Global search across all countries when neither is specified
   const citiesList = (intent.targetCities && intent.targetCities.length > 0)
     ? intent.targetCities
     : (intent.targetCity ? [intent.targetCity] : []);
-  const countriesList = (intent.targetCountries && intent.targetCountries.length > 0)
+
+  const queryCountriesList = (intent.targetCountries && intent.targetCountries.length > 0)
     ? intent.targetCountries
     : (intent.targetCountry ? [intent.targetCountry] : []);
 
+  const uiSelectedCountry = selectedDestinationCountry ? normalizeSearchText(selectedDestinationCountry) : "";
+  const countriesList = queryCountriesList.length > 0
+    ? queryCountriesList
+    : (citiesList.length === 0 && uiSelectedCountry ? [uiSelectedCountry] : []);
+
+  // Primary card location (what the user sees on the card badge `Destino: Country, City`)
+  const explicitCardCountry = normalizeSearchText(p.country);
+  const explicitCardCity = normalizeSearchText([p.city, fields.province].filter(Boolean).join(" "));
+
   // 0b. Strict Geographic Country Gate
   if (countriesList.length > 0) {
-    const pubCountryText = `${locationText} ${titleText}`;
+    const pubCountryText = explicitCardCountry
+      ? explicitCardCountry
+      : `${locationText} ${titleText}`;
     const matchesCountry = countriesList.some((c) => pubCountryText.includes(c));
     if (!matchesCountry) {
+      return 0;
+    }
+  }
+
+  // 0c. Origin Passport / Receiving Countries Compatibility Check
+  if (intent.targetPassport) {
+    const receivingCountries = Array.isArray(fields.receivingCountries)
+      ? fields.receivingCountries.map((c: any) => normalizeSearchText(c)).filter(Boolean)
+      : [];
+    const receivingAll = fields.receivingCountriesAll !== false;
+    if (!receivingAll && receivingCountries.length > 0 && !receivingCountries.some((c) => c.includes(intent.targetPassport!))) {
       return 0;
     }
   }
@@ -1196,7 +1509,9 @@ export function calculateSmartSearchScore(
       verifyInstitutionCareerOffering(p, intent.requiredCareer!, citiesList).matches;
 
     if (!isCareerVerifiedEducation) {
-      const pubCityText = `${locationText} ${titleText}`;
+      const pubCityText = explicitCardCity
+        ? `${explicitCardCity} ${titleText}`
+        : `${locationText} ${titleText}`;
       const cityMatches = citiesList.some((c) => pubCityText.includes(c));
       if (!cityMatches) {
         const hasExplicitPubCity = Boolean(p.city && String(p.city).trim());
@@ -1212,6 +1527,8 @@ export function calculateSmartSearchScore(
 
   // 3. Domain Matching & Gate
   let matchedIntentsCount = 0;
+  let housingMatchBonus = 0;
+
   for (const it of activeIntents) {
     if (it === "general") {
       matchedIntentsCount++;
@@ -1245,10 +1562,40 @@ export function calculateSmartSearchScore(
       const isHealthHeader = /\b(salud|medica|medico|medicos|hospital|clinica|sanatorio|obra social|prepaga|osep|osde|atencion medica|guardia)\b/i.test(titleText) ||
         /\b(hospital|clinica|sanatorio|osep|osde|salud)\b/i.test(publisherText);
 
-      const isNonMedicalOrg = /\b(conservacion|aves|fauna|futbol|entrena|deportes|ingles|escuelas)\b/i.test(titleText) && !isHealthCategory;
+      const isNonMedicalOrg =
+        /\b(conservacion|aves|fauna|futbol|futbolistica|entrena|deportes|deportivo|ingles|escuelas)\b/i.test(titleText) &&
+        !/\b(hospital|clinica|sanatorio|obra social|osep|osde|medica|medico)\b/i.test(titleAndPublisher);
 
       if ((isHealthCategory || isHealthHeader) && !isNonMedicalOrg) {
         domainMatched = true;
+      }
+    } else if (it === "housing") {
+      // Disambiguate residential/student/tourist accommodation from office/coworking spaces or consular visa checklists
+      const isOfficeCoworking =
+        /\b(oficinas flexibles|espacio de trabajo|coworking|membresias flexibles|red de pymes|regus|areatresworkplace)\b/i.test(titleAndPublisher) &&
+        !/\b(alojamiento|hospedaje|hotel|hostel|residencia estudiantil)\b/i.test(titleText);
+      const isConsularVisaOnly =
+        categoryText.includes("gestiones migratorias") &&
+        /\b(visa de entrada|visa de trabajo|residencia fiscal|asilo y refugio|reunificacion familiar|traducciones)\b/i.test(titleText) &&
+        !/\b(alojamiento|hospedaje|hotel|hostel)\b/i.test(titleText);
+
+      if (!isOfficeCoworking && !isConsularVisaOnly) {
+        const isPrimaryHousing =
+          /\b(alojamiento|hospedaje|residencia estudiantil|hotel|hoteles|motel|moteles|hostel|hostels|departamento|alquiler temporario|vivienda|estadia)\b/i.test(
+            `${titleText} ${categoryText}`
+          );
+        const includesAccommodationInScrapedContent =
+          /\b(alojamiento|hospedaje|residencia estudiantil|familia anfitriona|homestay|habitacion privada|habitacion compartida)\b/i.test(
+            `${providerInfoText} ${descText}`
+          );
+
+        if (isPrimaryHousing) {
+          domainMatched = true;
+          housingMatchBonus = 500;
+        } else if (includesAccommodationInScrapedContent) {
+          domainMatched = true;
+          housingMatchBonus = 250;
+        }
       }
     } else if (it === "education") {
       if (intent.requiredCareer) {
@@ -1284,7 +1631,7 @@ export function calculateSmartSearchScore(
     } else if (it === "teaching") {
       const isStudentCourse = /\b(aprende espanol|estudia espanol|cursos intensivos)\b/i.test(titleText) && !/\b(ensena|docente)\b/i.test(titleText);
       const isTeachingProgram =
-        /\b(ensena|ensenar|docente|docentes|voluntario docente|colabora con escuelas|apoya a ninos en escuelas)\b/i.test(titleAndPublisher) ||
+        /\b(ensena|ensenar|docente|docentes|voluntario docente|colabora con escuelas|apoya a ninos en escuelas|teaching)\b/i.test(titleAndPublisher) ||
         /\b(voluntario docente|ensena ingles|ensena a ninos|dar clases)\b/i.test(descText);
       if (isTeachingProgram && !isStudentCourse) {
         domainMatched = true;
@@ -1307,7 +1654,7 @@ export function calculateSmartSearchScore(
       const hasSubcategoryMatch = intent.targetSubcategories.some((sub) => categoryText.includes(sub) || tagsText.includes(sub) || titleText.includes(sub));
       const hasAnchorMatch = anchors.some((anchor) => {
         const regex = new RegExp(`\\b${anchor}\\b`, "i");
-        return regex.test(titleText) || regex.test(publisherText) || regex.test(categoryText);
+        return regex.test(titleText) || regex.test(publisherText) || regex.test(categoryText) || regex.test(providerInfoText);
       });
 
       if (hasCategoryMatch || hasSubcategoryMatch || hasAnchorMatch) {
@@ -1343,6 +1690,14 @@ export function calculateSmartSearchScore(
   }
 
   let score = 0;
+
+  if (housingMatchBonus > 0) {
+    score += housingMatchBonus;
+  }
+
+  if (intent.targetPassport && receivingCountriesText.includes(intent.targetPassport)) {
+    score += 200;
+  }
 
   // 5. Multi-Intent Combo Bonus (+800 points!)
   // If the user requested multiple things (e.g. study + mobile coverage, or hotel + visa)
@@ -1432,6 +1787,7 @@ export function calculateSmartSearchScore(
     if (tokenRegex.test(categoryText)) tokenScore += 50;
     if (tokenRegex.test(tagsText)) tokenScore += 45;
     if (tokenRegex.test(publisherText)) tokenScore += 40;
+    if (tokenRegex.test(providerInfoText)) tokenScore += 35;
     if (tokenRegex.test(descText)) tokenScore += 15;
 
     if (tokenScore > 0) {

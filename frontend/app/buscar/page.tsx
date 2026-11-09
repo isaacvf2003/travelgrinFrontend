@@ -259,7 +259,13 @@ function filterItemsByAllSelectedCategories(items: Publication[], rawCategory: s
   });
 }
 
-import { calculateSmartSearchScore, parseContextualIntent } from "@/app/lib/aiSmartSearch";
+import {
+  calculateSmartSearchScore,
+  parseContextualIntent,
+  expandQueryWithAI,
+  enrichPublicationsWithWebScraping,
+  type ContextualSearchIntent,
+} from "@/app/lib/aiSmartSearch";
 
 function isFeaturedPublication(item: Publication) {
   const fromRoot = Boolean((item as any)?.featured);
@@ -274,7 +280,16 @@ function publicationPriority(item: Publication) {
   return 0;
 }
 
-function sortPublications(list: Publication[], sort?: string, priceCurrency?: string, prioritizeCurrency = false, shouldShuffle = false, q?: string) {
+function sortPublications(
+  list: Publication[],
+  sort?: string,
+  priceCurrency?: string,
+  prioritizeCurrency = false,
+  shouldShuffle = false,
+  q?: string,
+  destinationCountry?: string,
+  preComputedIntent?: ContextualSearchIntent
+) {
   const arr = [...list];
   const effectiveSort = sort === "featured" ? "relevance" : sort;
 
@@ -302,11 +317,11 @@ function sortPublications(list: Publication[], sort?: string, priceCurrency?: st
 
   // If query is present and sort is relevance, rank by smart search relevance
   if (q && effectiveSort === "relevance") {
-    const preParsedIntent = parseContextualIntent(q);
+    const preParsedIntent = preComputedIntent ?? parseContextualIntent(q);
     const scoredList: Array<{ item: Publication; score: number }> = [];
 
     for (const item of arr) {
-      const score = calculateSmartSearchScore(item, q, preParsedIntent);
+      const score = calculateSmartSearchScore(item, q, preParsedIntent, destinationCountry);
       if (score > 0) {
         scoredList.push({ item, score });
       }
@@ -444,10 +459,14 @@ export default async function BuscarPage({
   const prestacionesPage = spGet(sp, "prestacionesPage") ?? "1";
   let publicationsPayload: PublicationsResponse;
   let prestacionesPayload: PublicationsResponse | null = null;
+  let activeSearchIntent: ContextualSearchIntent | undefined = undefined;
 
   if (hasActiveSearchQuery) {
-    const parsedQueryIntent = parseContextualIntent(q);
-    const hasExplicitLocInQuery = Boolean(parsedQueryIntent.targetCountry || (parsedQueryIntent.targetCities && parsedQueryIntent.targetCities.length > 0));
+    activeSearchIntent = await expandQueryWithAI(q);
+    const hasExplicitLocInQuery = Boolean(
+      activeSearchIntent.targetCountry ||
+      (activeSearchIntent.targetCities && activeSearchIntent.targetCities.length > 0)
+    );
     const [pubs, prests] = await Promise.all([
       loadPublications(sp, {
         page: "1",
@@ -480,6 +499,9 @@ export default async function BuscarPage({
       }
     }
 
+    // Mini-scrape & cache websites of publications that have external URLs
+    await enrichPublicationsWithWebScraping(combinedItems, 6);
+
     publicationsPayload = {
       items: combinedItems,
       total: combinedItems.length,
@@ -510,9 +532,29 @@ export default async function BuscarPage({
     spGet(sp, "pricePreset") || spGet(sp, "priceMin") || spGet(sp, "priceMax")
   );
   const shouldShuffle = !hasDestinationSelected && !hasUsefulSearchFilters;
-  const sortedItems = sortPublications(items, sort, priceCurrency, hasActivePriceFilter, shouldShuffle, q);
+  const sortedItems = sortPublications(
+    items,
+    sort,
+    priceCurrency,
+    hasActivePriceFilter,
+    shouldShuffle,
+    q,
+    destinationCountry,
+    activeSearchIntent
+  );
   const visibleSortedItems = filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories);
-  const prestacionesItems = prestacionesPayload ? sortPublications(prestacionesPayload.items, sort, priceCurrency, hasActivePriceFilter, shouldShuffle, q) : [];
+  const prestacionesItems = prestacionesPayload
+    ? sortPublications(
+        prestacionesPayload.items,
+        sort,
+        priceCurrency,
+        hasActivePriceFilter,
+        shouldShuffle,
+        q,
+        destinationCountry,
+        activeSearchIntent
+      )
+    : [];
   const visiblePrestacionesItems = filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories);
   const visibleTotal = (categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery
     ? visibleSortedItems.length
