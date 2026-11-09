@@ -231,7 +231,7 @@ export default function DestinationSelect({
           className={`${
             isInModal
               ? "absolute left-0 right-0 top-full z-[9999999] mt-2"
-              : "fixed z-[9999]"
+              : "fixed z-[9999999]"
           } overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl`}
           style={
             isInModal
