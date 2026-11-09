@@ -505,16 +505,16 @@ export default async function BuscarPage({
     publicationsPayload = {
       items: combinedItems,
       total: combinedItems.length,
-      page: 1,
-      perPage: 500,
-      totalPages: 1,
+      page: Math.max(1, Number(normalPage) || 1),
+      perPage: 15,
+      totalPages: Math.max(1, Math.ceil(combinedItems.length / 15)),
     };
   } else if (hasPrestacionFilter) {
     publicationsPayload = await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined });
   } else {
     const [pubs, prests] = await Promise.all([
       loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
-      loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
+      loadPublications(sp, { page: prestacionesPage, perPage: "15", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
     ]);
     publicationsPayload = pubs;
     prestacionesPayload = prests;
@@ -542,7 +542,16 @@ export default async function BuscarPage({
     destinationCountry,
     activeSearchIntent
   );
-  const visibleSortedItems = filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories);
+  const allVisibleSortedItems = filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories);
+  const isClientPaginated = Boolean((categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery);
+  const visibleTotal = isClientPaginated ? allVisibleSortedItems.length : total;
+  const visibleTotalPages = isClientPaginated
+    ? Math.max(1, Math.ceil(visibleTotal / perPage))
+    : totalPages;
+  const activePage = isClientPaginated ? Math.min(Math.max(1, page), visibleTotalPages) : page;
+  const visibleSortedItems = isClientPaginated
+    ? allVisibleSortedItems.slice((activePage - 1) * perPage, activePage * perPage)
+    : allVisibleSortedItems;
   const prestacionesItems = prestacionesPayload
     ? sortPublications(
         prestacionesPayload.items,
@@ -556,12 +565,6 @@ export default async function BuscarPage({
       )
     : [];
   const visiblePrestacionesItems = filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories);
-  const visibleTotal = (categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery
-    ? visibleSortedItems.length
-    : total;
-  const visibleTotalPages = (categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery
-    ? Math.max(1, Math.ceil(visibleTotal / perPage))
-    : totalPages;
 
   const preservedEntries = Object.entries(sp).filter(([key]) => key !== "q");
   const subcategoryId = spGet(sp, "subcategory") ?? "";
@@ -675,7 +678,7 @@ export default async function BuscarPage({
                   mobileThresholdVh={0.65}
                 >
                   <div className="mb-4">
-                    <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? visibleSortedItems : [...visibleSortedItems, ...visiblePrestacionesItems]} />
+                    <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
                   </div>
                   <SearchForm q={q} preservedEntries={preservedEntries} />
                 </HideOnScroll>
@@ -689,7 +692,7 @@ export default async function BuscarPage({
 
                     {visibleSortedItems.length > 0 ? (
                       <PaginationControls
-                        currentPage={page}
+                        currentPage={activePage}
                         totalPages={visibleTotalPages}
                         totalItems={visibleTotal}
                         pageSize={perPage}

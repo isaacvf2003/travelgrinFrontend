@@ -158,7 +158,7 @@ export default function PaginationControls({
     });
   }, [anchor, clearParams, currentPage, pageParam, pathname, searchParams]);
 
-  if (totalPages <= 1) return null;
+  if (totalItems <= 0) return null;
 
   const pages = visiblePages(currentPage, totalPages);
   const pageStart = (currentPage - 1) * pageSize + 1;
