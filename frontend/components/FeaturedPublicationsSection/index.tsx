@@ -319,6 +319,7 @@ export default function FeaturedPublicationsSection() {
         status: "active",
         page: "1",
         perPage: String(MAX_ITEMS),
+        excludePrimaryGroupKey: "prestacion",
       });
       if (selectedCountry) params.set("country", selectedCountry);
 
@@ -350,10 +351,12 @@ export default function FeaturedPublicationsSection() {
 
       if (mounted) setItems(ordered);
       const [catsPayload, prestacionesPayload] = await Promise.all([
-        fetch("/api/categories")
+        fetch("/api/categories", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : { items: [] }))
           .catch(() => ({ items: [] })),
-        fetch(`/api/publications?status=active&page=1&perPage=48`)
+        fetch(`/api/publications?status=active&primaryGroupKey=prestacion&page=1&perPage=50`, {
+          cache: "no-store",
+        })
           .then((r) => (r.ok ? r.json() : { items: [] }))
           .catch(() => ({ items: [] })),
       ]);
@@ -375,10 +378,14 @@ export default function FeaturedPublicationsSection() {
         Array.isArray(prestacionesPayload?.items)
           ? prestacionesPayload.items
           : []
-      ).filter((pub: PublicationLite) => pub?.primaryGroupKey === "prestacion");
+      ).filter(
+        (pub: PublicationLite) =>
+          pub?.primaryGroupKey === "prestacion" ||
+          Boolean((pub?.fields as any)?.prestaciones?.length),
+      );
       if (mounted) {
         setPrestacionCategories(categories);
-        setPrestacionItems(prestationsList.slice(0, 40));
+        setPrestacionItems(prestationsList.slice(0, 50));
       }
       if (mounted) setIsLoading(false);
     };
@@ -420,11 +427,64 @@ export default function FeaturedPublicationsSection() {
     };
   }, [countryCodeCatalog, isInView]);
 
-  useEffect(() => {
-    if (!selectedPrestCategory && prestacionCategories.length) {
-      setSelectedPrestCategory(prestacionCategories[0].description);
+  const categoriesWithPublications = useMemo(() => {
+    const matched = prestacionCategories.filter((category) => {
+      const key = normalizeKey(category.description);
+      return prestacionItems.some((item) => {
+        const fields = (item.fields ?? {}) as Record<string, unknown>;
+        const selectedPrestaciones = Array.isArray(fields.prestaciones)
+          ? fields.prestaciones
+              .map((entry) => normalizeKey(entry))
+              .filter(Boolean)
+          : [];
+        const selectedCategories = Array.isArray(fields.categorySelections)
+          ? fields.categorySelections
+              .map((entry) => normalizeKey(entry))
+              .filter(Boolean)
+          : [];
+        const selectedSubcategories = Array.isArray(fields.subcategorySelections)
+          ? fields.subcategorySelections
+              .map((entry) => normalizeKey(entry))
+              .filter(Boolean)
+          : [];
+        return (
+          normalizeKey(item.category) === key ||
+          normalizeKey(item.subcategory) === key ||
+          selectedPrestaciones.includes(key) ||
+          selectedCategories.includes(key) ||
+          selectedSubcategories.includes(key)
+        );
+      });
+    });
+
+    if (matched.length > 0) return matched;
+
+    if (prestacionItems.length > 0) {
+      const map = new Map<string, PrestCategoryLite>();
+      prestacionItems.forEach((item) => {
+        const name = String(item.category || item.subcategory || "").trim();
+        if (name) {
+          const key = normalizeKey(name);
+          if (!map.has(key)) {
+            map.set(key, { id: `item-cat-${key}`, description: name });
+          }
+        }
+      });
+      return Array.from(map.values());
     }
-  }, [prestacionCategories, selectedPrestCategory]);
+
+    return [];
+  }, [prestacionCategories, prestacionItems]);
+
+  useEffect(() => {
+    if (!categoriesWithPublications.length) return;
+    const exists = categoriesWithPublications.some(
+      (c) => normalizeKey(c.description) === normalizeKey(selectedPrestCategory),
+    );
+    if (!exists) {
+      setSelectedPrestCategory(categoriesWithPublications[0].description);
+    }
+  }, [categoriesWithPublications, selectedPrestCategory]);
 
   const featuredItems = useMemo(() => items.slice(0, MAX_ITEMS), [items]);
   const showFixedMoreCardDesktop = cardsPerView >= 3;
@@ -551,35 +611,7 @@ export default function FeaturedPublicationsSection() {
       samePassportPrestacionScore(a, selectedCountry),
   );
   const prestacionesToShow = rankedPrestaciones.slice(0, 5);
-  const categoriesWithPublications = prestacionCategories.filter((category) => {
-    const key = normalizeKey(category.description);
-    return prestacionItems.some((item) => {
-      const fields = (item.fields ?? {}) as Record<string, unknown>;
-      const selectedPrestaciones = Array.isArray(fields.prestaciones)
-        ? fields.prestaciones
-            .map((entry) => normalizeKey(entry))
-            .filter(Boolean)
-        : [];
-      const selectedCategories = Array.isArray(fields.categorySelections)
-        ? fields.categorySelections
-            .map((entry) => normalizeKey(entry))
-            .filter(Boolean)
-        : [];
-      const selectedSubcategories = Array.isArray(fields.subcategorySelections)
-        ? fields.subcategorySelections
-            .map((entry) => normalizeKey(entry))
-            .filter(Boolean)
-        : [];
-      return (
-        normalizeKey(item.category) === key ||
-        normalizeKey(item.subcategory) === key ||
-        selectedPrestaciones.includes(key) ||
-        selectedCategories.includes(key) ||
-        selectedSubcategories.includes(key)
-      );
-    });
-  });
-  const showPrestacionesSection = categoriesWithPublications.length > 0;
+  const showPrestacionesSection = prestacionItems.length > 0;
   const showPrestCategoryScrollButtons = categoriesWithPublications.length > 1;
   const showPrestCategoryDesktopScrollButtons = categoriesWithPublications.length > 5 && cardsPerView >= 2;
   const scrollPrestCategoryTrack = (direction: -1 | 1) => {
@@ -1110,7 +1142,7 @@ export default function FeaturedPublicationsSection() {
                   const sideClass =
                     isSideCard
                       ? "hidden xl:block"
-                      : prestVisibleCount > 1
+                      : distanceFromCenter > 0 && prestVisibleCount > 1
                         ? "hidden md:block"
                         : "";
                   const title = pickI18nText(
