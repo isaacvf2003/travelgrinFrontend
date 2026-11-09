@@ -1323,7 +1323,7 @@ export function calculateSmartSearchScore(
     ...providerActivities,
     fields.providerActivity,
     fields.tourismType,
-  ].filter(Boolean).join(" "));
+  ].filter((v) => v && !/^general$/i.test(String(v).trim())).join(" "));
 
   const providerInfoText = normalizeSearchText([
     (p as any).providerInfo,
@@ -1407,7 +1407,7 @@ export function calculateSmartSearchScore(
     ...prestacionesList,
     ...providerActivities,
     ...providerModalities,
-  ].filter(Boolean).join(" "));
+  ].filter((v) => v && !/^general$/i.test(String(v).trim())).join(" "));
 
   const isPrestacionItem = (p as any).primaryGroupKey === "prestacion" || tagsText.includes("prestacion") || categoryText.includes("prestacion");
   const fullHaystack = `${titleText} ${publisherText} ${categoryText} ${providerInfoText} ${locationText} ${descText} ${tagsText}`;

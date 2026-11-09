@@ -375,6 +375,7 @@ function resolveCategoryTagText(
 
   const raw = tagText.trim();
   const normTag = raw.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+  if (normTag === "general" || normTag === "sin categoria") return null;
 
   let matchedCategory: Category | undefined;
   if (categories && categories.length > 0) {
@@ -419,6 +420,7 @@ function resolveSubcategoryText(
   if (!tagText || typeof tagText !== "string" || !tagText.trim()) return null;
   const raw = tagText.trim();
   const normTag = raw.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+  if (normTag === "general" || normTag === "sin categoria") return null;
 
   if (categories && categories.length > 0) {
     const matched = categories.find((c) => {
@@ -620,8 +622,8 @@ export function PublicationCard({
     const out: string[] = [];
 
     for (const tag of raw) {
-      const key = tag.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-      if (seen.has(key)) continue;
+      const key = tag.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+      if (key === "general" || key === "sin categoria" || seen.has(key)) continue;
       seen.add(key);
       out.push(tag);
     }
