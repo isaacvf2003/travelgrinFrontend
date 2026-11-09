@@ -141,6 +141,58 @@ function getCountryCode(country: string) {
   return "";
 }
 
+function getCanonicalProvinceKey(cityRaw: string, countryRaw: string): string {
+  const city = String(cityRaw ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim();
+  const country = String(countryRaw ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim();
+
+  if (!city) return `${country}|`;
+
+  if (country.includes("argentina") || country === "ar") {
+    if (/^(cordoba|rio cuarto|villa maria|villa carlos paz|carlos paz|san francisco|alta gracia|jesus maria)$/.test(city)) return "ar:cordoba";
+    if (/^(rosario|santa fe|rafaela|venado tuerto|reconquista)$/.test(city)) return "ar:santa_fe";
+    if (/^(mendoza|gran mendoza|godoy cruz|guaymallen|las heras|lujan de cuyo|maipu|san rafael|general alvear|malargue|tunuyan|tupungato)$/.test(city)) return "ar:mendoza";
+    if (/^(buenos aires|caba|capital federal|ciudad autonoma de buenos aires|la plata|mar del plata|bahia blanca|tandil|pilar|escobar|tigre|san isidro|san nicolas|pergamino|junin|zarate|campana|vicente lopez|olivos|quilmes|moron|avellaneda|lanus|lomas de zamora)$/.test(city)) return "ar:buenos_aires";
+    if (/^(tucuman|san miguel de tucuman|yerba buena|tafi viejo)$/.test(city)) return "ar:tucuman";
+    if (/^(salta|cafayate|oran|tartagal)$/.test(city)) return "ar:salta";
+    if (/^(jujuy|san salvador de jujuy|tilcara|humahuaca)$/.test(city)) return "ar:jujuy";
+    if (/^(misiones|posadas|puerto iguazu|iguazu|obera|eldorado)$/.test(city)) return "ar:misiones";
+    if (/^(corrientes|goya|paso de los libres)$/.test(city)) return "ar:corrientes";
+    if (/^(chaco|resistencia|saenz pena)$/.test(city)) return "ar:chaco";
+    if (/^(entre rios|parana|concordia|gualeguaychu|concepcion del uruguay)$/.test(city)) return "ar:entre_rios";
+    if (/^(neuquen|san martin de los andes|villa la angostura|zapala)$/.test(city)) return "ar:neuquen";
+    if (/^(rio negro|san carlos de bariloche|bariloche|viedma|cipolletti|general roca)$/.test(city)) return "ar:rio_negro";
+    if (/^(chubut|comodoro rivadavia|puerto madryn|trelew|esquel|rawson)$/.test(city)) return "ar:chubut";
+    if (/^(santa cruz|rio gallegos|el calafate|calafate|caleta olivia)$/.test(city)) return "ar:santa_cruz";
+    if (/^(tierra del fuego|ushuaia|rio grande)$/.test(city)) return "ar:tierra_del_fuego";
+    if (/^(san juan|rawson san juan|rivadavia san juan)$/.test(city)) return "ar:san_juan";
+    if (/^(san luis|villa mercedes|merlo)$/.test(city)) return "ar:san_luis";
+    if (/^(la rioja|chilecito)$/.test(city)) return "ar:la_rioja";
+    if (/^(catamarca|san fernando del valle de catamarca)$/.test(city)) return "ar:catamarca";
+    if (/^(santiago del estero|la banda|termas de rio hondo)$/.test(city)) return "ar:santiago_del_estero";
+    if (/^(la pampa|santa rosa|general pico)$/.test(city)) return "ar:la_pampa";
+    if (/^(formosa|clorinda)$/.test(city)) return "ar:formosa";
+  }
+
+  if (country.includes("chile") || country === "cl") {
+    if (/^(valparaiso|vina del mar)$/.test(city)) return "cl:valparaiso";
+    if (/^(la serena|coquimbo)$/.test(city)) return "cl:coquimbo";
+  }
+
+  if (country.includes("uruguay") || country === "uy") {
+    if (/^(punta del este|maldonado)$/.test(city)) return "uy:maldonado";
+  }
+
+  return `${country}|${city}`;
+}
+
 export default function ProviderInfo({
   name,
   value,
@@ -161,6 +213,23 @@ export default function ProviderInfo({
   const { t, locale } = useTranslation();
   const [logoFailed, setLogoFailed] = useState(false);
   const [currentLogo, setCurrentLogo] = useState(logo || "");
+  const [showAllLocations, setShowAllLocations] = useState(false);
+
+  const dedupedHeadquarterLocations = (() => {
+    const seenProvinces = new Set<string>();
+    const list: Array<{ country: string; city: string; mapUrl: string }> = [];
+    for (const loc of headquarterLocations) {
+      const provKey = getCanonicalProvinceKey(loc.city, loc.country);
+      if (seenProvinces.has(provKey)) continue;
+      seenProvinces.add(provKey);
+      list.push(loc);
+    }
+    return list;
+  })();
+
+  const visibleHeadquarterLocations = showAllLocations
+    ? dedupedHeadquarterLocations
+    : dedupedHeadquarterLocations.slice(0, 5);
 
   useEffect(() => {
     setCurrentLogo(logo || "");
@@ -288,12 +357,12 @@ export default function ProviderInfo({
         </div>
       ) : null}
 
-      {(headquarterLocations.length || headquartersInfo) ? (
+      {(dedupedHeadquarterLocations.length || headquartersInfo) ? (
         <div className="mt-3 space-y-2 text-sm text-[#2C3E50]">
           <div className="font-semibold">{t("sede_oficinas")}</div>
-          {headquarterLocations.length ? (
+          {dedupedHeadquarterLocations.length ? (
             <div className="space-y-2">
-              {headquarterLocations.map((loc, idx) => {
+              {visibleHeadquarterLocations.map((loc, idx) => {
                 const label = [loc.city, loc.country].filter(Boolean).join(" · ");
                 return (
                   <div key={`hq-${idx}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 px-3 py-2">
@@ -316,6 +385,17 @@ export default function ProviderInfo({
                   </div>
                 );
               })}
+              {dedupedHeadquarterLocations.length > 5 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllLocations((prev) => !prev)}
+                  className="mt-1 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs font-semibold text-[#0B6B7A] transition hover:bg-[#EFFBFD] hover:border-[#BDECF2]"
+                >
+                  {showAllLocations
+                    ? "Mostrar menos sedes"
+                    : `Mostrar más sedes (+${dedupedHeadquarterLocations.length - 5})`}
+                </button>
+              ) : null}
             </div>
           ) : null}
           {headquartersInfo ? <div className="text-xs text-gray-600">{headquartersInfo}</div> : null}

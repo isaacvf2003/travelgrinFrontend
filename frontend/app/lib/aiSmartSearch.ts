@@ -1491,15 +1491,30 @@ export function calculateSmartSearchScore(
     }
   }
 
-  // 2. Academic Career Offering Verification Gate
-  if (activeIntents.includes("education") && intent.requiredCareer) {
-    if (isEducationPub) {
-      const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesList);
-      if (!verification.matches) {
+  // 2. Academic Career Offering & Named Institution Verification Gate
+  if (activeIntents.includes("education")) {
+    const requestedInst = INSTITUTION_KNOWLEDGE_BASE.find((inst) =>
+      inst.type === "university" &&
+      inst.nameAliases.some((alias) => new RegExp(`\\b${alias}\\b`, "i").test(qClean))
+    );
+    if (requestedInst && isEducationPub) {
+      const matchesRequestedInst = requestedInst.nameAliases.some((alias) =>
+        new RegExp(`\\b${alias}\\b`, "i").test(titleAndPublisher)
+      );
+      if (!matchesRequestedInst) {
         return 0;
       }
-    } else if (activeIntents.length === 1 && activeIntents[0] === "education") {
-      return 0;
+    }
+
+    if (intent.requiredCareer) {
+      if (isEducationPub) {
+        const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesList);
+        if (!verification.matches) {
+          return 0;
+        }
+      } else if (activeIntents.length === 1 && activeIntents[0] === "education") {
+        return 0;
+      }
     }
   }
 
@@ -1510,9 +1525,11 @@ export function calculateSmartSearchScore(
       verifyInstitutionCareerOffering(p, intent.requiredCareer!, citiesList).matches;
 
     if (!isCareerVerifiedEducation) {
-      const pubCityText = explicitCardCity
-        ? `${explicitCardCity} ${titleText}`
-        : `${locationText} ${titleText}`;
+      // Education institutions (e.g. Universidad Siglo 21) operate across multiple provincial sedes (`headquarterLocations` in `locationText`).
+      // Career-specific city restrictions (e.g. Medicina only in Córdoba) are already enforced in Step 2 above.
+      const pubCityText = isEducationPub
+        ? `${locationText} ${titleText}`
+        : (explicitCardCity ? `${explicitCardCity} ${titleText}` : `${locationText} ${titleText}`);
       const cityMatches = citiesList.some((c) => pubCityText.includes(c));
       if (!cityMatches) {
         const hasExplicitPubCity = Boolean(p.city && String(p.city).trim());

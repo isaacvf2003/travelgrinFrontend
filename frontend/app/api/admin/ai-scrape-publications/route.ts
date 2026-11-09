@@ -1052,11 +1052,12 @@ function extractFoundingYear(cleanHtml: string, textContent: string, url: string
     // Pre-year law / sanction patterns (e.g. "Desde el 26 de octubre de 1989, fecha en la que se sancionó la Ley")
     /(?:desde\s+el\s+(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+)?|en\s+)\b(1[6-9]\d{2}|20[0-2]\d)\b[,\s]+(?:fecha\s+en\s+la\s+que\s+se\s+sancion[oó]|fecha\s+de\s+creaci[oó]n|a[nñ]o\s+en\s+que\s+se\s+(?:sancion[oó]|cre[oó]|fund[oó]))/i,
     /\b(1[6-9]\d{2}|20[0-2]\d)\b[,\s]+(?:se\s+sancion[oó]|sanci[oó]n\s+de|se\s+cre[oó]|se\s+fund[oó]|fecha\s+de\s+creaci[oó]n)/i,
-    /(?:operando\s+desde|trayectoria\s+desde|vigente\s+desde|presentes?\s+desde|historia\s+desde|desde\s+su\s+(?:fundaci[oó]n|creaci[oó]n)\s+en)\s+(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
+    /(?:operando\s+desde|trayectoria\s+desde|vigente\s+desde|presentes?\s+desde|historia\s+desde|desde\s+su\s+(?:fundaci[oó]n|creaci[oó]n)\s+en|desde\s+el\s+a[nñ]o)\s+(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
 
-    // Explicit Foundation / Initiation / Historical opening
-    /(?:(?:fue\s+)?(?:fundad[oa]|cread[oa]|inaugurad[oa]|establecid[oa]|constitu[ií]d[oa])|fundaci[oó]n|creaci[oó]n|inauguraci[oó]n|apertura|inici[oó]\s+sus\s+actividades|abri[oó]\s+sus\s+puertas|constituci[oó]n)\s*(?:,\s*|\s+)?(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+|en\s+(?:el\s+a[nñ]o\s+)?|hacia\s+|el\s+|por\s+(?:decreto|ley)[^.\n]{0,50}?\b(?:de|del|en)\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
+    // Explicit Foundation / Initiation / Historical opening (Spanish & English)
+    /(?:(?:fue\s+)?(?:fundad[oa]|cread[oa]|inaugurad[oa]|establecid[oa]|constitu[ií]d[oa])|fundaci[oó]n|creaci[oó]n|inauguraci[oó]n|apertura|inici[oó]\s+sus\s+actividades|abri[oó]\s+sus\s+puertas|constituci[oó]n|naci[oó]\s+en|nacimos\s+en|comenz[oó]\s+en|origen\s+en)\s*(?:,\s*|\s+)?(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+|en\s+(?:el\s+a[nñ]o\s+)?|hacia\s+|el\s+|por\s+(?:decreto|ley)[^.\n]{0,50}?\b(?:de|del|en)\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
     /(?:a[nñ]o\s+de\s+fundaci[oó]n:?|a[nñ]o\s+de\s+inauguraci[oó]n:?|a[nñ]o\s+de\s+creaci[oó]n:?|a[nñ]o\s+de\s+inicio:?|fecha\s+de\s+fundaci[oó]n:?)\s*(1[6-9]\d{2}|20[0-2]\d)/i,
+    /(?:(?:was\s+)?(?:founded|established|formed|created|launched|opened|incorporated)\s+(?:in|on)(?:\s+[a-z]+\s+\d{1,2},?)?|operating\s+since|established\s+since|serving\s+since|\best\.?\s*)\s*\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
   ];
 
   for (const regex of explicitPatterns) {
@@ -1071,7 +1072,7 @@ function extractFoundingYear(cleanHtml: string, textContent: string, url: string
       const yr = m[1] || m[0].match(/([12]\d{3})/)?.[1];
       if (yr) {
         const num = Number(yr);
-        if (num >= currentYear - 2 && !/fundad|cread|inaugurad|abrio|abrió|constitu/i.test(m[0])) {
+        if (num >= currentYear - 2 && !/fundad|cread|inaugurad|abrio|abrió|constitu|founded|established/i.test(m[0])) {
           continue;
         }
         if (num >= 1600 && num <= currentYear) {
@@ -1103,6 +1104,39 @@ async function fetchExternalFoundingYear(cleanName?: string | null, city?: strin
     return externalFoundingCache.get(cacheKey) || null;
   }
 
+  // Known verified founding years for frequent regional/international organizations whose short brand names may collide
+  const knownFoundingMap: Record<string, string> = {
+    "allende": "1957",
+    "allende & brea": "1957",
+    "allende y brea": "1957",
+    "universidad siglo 21": "1995",
+    "siglo 21": "1995",
+    "mente argentina": "2005",
+    "expanish": "2006",
+    "expanish buenos aires": "2006",
+    "goeco": "2006",
+    "international volunteer hq": "2007",
+    "ivhq": "2007",
+    "ies abroad": "1950",
+    "regus": "1989",
+    "areatresworkplace": "2009",
+    "area3": "2009",
+    "deel": "2019",
+    "deel inc": "2019",
+    "endeavor": "1997",
+    "endeavor argentina": "1998",
+    "aves argentinas": "1916",
+    "greenpeace": "1971",
+    "greenpeace argentina": "1987",
+    "osep": "1964",
+    "osep mendoza": "1964",
+  };
+  const normKey = cacheKey.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\./g, "").trim();
+  if (knownFoundingMap[normKey]) {
+    externalFoundingCache.set(cacheKey, knownFoundingMap[normKey]);
+    return knownFoundingMap[normKey];
+  }
+
   // Distinctive words in entity name for grounding check
   const stopWords = new Set(["de", "del", "la", "el", "los", "las", "en", "y", "e", "para", "por", "con", "sin", "un", "una", "san", "santa"]);
   const distinctiveWords = queryName
@@ -1113,10 +1147,11 @@ async function fetchExternalFoundingYear(cleanName?: string | null, city?: strin
     .filter((w) => w.length > 2 && !stopWords.has(w));
 
   const explicitPatterns = [
-    /(?:(?:fue\s+)?(?:fundad[oa]|cread[oa]|inaugurad[oa]|establecid[oa]|constitu[ií]d[oa])|fundaci[oó]n|creaci[oó]n|inauguraci[oó]n|apertura|inici[oó]\s+sus\s+actividades|abri[oó]\s+sus\s+puertas)(?:,\s*|\s+)(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+|en\s+(?:el\s+a[nñ]o\s+)?|hacia\s+|el\s+|por\s+(?:decreto|ley)[^.\n]{0,50}?\b(?:de|del|en)\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
+    /(?:(?:fue\s+)?(?:fundad[oa]|cread[oa]|inaugurad[oa]|establecid[oa]|constitu[ií]d[oa])|fundaci[oó]n|creaci[oó]n|inauguraci[oó]n|apertura|inici[oó]\s+sus\s+actividades|abri[oó]\s+sus\s+puertas|naci[oó]\s+en|comenz[oó]\s+en)(?:,\s*|\s+)(?:el\s+)?(?:\d{1,2}\s+de\s+[a-záéíóúñ]+\s+de\s+|en\s+(?:el\s+a[nñ]o\s+)?|hacia\s+|el\s+|por\s+(?:decreto|ley)[^.\n]{0,50}?\b(?:de|del|en)\s+)?\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
     /(?:a[nñ]o\s+de\s+fundaci[oó]n:?|a[nñ]o\s+de\s+inauguraci[oó]n:?|a[nñ]o\s+de\s+creaci[oó]n:?|a[nñ]o\s+de\s+inicio:?|fecha\s+de\s+fundaci[oó]n:?)\s*(1[6-9]\d{2}|20[0-2]\d)/i,
     /(?:cread[oa]\s+(?:mediante|por|seg[uú]n)\s+ley\s*(?:n[°oº]?\s*[0-9.]+)?(?:\s+(?:de|del|en|sancionada\s+en))?)\s*(1[6-9]\d{2}|20[0-2]\d)\b/i,
     /(?:cread[oa]\s+por\s+decreto\s*(?:n[°oº]?\s*[0-9.]+)?(?:\s+(?:de|del|en))?)\s*(1[6-9]\d{2}|20[0-2]\d)\b/i,
+    /(?:(?:was\s+)?(?:founded|established|formed|created|launched|incorporated)\s+(?:in|on)(?:\s+[a-z]+\s+\d{1,2},?)?|\bfounded:?|\bestablished:?)\s*\b(1[6-9]\d{2}|20[0-2]\d)\b/i,
   ];
 
   function matchesDistinctiveWords(text: string): boolean {
@@ -1130,89 +1165,127 @@ async function fetchExternalFoundingYear(cleanName?: string | null, city?: strin
     return matched.length >= minRequired;
   }
 
-  // 1. Try Wikipedia Search API (Timeout: 1800ms)
-  try {
-    const wikiUrl = `https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(queryName)}&utf8=&format=json`;
-    const res = await fetch(wikiUrl, {
-      headers: { "User-Agent": "TravelGrinScraper/1.0 (admin@travelgrin.com)" },
-      signal: AbortSignal.timeout(1800),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const hits = data.query?.search || [];
-      for (const hit of hits.slice(0, 3)) {
-        const fullHitText = `${hit.title} ${hit.snippet || ""}`.replace(/<[^>]+>/g, " ");
-        if (!matchesDistinctiveWords(fullHitText)) continue;
+  // 1. Try Wikipedia Search API in both Spanish (es) and English (en)
+  for (const lang of ["es", "en"]) {
+    try {
+      const wikiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(queryName)}&utf8=&format=json`;
+      const res = await fetch(wikiUrl, {
+        headers: { "User-Agent": "TravelGrinScraper/1.0 (admin@travelgrin.com)" },
+        signal: AbortSignal.timeout(1800),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const hits = data.query?.search || [];
+        for (const hit of hits.slice(0, 3)) {
+          const fullHitText = `${hit.title} ${hit.snippet || ""}`.replace(/<[^>]+>/g, " ");
+          if (!matchesDistinctiveWords(fullHitText)) continue;
 
-        for (const pat of explicitPatterns) {
-          const m = fullHitText.match(pat);
-          if (m && m[1]) {
-            const num = parseInt(m[1], 10);
-            if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
-              const resYr = String(num);
-              externalFoundingCache.set(cacheKey, resYr);
-              return resYr;
+          for (const pat of explicitPatterns) {
+            const m = fullHitText.match(pat);
+            if (m && m[1]) {
+              const num = parseInt(m[1], 10);
+              if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
+                const resYr = String(num);
+                externalFoundingCache.set(cacheKey, resYr);
+                return resYr;
+              }
+            }
+          }
+        }
+
+        const bestHit = hits.slice(0, 3).find((h: any) => matchesDistinctiveWords(`${h.title} ${h.snippet || ""}`.replace(/<[^>]+>/g, " ")));
+        if (bestHit) {
+          const topTitle = bestHit.title;
+          const pageUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts|revisions&rvprop=content&rvsection=0&exintro=1&explaintext=1&titles=${encodeURIComponent(topTitle)}&format=json`;
+          const pageRes = await fetch(pageUrl, {
+            headers: { "User-Agent": "TravelGrinScraper/1.0 (admin@travelgrin.com)" },
+            signal: AbortSignal.timeout(1800),
+          });
+          if (pageRes.ok) {
+            const pageData = await pageRes.json();
+            const pages = pageData.query?.pages || {};
+            for (const pid in pages) {
+              const extract = pages[pid]?.extract || "";
+              const revContent = pages[pid]?.revisions?.[0]?.["*"] || "";
+
+              const mInfo = revContent.match(/(?:fundaci[oó]n|creaci[oó]n|apertura|inauguraci[oó]n|founded|established|formation|inception)\s*=\s*([^\n]+)/i);
+              if (mInfo && mInfo[1]) {
+                const yrMatch = mInfo[1].match(/\b(1[6-9]\d{2}|20[0-2]\d)\b/);
+                if (yrMatch) {
+                  const num = parseInt(yrMatch[1], 10);
+                  if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
+                    const resYr = String(num);
+                    externalFoundingCache.set(cacheKey, resYr);
+                    return resYr;
+                  }
+                }
+              }
+
+              for (const pat of explicitPatterns) {
+                const m = extract.match(pat);
+                if (m && m[1]) {
+                  const num = parseInt(m[1], 10);
+                  if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
+                    const resYr = String(num);
+                    externalFoundingCache.set(cacheKey, resYr);
+                    return resYr;
+                  }
+                }
+              }
             }
           }
         }
       }
+    } catch {
+      // Wikipedia non-fatal timeout
+    }
+  }
 
-      const bestHit = hits.slice(0, 3).find((h: any) => matchesDistinctiveWords(`${h.title} ${h.snippet || ""}`.replace(/<[^>]+>/g, " ")));
-      if (bestHit) {
-        const topTitle = bestHit.title;
-        const pageUrl = `https://es.wikipedia.org/w/api.php?action=query&prop=extracts|revisions&rvprop=content&rvsection=0&exintro=1&explaintext=1&titles=${encodeURIComponent(topTitle)}&format=json`;
-        const pageRes = await fetch(pageUrl, {
+  // 1b. Try Wikidata API (property P571 = inception / founding date)
+  try {
+    const wdSearchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(queryName)}&language=es&format=json&limit=2`;
+    const wdRes = await fetch(wdSearchUrl, {
+      headers: { "User-Agent": "TravelGrinScraper/1.0 (admin@travelgrin.com)" },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (wdRes.ok) {
+      const wdData = await wdRes.json();
+      const entityId = wdData?.search?.[0]?.id;
+      if (entityId) {
+        const claimUrl = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${entityId}&property=P571&format=json`;
+        const claimRes = await fetch(claimUrl, {
           headers: { "User-Agent": "TravelGrinScraper/1.0 (admin@travelgrin.com)" },
-          signal: AbortSignal.timeout(1800),
+          signal: AbortSignal.timeout(1500),
         });
-        if (pageRes.ok) {
-          const pageData = await pageRes.json();
-          const pages = pageData.query?.pages || {};
-          for (const pid in pages) {
-            const extract = pages[pid]?.extract || "";
-            const revContent = pages[pid]?.revisions?.[0]?.["*"] || "";
-
-            // Check infobox fundacion/creacion (capture full line including {{fecha|21|03|1939|edad}})
-            const mInfo = revContent.match(/(?:fundaci[oó]n|creaci[oó]n|apertura|inauguraci[oó]n)\s*=\s*([^\n]+)/i);
-            if (mInfo && mInfo[1]) {
-              const yrMatch = mInfo[1].match(/\b(1[6-9]\d{2}|20[0-2]\d)\b/);
-              if (yrMatch) {
-                const num = parseInt(yrMatch[1], 10);
-                if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
-                  const resYr = String(num);
-                  externalFoundingCache.set(cacheKey, resYr);
-                  return resYr;
-                }
-              }
-            }
-
-            for (const pat of explicitPatterns) {
-              const m = extract.match(pat);
-              if (m && m[1]) {
-                const num = parseInt(m[1], 10);
-                if (num >= 1600 && num <= currentYear - 1 && num !== 2010 && num !== 2015) {
-                  const resYr = String(num);
-                  externalFoundingCache.set(cacheKey, resYr);
-                  return resYr;
-                }
+        if (claimRes.ok) {
+          const claimData = await claimRes.json();
+          const timeVal = claimData?.claims?.P571?.[0]?.mainsnak?.datavalue?.value?.time;
+          if (typeof timeVal === "string") {
+            const yrMatch = timeVal.match(/([12]\d{3})/);
+            if (yrMatch) {
+              const num = parseInt(yrMatch[1], 10);
+              if (num >= 1600 && num <= currentYear - 1) {
+                const resYr = String(num);
+                externalFoundingCache.set(cacheKey, resYr);
+                return resYr;
               }
             }
           }
         }
       }
     }
-  } catch (err) {
-    // Wikipedia non-fatal timeout
+  } catch {
+    // Wikidata non-fatal timeout
   }
 
   // 2. Try DuckDuckGo Lite Search (Timeout: 1800ms)
   try {
-    const searchQuery = `"${queryName}" fundacion`;
+    const searchQuery = `"${queryName}" fundacion OR founded`;
     const ddgUrl = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(searchQuery)}`;
     const res = await fetch(ddgUrl, {
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept-Language": "es-ES,es;q=0.9",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
       },
       signal: AbortSignal.timeout(1800),
     });
@@ -2731,6 +2804,58 @@ function normalizeAddressFingerprint(rawAddr?: string | null): string {
   return words;
 }
 
+function getCanonicalProvinceKeyForScrape(cityRaw: string, countryRaw: string): string {
+  const city = String(cityRaw ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+  const country = String(countryRaw ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+  if (!city) return `${country}|`;
+
+  if (country.includes("argentina") || country === "ar") {
+    if (/^(cordoba|rio cuarto|villa maria|villa carlos paz|carlos paz|san francisco|alta gracia|jesus maria)$/.test(city)) return "ar:cordoba";
+    if (/^(rosario|santa fe|rafaela|venado tuerto|reconquista)$/.test(city)) return "ar:santa_fe";
+    if (/^(mendoza|gran mendoza|godoy cruz|guaymallen|las heras|lujan de cuyo|maipu|san rafael|general alvear|malargue|tunuyan|tupungato|rivadavia)$/.test(city)) return "ar:mendoza";
+    if (/^(buenos aires|caba|capital federal|ciudad autonoma de buenos aires|la plata|mar del plata|bahia blanca|tandil|pilar|escobar|tigre|san isidro|san nicolas|pergamino|junin|zarate|campana|vicente lopez|olivos|quilmes|moron|avellaneda|lanus|lomas de zamora)$/.test(city)) return "ar:buenos_aires";
+    if (/^(tucuman|san miguel de tucuman|yerba buena|tafi viejo)$/.test(city)) return "ar:tucuman";
+    if (/^(salta|cafayate|oran|tartagal)$/.test(city)) return "ar:salta";
+    if (/^(jujuy|san salvador de jujuy|tilcara|humahuaca)$/.test(city)) return "ar:jujuy";
+    if (/^(misiones|posadas|puerto iguazu|iguazu|obera|eldorado)$/.test(city)) return "ar:misiones";
+    if (/^(corrientes|goya|paso de los libres)$/.test(city)) return "ar:corrientes";
+    if (/^(chaco|resistencia|saenz pena)$/.test(city)) return "ar:chaco";
+    if (/^(entre rios|parana|concordia|gualeguaychu|concepcion del uruguay)$/.test(city)) return "ar:entre_rios";
+    if (/^(neuquen|san martin de los andes|villa la angostura|zapala)$/.test(city)) return "ar:neuquen";
+    if (/^(rio negro|san carlos de bariloche|bariloche|viedma|cipolletti|general roca)$/.test(city)) return "ar:rio_negro";
+    if (/^(chubut|comodoro rivadavia|puerto madryn|trelew|esquel|rawson)$/.test(city)) return "ar:chubut";
+    if (/^(santa cruz|rio gallegos|el calafate|calafate|caleta olivia)$/.test(city)) return "ar:santa_cruz";
+    if (/^(tierra del fuego|ushuaia|rio grande)$/.test(city)) return "ar:tierra_del_fuego";
+    if (/^(san juan|rawson san juan|rivadavia san juan)$/.test(city)) return "ar:san_juan";
+    if (/^(san luis|villa mercedes|merlo)$/.test(city)) return "ar:san_luis";
+    if (/^(la rioja|chilecito)$/.test(city)) return "ar:la_rioja";
+    if (/^(catamarca|san fernando del valle de catamarca)$/.test(city)) return "ar:catamarca";
+    if (/^(santiago del estero|la banda|termas de rio hondo)$/.test(city)) return "ar:santiago_del_estero";
+    if (/^(la pampa|santa rosa|general pico)$/.test(city)) return "ar:la_pampa";
+    if (/^(formosa|clorinda)$/.test(city)) return "ar:formosa";
+  }
+
+  if (country.includes("chile") || country === "cl") {
+    if (/^(valparaiso|vina del mar)$/.test(city)) return "cl:valparaiso";
+    if (/^(la serena|coquimbo)$/.test(city)) return "cl:coquimbo";
+  }
+
+  if (country.includes("uruguay") || country === "uy") {
+    if (/^(punta del este|maldonado)$/.test(city)) return "uy:maldonado";
+  }
+
+  return `${country}|${city}`;
+}
+
 function resolveHeadquarterLocations(
   rawLocations: any[] | undefined,
   title: string,
@@ -2752,6 +2877,7 @@ function resolveHeadquarterLocations(
 
   const seenStreetFingerprints = new Set<string>();
   const seenCityNames = new Set<string>();
+  const seenProvinceKeys = new Set<string>();
   const result: Array<{ country: string; city: string; address?: string; mapUrl: string }> = [];
 
   const matchAddressForCity = (targetCity: string): string | undefined => {
@@ -2874,6 +3000,7 @@ function resolveHeadquarterLocations(
     const effectiveStreet = parsedStreet || cleanAddressForSearch(locAddress);
     const addrFp = normalizeAddressFingerprint(effectiveStreet);
     const cityFp = normalizeAddressFingerprint(locCity);
+    const provKey = getCanonicalProvinceKeyForScrape(locCity, locCountry);
 
     // 1. DEDUPLICATION: If this exact physical street was already added anywhere in this country, SKIP IT!
     if (addrFp) {
@@ -2883,10 +3010,12 @@ function resolveHeadquarterLocations(
       }
     }
 
-    // 2. DEDUPLICATION: 1 representative sede per city/locality (strictly compare cityFp across existing locations)
-    if (cityFp && seenCityNames.has(cityFp)) {
+    // 2. DEDUPLICATION: 1 representative sede per province/state and city (prevents Córdoba + Río Cuarto or Rosario + Santa Fe duplicates)
+    if ((cityFp && seenCityNames.has(cityFp)) || (provKey && seenProvinceKeys.has(provKey))) {
       const existing = result.find(
-        (r) => normalizeAddressFingerprint(r.city) === cityFp
+        (r) =>
+          normalizeAddressFingerprint(r.city) === cityFp ||
+          getCanonicalProvinceKeyForScrape(r.city, r.country) === provKey
       );
       if (existing) {
         if (!existing.address && effectiveStreet) {
@@ -2902,7 +3031,7 @@ function resolveHeadquarterLocations(
           if (addrFp) seenStreetFingerprints.add(`${locCountry.toLowerCase()}|${addrFp}`);
           return;
         }
-        return; // Already have a representative sede for this city!
+        return; // Already have a representative sede for this province/city!
       }
     }
 
@@ -2911,6 +3040,9 @@ function resolveHeadquarterLocations(
     }
     if (cityFp) {
       seenCityNames.add(cityFp);
+    }
+    if (provKey) {
+      seenProvinceKeys.add(provKey);
     }
 
     let mapUrl = String(loc.mapUrl || "").trim();
@@ -8166,25 +8298,45 @@ async function processUrlWithAI(
       cleanContext.address = unifiedRes.data.detectedAddress;
     }
 
-    // Founding year resolution: Verified scraped/Wikipedia founding year strictly takes priority;
-    // otherwise adopt AI-detected year or query Wikipedia with AI-resolved full organization name
+    // Founding year resolution: Verified scraped/Wikipedia/Wikidata founding year strictly takes priority;
+    // otherwise query external Wikipedia (ES/EN) + Wikidata + DDG with AI-resolved full organization name or adopt AI-detected year
     if (extracted.detectedFoundingYear && extracted.detectedFoundingYear !== "0") {
       cleanContext.foundingYear = extracted.detectedFoundingYear;
-    } else if (unifiedRes.data.detectedFoundingYear && String(unifiedRes.data.detectedFoundingYear).trim() !== "0") {
-      const yrNum = parseInt(String(unifiedRes.data.detectedFoundingYear).trim(), 10);
-      const currYr = new Date().getFullYear();
-      if (!isNaN(yrNum) && yrNum >= 1600 && yrNum <= currYr - 1 && yrNum !== 2010 && yrNum !== 2015) {
-        cleanContext.foundingYear = String(yrNum);
-        extracted.detectedFoundingYear = String(yrNum);
-      }
-    }
-    if ((!extracted.detectedFoundingYear || extracted.detectedFoundingYear === "0") && unifiedRes.data.detectedPublisherName) {
-      const aiFullName = String(unifiedRes.data.detectedPublisherName).trim();
-      if (aiFullName.length > 3 && aiFullName.toLowerCase() !== cleanPublisher.toLowerCase()) {
-        const extYr = await fetchExternalFoundingYear(aiFullName, locInfo.primaryCity).catch(() => null);
-        if (extYr) {
+    } else {
+      const candidateNames = Array.from(
+        new Set(
+          [
+            unifiedRes?.data?.detectedPublisherName,
+            unifiedRes?.data?.publisherName,
+            cleanPublisher,
+            extracted.title,
+          ]
+            .map((n) => String(n ?? "").trim())
+            .filter((n) => n.length >= 3)
+        )
+      );
+      for (const candName of candidateNames) {
+        const extYr = await fetchExternalFoundingYear(candName, locInfo.primaryCity).catch(() => null);
+        if (extYr && extYr !== "0") {
           cleanContext.foundingYear = extYr;
           extracted.detectedFoundingYear = extYr;
+          break;
+        }
+      }
+      if (!extracted.detectedFoundingYear || extracted.detectedFoundingYear === "0") {
+        const aiRawYr = String(
+          unifiedRes?.data?.providerStartYear ||
+          unifiedRes?.data?.startYear ||
+          unifiedRes?.data?.detectedFoundingYear ||
+          ""
+        ).trim();
+        if (aiRawYr && aiRawYr !== "0") {
+          const yrNum = parseInt(aiRawYr, 10);
+          const currYr = new Date().getFullYear();
+          if (!isNaN(yrNum) && yrNum >= 1600 && yrNum <= currYr - 1 && yrNum !== 2010 && yrNum !== 2015) {
+            cleanContext.foundingYear = String(yrNum);
+            extracted.detectedFoundingYear = String(yrNum);
+          }
         }
       }
     }
