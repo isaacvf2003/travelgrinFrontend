@@ -259,7 +259,7 @@ function filterItemsByAllSelectedCategories(items: Publication[], rawCategory: s
   });
 }
 
-import { calculateSmartSearchScore } from "@/app/lib/aiSmartSearch";
+import { calculateSmartSearchScore, parseContextualIntent } from "@/app/lib/aiSmartSearch";
 
 function isFeaturedPublication(item: Publication) {
   const fromRoot = Boolean((item as any)?.featured);
@@ -302,10 +302,11 @@ function sortPublications(list: Publication[], sort?: string, priceCurrency?: st
 
   // If query is present and sort is relevance, rank by smart search relevance
   if (q && effectiveSort === "relevance") {
+    const preParsedIntent = parseContextualIntent(q);
     const scoredList: Array<{ item: Publication; score: number }> = [];
 
     for (const item of arr) {
-      const score = calculateSmartSearchScore(item, q);
+      const score = calculateSmartSearchScore(item, q, preParsedIntent);
       if (score > 0) {
         scoredList.push({ item, score });
       }
@@ -321,7 +322,17 @@ function sortPublications(list: Publication[], sort?: string, priceCurrency?: st
       return db - da;
     });
 
-    return scoredList.map((x) => x.item);
+    const seenSignatures = new Set<string>();
+    const dedupedRanked: Publication[] = [];
+    for (const { item } of scoredList) {
+      const sig = `${normalizeText(item.title)}|${normalizeText((item as any).publisherName)}|${normalizeText(item.city)}`;
+      if (!seenSignatures.has(sig)) {
+        seenSignatures.add(sig);
+        dedupedRanked.push(item);
+      }
+    }
+
+    return dedupedRanked;
   }
 
   // precio: menor a mayor
@@ -435,9 +446,23 @@ export default async function BuscarPage({
   let prestacionesPayload: PublicationsResponse | null = null;
 
   if (hasActiveSearchQuery) {
+    const parsedQueryIntent = parseContextualIntent(q);
+    const hasExplicitLocInQuery = Boolean(parsedQueryIntent.targetCountry || (parsedQueryIntent.targetCities && parsedQueryIntent.targetCities.length > 0));
     const [pubs, prests] = await Promise.all([
-      loadPublications(sp, { page: normalPage, perPage: "50", prestacionesPage: undefined, q: undefined }),
-      loadPublications(sp, { page: "1", perPage: "50", primaryGroupKey: "prestacion", q: undefined }),
+      loadPublications(sp, {
+        page: "1",
+        perPage: "500",
+        prestacionesPage: undefined,
+        q: undefined,
+        ...(hasExplicitLocInQuery ? { destinationCountry: undefined, city: undefined } : {}),
+      }),
+      loadPublications(sp, {
+        page: "1",
+        perPage: "500",
+        primaryGroupKey: "prestacion",
+        q: undefined,
+        ...(hasExplicitLocInQuery ? { destinationCountry: undefined, city: undefined } : {}),
+      }),
     ]);
 
     const seenIds = new Set<string>();
@@ -459,7 +484,7 @@ export default async function BuscarPage({
       items: combinedItems,
       total: combinedItems.length,
       page: 1,
-      perPage: 50,
+      perPage: 500,
       totalPages: 1,
     };
   } else if (hasPrestacionFilter) {

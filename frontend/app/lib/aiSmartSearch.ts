@@ -315,20 +315,29 @@ export function extractPassportEntities(q: string): string | null {
  * Known Academic Careers & Aliases Dictionary
  */
 export const ACADEMIC_CAREERS_MAP: Record<string, string[]> = {
-  medicina: ["medicina", "ciencias medicas", "medico", "medica", "fmed", "carrera de medicina", "facultad de medicina"],
-  abogacia: ["abogacia", "derecho", "ciencias juridicas", "leyes", "abogado", "facultad de derecho", "carrera de abogacia"],
-  odontologia: ["odontologia", "dentista", "odontologo", "odontologa", "facultad de odontologia"],
+  medicina: ["medicina", "ciencias medicas", "fmed", "carrera de medicina", "facultad de medicina"],
+  abogacia: ["abogacia", "ciencias juridicas", "leyes", "facultad de derecho", "carrera de abogacia", "carrera de derecho"],
+  odontologia: ["odontologia", "odontologo", "odontologa", "facultad de odontologia"],
   enfermeria: ["enfermeria", "enfermero", "enfermera", "licenciatura en enfermeria"],
   psicologia: ["psicologia", "psicologo", "psicologa", "facultad de psicologia"],
   ingenieria: ["ingenieria", "ingeniero", "ingenieria en sistemas", "ingenieria informatica", "ingenieria civil", "ingenieria industrial", "ingenieria electronica", "ingenieria mecanica"],
   arquitectura: ["arquitectura", "arquitecto", "arquitecta", "diseno y arquitectura", "facultad de arquitectura"],
-  administracion: ["administracion", "administracion de empresas", "business administration", "gestion de empresas"],
-  contador: ["contador", "contabilidad", "contador publico", "ciencias economicas", "finanzas"],
-  comunicacion: ["comunicacion", "periodismo", "publicidad", "marketing", "relaciones publicas"],
+  administracion: ["administracion de empresas", "business administration", "gestion de empresas", "licenciatura en administracion"],
+  contador: ["contabilidad", "contador publico", "ciencias economicas", "licenciatura en finanzas"],
+  comunicacion: ["periodismo", "publicidad", "marketing", "relaciones publicas", "ciencias de la comunicacion"],
   kinesiologia: ["kinesiologia", "fisioterapia", "kinesiologo"],
   veterinaria: ["veterinaria", "veterinario", "medicina veterinaria"],
   nutricion: ["nutricion", "licenciatura en nutricion", "nutricionista"],
   farmacia: ["farmacia", "bioquimica", "ciencias farmaceuticas"],
+};
+
+export const STUDY_CONTEXT_CAREER_ALIASES: Record<string, string[]> = {
+  medicina: ["medico", "medica"],
+  abogacia: ["derecho", "abogado", "abogada"],
+  odontologia: ["dentista"],
+  administracion: ["administracion", "negocios"],
+  contador: ["contador", "finanzas", "economia"],
+  comunicacion: ["comunicacion"],
 };
 
 export interface InstitutionKnowledge {
@@ -346,13 +355,13 @@ export interface InstitutionKnowledge {
 
 export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
   {
-    nameAliases: ["siglo 21", "universidad siglo 21", "ues21", "siglo xxi"],
+    nameAliases: ["universidad siglo 21", "siglo 21", "ues21", "siglo xxi"],
     type: "university",
     offeredCareers: [
-      { careerKey: "abogacia", cities: ["all", "cordoba", "mendoza", "buenos aires", "distancia"] },
-      { careerKey: "contador", cities: ["all", "cordoba", "mendoza", "buenos aires", "distancia"] },
-      { careerKey: "administracion", cities: ["all", "cordoba", "mendoza", "buenos aires", "distancia"] },
-      { careerKey: "marketing", cities: ["all", "cordoba", "mendoza", "buenos aires", "distancia"] },
+      { careerKey: "abogacia", cities: ["all", "cordoba", "mendoza", "buenos aires", "rosario", "santa fe", "salta", "tucuman", "distancia"] },
+      { careerKey: "contador", cities: ["all", "cordoba", "mendoza", "buenos aires", "rosario", "santa fe", "salta", "tucuman", "distancia"] },
+      { careerKey: "administracion", cities: ["all", "cordoba", "mendoza", "buenos aires", "rosario", "santa fe", "salta", "tucuman", "distancia"] },
+      { careerKey: "comunicacion", cities: ["all", "cordoba", "mendoza", "buenos aires", "rosario", "santa fe", "salta", "tucuman", "distancia"] },
       { careerKey: "psicologia", cities: ["cordoba"] },
       { careerKey: "ingenieria", cities: ["all", "cordoba", "distancia"] },
       { careerKey: "medicina", cities: ["cordoba"] }, // MEDICINA SOLO PRESENCIAL EN CÓRDOBA
@@ -360,19 +369,20 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
     notOfferedInCities: [
       { careerKey: "medicina", city: "mendoza" }, // NO TIENE MEDICINA EN MENDOZA
       { careerKey: "medicina", city: "buenos aires" },
-      { careerKey: "odontologia", city: "mendoza" },
+      { careerKey: "odontologia", city: "all" },
     ],
   },
   {
-    nameAliases: ["kennedy", "universidad kennedy", "universidad john f kennedy", "uk"],
+    nameAliases: ["universidad kennedy", "universidad john f kennedy", "kennedy", "kennedymendoza"],
     type: "university",
     offeredCareers: [
-      { careerKey: "psicologia", cities: ["all", "buenos aires", "distancia"] },
-      { careerKey: "abogacia", cities: ["all", "buenos aires", "distancia"] },
-      { careerKey: "periodismo", cities: ["buenos aires"] },
+      { careerKey: "psicologia", cities: ["all", "buenos aires", "mendoza", "distancia"] },
+      { careerKey: "abogacia", cities: ["all", "buenos aires", "mendoza", "distancia"] },
+      { careerKey: "comunicacion", cities: ["all", "buenos aires", "distancia"] },
       { careerKey: "odontologia", cities: ["buenos aires"] },
-      { careerKey: "administracion", cities: ["all", "buenos aires", "distancia"] },
-      { careerKey: "contador", cities: ["all", "buenos aires", "distancia"] },
+      { careerKey: "farmacia", cities: ["buenos aires"] },
+      { careerKey: "administracion", cities: ["all", "buenos aires", "mendoza", "distancia"] },
+      { careerKey: "contador", cities: ["all", "buenos aires", "mendoza", "distancia"] },
     ],
     notOfferedInCities: [
       { careerKey: "medicina", city: "all" },
@@ -390,10 +400,12 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
       { careerKey: "ingenieria", cities: ["mendoza"] },
       { careerKey: "administracion", cities: ["mendoza"] },
       { careerKey: "contador", cities: ["mendoza"] },
+      { careerKey: "comunicacion", cities: ["mendoza"] },
+      { careerKey: "arquitectura", cities: ["mendoza"] },
     ],
   },
   {
-    nameAliases: ["universidad de mendoza", "um mendoza", "um"],
+    nameAliases: ["universidad de mendoza"],
     type: "university",
     offeredCareers: [
       { careerKey: "medicina", cities: ["mendoza", "rio cuarto"] },
@@ -406,14 +418,14 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
     ],
   },
   {
-    nameAliases: ["universidad del aconcagua", "aconcagua", "uda"],
+    nameAliases: ["universidad del aconcagua"],
     type: "university",
     offeredCareers: [
       { careerKey: "psicologia", cities: ["mendoza"] },
       { careerKey: "abogacia", cities: ["mendoza"] },
       { careerKey: "nutricion", cities: ["mendoza"] },
-      { careerKey: "fonoaudiologia", cities: ["mendoza"] },
       { careerKey: "administracion", cities: ["mendoza"] },
+      { careerKey: "contador", cities: ["mendoza"] },
     ],
     notOfferedInCities: [
       { careerKey: "medicina", city: "all" },
@@ -421,7 +433,7 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
     ],
   },
   {
-    nameAliases: ["uba", "universidad de buenos aires"],
+    nameAliases: ["universidad de buenos aires", "uba"],
     type: "university",
     offeredCareers: [
       { careerKey: "medicina", cities: ["buenos aires", "caba"] },
@@ -431,10 +443,17 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
       { careerKey: "ingenieria", cities: ["buenos aires", "caba"] },
       { careerKey: "arquitectura", cities: ["buenos aires", "caba"] },
       { careerKey: "psicologia", cities: ["buenos aires", "caba"] },
+      { careerKey: "administracion", cities: ["buenos aires", "caba"] },
+      { careerKey: "contador", cities: ["buenos aires", "caba"] },
+      { careerKey: "comunicacion", cities: ["buenos aires", "caba"] },
+      { careerKey: "kinesiologia", cities: ["buenos aires", "caba"] },
+      { careerKey: "veterinaria", cities: ["buenos aires", "caba"] },
+      { careerKey: "nutricion", cities: ["buenos aires", "caba"] },
+      { careerKey: "enfermeria", cities: ["buenos aires", "caba"] },
     ],
   },
   {
-    nameAliases: ["unc", "universidad nacional de cordoba"],
+    nameAliases: ["universidad nacional de cordoba", "unc"],
     type: "university",
     offeredCareers: [
       { careerKey: "medicina", cities: ["cordoba"] },
@@ -442,6 +461,74 @@ export const INSTITUTION_KNOWLEDGE_BASE: InstitutionKnowledge[] = [
       { careerKey: "odontologia", cities: ["cordoba"] },
       { careerKey: "ingenieria", cities: ["cordoba"] },
       { careerKey: "psicologia", cities: ["cordoba"] },
+      { careerKey: "arquitectura", cities: ["cordoba"] },
+      { careerKey: "administracion", cities: ["cordoba"] },
+      { careerKey: "contador", cities: ["cordoba"] },
+      { careerKey: "comunicacion", cities: ["cordoba"] },
+      { careerKey: "kinesiologia", cities: ["cordoba"] },
+      { careerKey: "nutricion", cities: ["cordoba"] },
+      { careerKey: "enfermeria", cities: ["cordoba"] },
+      { careerKey: "farmacia", cities: ["cordoba"] },
+    ],
+  },
+  {
+    nameAliases: ["universidad nacional del litoral", "unl"],
+    type: "university",
+    offeredCareers: [
+      { careerKey: "medicina", cities: ["santa fe"] },
+      { careerKey: "abogacia", cities: ["santa fe"] },
+      { careerKey: "ingenieria", cities: ["santa fe"] },
+      { careerKey: "arquitectura", cities: ["santa fe"] },
+      { careerKey: "administracion", cities: ["santa fe"] },
+      { careerKey: "contador", cities: ["santa fe"] },
+      { careerKey: "nutricion", cities: ["santa fe"] },
+      { careerKey: "farmacia", cities: ["santa fe"] },
+      { careerKey: "veterinaria", cities: ["santa fe"] },
+    ],
+  },
+  {
+    nameAliases: ["universidad de chile", "uchile"],
+    type: "university",
+    offeredCareers: [
+      { careerKey: "medicina", cities: ["santiago"] },
+      { careerKey: "abogacia", cities: ["santiago"] },
+      { careerKey: "odontologia", cities: ["santiago"] },
+      { careerKey: "ingenieria", cities: ["santiago"] },
+      { careerKey: "arquitectura", cities: ["santiago"] },
+      { careerKey: "psicologia", cities: ["santiago"] },
+      { careerKey: "administracion", cities: ["santiago"] },
+      { careerKey: "contador", cities: ["santiago"] },
+      { careerKey: "comunicacion", cities: ["santiago"] },
+      { careerKey: "kinesiologia", cities: ["santiago"] },
+      { careerKey: "veterinaria", cities: ["santiago"] },
+      { careerKey: "nutricion", cities: ["santiago"] },
+      { careerKey: "enfermeria", cities: ["santiago"] },
+      { careerKey: "farmacia", cities: ["santiago"] },
+    ],
+  },
+  {
+    nameAliases: ["instituto saber"],
+    type: "university",
+    offeredCareers: [
+      { careerKey: "administracion", cities: ["cordoba", "distancia"] },
+      { careerKey: "contador", cities: ["cordoba", "distancia"] },
+      { careerKey: "comunicacion", cities: ["cordoba", "distancia"] },
+    ],
+    notOfferedInCities: [
+      { careerKey: "medicina", city: "all" },
+      { careerKey: "abogacia", city: "all" },
+      { careerKey: "ingenieria", city: "all" },
+      { careerKey: "odontologia", city: "all" },
+      { careerKey: "psicologia", city: "all" },
+      { careerKey: "arquitectura", city: "all" },
+    ],
+  },
+  {
+    nameAliases: ["evolve academies"],
+    type: "university",
+    offeredCareers: [],
+    notOfferedInCities: [
+      { careerKey: "medicina", city: "all" },
     ],
   },
 ];
@@ -456,20 +543,33 @@ export function verifyInstitutionCareerOffering(
 ): { matches: boolean; confidence: number; reason?: string } {
   const fields = ((p as any)?.fields ?? {}) as Record<string, unknown>;
   const category = normalizeSearchText(p.category || "");
+  const subcategory = normalizeSearchText(p.subcategory || "");
   const primaryGroupKey = normalizeSearchText(p.primaryGroupKey || "");
+  const titleText = normalizeSearchText([p.title, (p as any).publisherName].filter(Boolean).join(" "));
+
+  // Reject internships, volunteering, sports training, and language tourism when verifying an academic career
+  if (
+    /\b(voluntariado|voluntario|ensena a ninos|ensena ingles|pasantia|pasantias|practicas profesionales|entrena en clubes|cultura futbolistica|pasion del futbol|alto rendimiento deportivo|tenis|aprende espanol|estudia espanol|verano cultural)\b/i.test(
+      titleText
+    )
+  ) {
+    return { matches: false, confidence: 1, reason: "Non-academic degree program" };
+  }
 
   const isEducationPub =
     category.includes("educacion") ||
     category.includes("universidad") ||
     category.includes("estudios") ||
     category.includes("carreras") ||
-    primaryGroupKey === "educacion";
+    category.includes("curso") ||
+    subcategory.includes("universidad") ||
+    primaryGroupKey === "educacion" ||
+    /\b(universidad|facultad|instituto|educacion superior|carreras universitarias|unc|uba|uncuyo|ues21|uchile|unl)\b/i.test(titleText);
 
   if (!isEducationPub) {
     return { matches: false, confidence: 1, reason: "Not an educational institution" };
   }
 
-  const titleText = normalizeSearchText([p.title, (p as any).publisherName].filter(Boolean).join(" "));
   const extraDesc = Array.isArray(fields.extraDescriptions)
     ? fields.extraDescriptions.flatMap((e: any) => [e?.title, e?.body]).join(" ")
     : "";
@@ -489,10 +589,24 @@ export function verifyInstitutionCareerOffering(
       : [];
   const normalizedCities = rawCities.map((c) => normalizeSearchText(c)).filter(Boolean);
 
-  // 1. Check against Known Institution Knowledge Base
+  // 1. Check against Known Institution Knowledge Base (strictly matched on title/publisher with word boundaries)
   for (const inst of INSTITUTION_KNOWLEDGE_BASE) {
-    const matchesInstName = inst.nameAliases.some((alias) => titleText.includes(alias) || fullText.includes(alias));
+    const matchesInstName = inst.nameAliases.some((alias) => new RegExp(`\\b${alias}\\b`, "i").test(titleText));
     if (matchesInstName) {
+      if (inst.notOfferedInCities) {
+        for (const notOffered of inst.notOfferedInCities) {
+          if (notOffered.careerKey === requiredCareerKey) {
+            if (notOffered.city === "all" || (normalizedCities.length > 0 && normalizedCities.every((c) => notOffered.city === c))) {
+              return {
+                matches: false,
+                confidence: 1,
+                reason: `${inst.nameAliases[0]} no ofrece la carrera de ${requiredCareerKey}`,
+              };
+            }
+          }
+        }
+      }
+
       const offering = inst.offeredCareers.find((c) => c.careerKey === requiredCareerKey);
       if (offering) {
         if (normalizedCities.length === 0) return { matches: true, confidence: 1 };
@@ -509,23 +623,15 @@ export function verifyInstitutionCareerOffering(
         }
       }
 
-      if (inst.notOfferedInCities) {
-        for (const notOffered of inst.notOfferedInCities) {
-          if (notOffered.careerKey === requiredCareerKey) {
-            if (notOffered.city === "all" || (normalizedCities.length > 0 && normalizedCities.every((c) => notOffered.city === c))) {
-              return {
-                matches: false,
-                confidence: 1,
-                reason: `${inst.nameAliases[0]} no ofrece la carrera de ${requiredCareerKey}`,
-              };
-            }
-          }
-        }
-      }
+      return {
+        matches: false,
+        confidence: 1,
+        reason: `${inst.nameAliases[0]} no tiene registrada la carrera de ${requiredCareerKey}`,
+      };
     }
   }
 
-  // 2. Direct Explicit Match in Publication Text & Career Fields
+  // 2. Direct Explicit Match in Publication Text & Career Fields (for institutions not in KB)
   const hasDirectCareerMention = aliases.some((alias) => {
     const regex = new RegExp(`\\b${alias}\\b`, "i");
     return regex.test(fullText);
@@ -545,22 +651,14 @@ export function verifyInstitutionCareerOffering(
       if (normalizedCities.some((c) => locText.includes(c))) {
         return { matches: true, confidence: 0.95 };
       }
-      return { matches: true, confidence: 0.75 };
+      return { matches: false, confidence: 0.9, reason: `No ofrece ${requiredCareerKey} en la ciudad solicitada` };
     }
     return { matches: true, confidence: 0.9 };
   }
 
-  // 3. Fallback for general institutions in requested cities
-  if (normalizedCities.length > 0) {
-    const locText = normalizeSearchText([p.city, p.country].filter(Boolean).join(" "));
-    if (normalizedCities.some((c) => locText.includes(c))) {
-      return { matches: true, confidence: 0.8, reason: "Institución educativa en la ciudad solicitada" };
-    }
-  }
-
   return {
     matches: false,
-    confidence: 0.8,
+    confidence: 0.9,
     reason: `La publicación no tiene mención ni oferta registrada de ${requiredCareerKey}`,
   };
 }
@@ -613,12 +711,25 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   const hasBusinessSignal = /(negocios|emprendimiento|empresa|coworking|oficinas|inversion|sociedad|comercio|startup)/.test(q);
 
   // Check career key match
-  for (const [careerKey, aliases] of Object.entries(ACADEMIC_CAREERS_MAP)) {
-    const matchCareer = aliases.some((alias) => new RegExp(`\\b${alias}\\b`, "i").test(q));
-    if (matchCareer) {
-      requiredCareer = careerKey;
-      careerAliases = aliases;
-      break;
+  const isHealthServiceOnly = /\b(medicina\s*prepaga|medicina\s*laboral|cobertura\s*medica|atencion\s*medica|asistencia\s*medica|seguro\s*medico)\b/i.test(q) && !hasStudySignal;
+  if (!isHealthServiceOnly) {
+    for (const [careerKey, aliases] of Object.entries(ACADEMIC_CAREERS_MAP)) {
+      const matchCareer = aliases.some((alias) => new RegExp(`\\b${alias}\\b`, "i").test(q));
+      if (matchCareer) {
+        requiredCareer = careerKey;
+        careerAliases = aliases;
+        break;
+      }
+    }
+    if (!requiredCareer && hasStudySignal) {
+      for (const [careerKey, extraAliases] of Object.entries(STUDY_CONTEXT_CAREER_ALIASES)) {
+        const matchExtra = extraAliases.some((alias) => new RegExp(`\\b${alias}\\b`, "i").test(q));
+        if (matchExtra) {
+          requiredCareer = careerKey;
+          careerAliases = [...(ACADEMIC_CAREERS_MAP[careerKey] || []), ...extraAliases];
+          break;
+        }
+      }
     }
   }
 
@@ -965,34 +1076,88 @@ export function calculateSmartSearchScore(
   const isPrestacionItem = (p as any).primaryGroupKey === "prestacion" || tagsText.includes("prestacion") || categoryText.includes("prestacion");
   const fullHaystack = `${titleText} ${publisherText} ${categoryText} ${locationText} ${descText} ${tagsText}`;
 
-  // 1. Prohibited Categories Gate (only when active in single intent)
+  // 0. Invalid / Placeholder Scraped Publication Gate
+  if (
+    !p?.title ||
+    /^sin[_\s]*datos$/i.test(String(p.title).trim()) ||
+    titleText === "sin datos" ||
+    titleText.includes("sin_datos") ||
+    titleText.includes("estado sin datos")
+  ) {
+    return 0;
+  }
+
+  const citiesList = (intent.targetCities && intent.targetCities.length > 0)
+    ? intent.targetCities
+    : (intent.targetCity ? [intent.targetCity] : []);
+  const countriesList = (intent.targetCountries && intent.targetCountries.length > 0)
+    ? intent.targetCountries
+    : (intent.targetCountry ? [intent.targetCountry] : []);
+
+  // 0b. Strict Geographic Country Gate
+  if (countriesList.length > 0) {
+    const pubCountryText = `${locationText} ${titleText}`;
+    const matchesCountry = countriesList.some((c) => pubCountryText.includes(c));
+    if (!matchesCountry) {
+      return 0;
+    }
+  }
+
+  const titleAndPublisher = `${titleText} ${publisherText}`;
+  const isNonAcademicProgram =
+    /\b(voluntariado|voluntario|ensena a ninos|ensena ingles|pasantia|pasantias|practicas profesionales|entrena en clubes|cultura futbolistica|pasion del futbol|alto rendimiento deportivo|tenis)\b/i.test(
+      titleAndPublisher
+    );
+
+  const isEducationPub =
+    categoryText.includes("educacion") ||
+    categoryText.includes("universidad") ||
+    categoryText.includes("carreras") ||
+    /\b(universidad|facultad|instituto|educacion superior|carreras universitarias|unc|uba|uncuyo|ues21|uchile|unl)\b/i.test(titleAndPublisher) ||
+    (categoryText.includes("curso") && !isNonAcademicProgram);
+
+  // 1. Prohibited Categories Gate (only when active in single intent, and never blocking a true university on education intent)
   if (intent.prohibitedCategories && intent.prohibitedCategories.length > 0) {
     for (const prohibited of intent.prohibitedCategories) {
       if (categoryText.includes(prohibited)) {
+        if (activeIntents.includes("education") && /\b(universidad|facultad)\b/i.test(titleAndPublisher)) {
+          continue;
+        }
         return 0;
       }
     }
   }
 
   // 2. Academic Career Offering Verification Gate
-  const isEducationPub = categoryText.includes("educacion") ||
-    categoryText.includes("universidad") ||
-    categoryText.includes("carreras") ||
-    titleText.includes("universidad") ||
-    publisherText.includes("universidad") ||
-    (categoryText.includes("curso") && !/\b(futbol|deporte|entrena)\b/i.test(titleText));
-
   if (activeIntents.includes("education") && intent.requiredCareer) {
     if (isEducationPub) {
-      const citiesToCheck = (intent.targetCities && intent.targetCities.length > 0)
-        ? intent.targetCities
-        : (intent.targetCity ? [intent.targetCity] : []);
-      const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesToCheck);
+      const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesList);
       if (!verification.matches) {
         return 0;
       }
     } else if (activeIntents.length === 1 && activeIntents[0] === "education") {
       return 0;
+    }
+  }
+
+  // 2b. Strict Geographic City Gate for City-Specific Queries
+  if (citiesList.length > 0) {
+    const isCareerVerifiedEducation =
+      isEducationPub && activeIntents.includes("education") && Boolean(intent.requiredCareer) &&
+      verifyInstitutionCareerOffering(p, intent.requiredCareer!, citiesList).matches;
+
+    if (!isCareerVerifiedEducation) {
+      const pubCityText = `${locationText} ${titleText}`;
+      const cityMatches = citiesList.some((c) => pubCityText.includes(c));
+      if (!cityMatches) {
+        const hasExplicitPubCity = Boolean(p.city && String(p.city).trim());
+        const otherCities = KNOWN_LOCATIONS.filter((l) => l.city && !citiesList.includes(l.city)).map((l) => l.city!);
+        const mentionsOtherKnownCity = otherCities.some((c) => pubCityText.includes(c));
+        // Nationwide prestaciones (p.city == null and no other city mentioned) are allowed across all cities of the target country
+        if (hasExplicitPubCity || mentionsOtherKnownCity) {
+          return 0;
+        }
+      }
     }
   }
 
@@ -1037,15 +1202,35 @@ export function calculateSmartSearchScore(
         domainMatched = true;
       }
     } else if (it === "education") {
-      const isEduCategory = categoryText.includes("educacion") ||
-        categoryText.includes("universidad") ||
-        categoryText.includes("carreras") ||
-        (categoryText.includes("curso") && !/\b(futbol|deporte|entrena)\b/i.test(titleText));
-      const isEduHeader = /\b(universidad|facultad|instituto|carrera|licenciatura|grado|posgrado|master)\b/i.test(titleText) ||
-        /\b(universidad|facultad|instituto)\b/i.test(publisherText);
+      if (intent.requiredCareer) {
+        const verification = verifyInstitutionCareerOffering(p, intent.requiredCareer, citiesList);
+        if (verification.matches && !isNonAcademicProgram) {
+          domainMatched = true;
+        }
+      } else {
+        const asksSpecificallyForUniversity = /\b(universidad|universidades|facultad|carrera universitaria|carreras universitarias|posgrado|licenciatura|grado)\b/i.test(qClean);
+        const isUniversityEntity =
+          /\b(universidad|facultad|unc|uba|uncuyo|ues21|siglo 21|uchile|unl)\b/i.test(titleAndPublisher) ||
+          categoryText.includes("universidad");
 
-      if (isEduCategory || isEduHeader) {
-        domainMatched = true;
+        if (asksSpecificallyForUniversity) {
+          if (isUniversityEntity && !isNonAcademicProgram) {
+            domainMatched = true;
+          }
+        } else {
+          const isEduCategory =
+            categoryText.includes("educacion") ||
+            categoryText.includes("universidad") ||
+            categoryText.includes("carreras") ||
+            categoryText.includes("curso");
+          const isEduHeader =
+            /\b(universidad|facultad|instituto|carreras cortas|formacion superior|licenciatura|grado|posgrado|master|cursos|aprende espanol|estudia espanol)\b/i.test(titleText) ||
+            /\b(universidad|facultad|instituto)\b/i.test(publisherText);
+
+          if ((isEduCategory || isEduHeader) && !isNonAcademicProgram) {
+            domainMatched = true;
+          }
+        }
       }
     } else {
       const anchors = DOMAIN_CORE_ANCHORS[it] || [];
@@ -1106,7 +1291,7 @@ export function calculateSmartSearchScore(
   }
 
   // 7. Verified Career Match Bonus
-  if (activeIntents.includes("education") && intent.requiredCareer) {
+  if (activeIntents.includes("education") && intent.requiredCareer && isEducationPub) {
     score += 500;
   }
 
@@ -1130,20 +1315,10 @@ export function calculateSmartSearchScore(
   }
 
   // 9. Geographic Entity Match
-  const citiesList = (intent.targetCities && intent.targetCities.length > 0)
-    ? intent.targetCities
-    : (intent.targetCity ? [intent.targetCity] : []);
-
   if (citiesList.length > 0) {
     const cityMatches = citiesList.some((c) => locationText.includes(c));
     if (cityMatches) {
       score += 450;
-    } else {
-      const otherCities = KNOWN_LOCATIONS.filter((l) => l.city && !citiesList.includes(l.city)).map((l) => l.city!);
-      const hasOtherCityOnly = otherCities.some((c) => locationText.includes(c)) && !locationText.includes("distancia") && !locationText.includes("online");
-      if (hasOtherCityOnly && !citiesList.some((c) => locationText.includes(c))) {
-        score -= 250;
-      }
     }
   } else if (intent.targetCountry) {
     const countryMatches = locationText.includes(intent.targetCountry);
