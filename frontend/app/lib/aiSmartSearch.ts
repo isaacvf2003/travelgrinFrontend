@@ -82,7 +82,8 @@ export const CONVERSATIONAL_STOPWORDS = new Set([
   "si", "no", "ni", "ya", "muy", "mucho", "mucha", "muchos", "muchas", "poco", "poca",
   "viaje", "viajes", "viajar", "viajero", "viajeros", "viajera", "viajeras",
   "poder", "puedo", "pueda", "podria", "podemos", "pueden", "dar", "doy", "hacer", "hago", "tener", "tengo",
-  "ir", "voy", "estar", "ser", "soy", "ver", "veo", "saber", "opciones", "opcion", "forma", "manera",
+  "ir", "voy", "estar", "ser", "soy", "eres", "somos", "son", "yo", "vos", "ella", "nosotros", "ustedes", "ellos", "ellas",
+  "porque", "pues", "entonces", "ver", "veo", "saber", "opciones", "opcion", "forma", "manera",
   "algun", "alguna", "algunos", "algunas",
   "hola", "buen", "buenos", "buenas", "dias", "tardes", "noches", "gracias", "porfavor", "favor",
   // English
@@ -720,13 +721,13 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   const hasTelephonySignal = /(movil|celular|telefono|telefonica|telefonia|esim|chip|sim\s*card|datos\s*moviles|roaming|internet\s*movil|linea\s*movil|conectividad|5g|4g|gigas|mobile\s*data|scheda\s*sim|cartao\s*sim|dados\s*moveis|sim\s*karte)/.test(q) ||
     (/(cobertura|plan|pack)/.test(q) && /(movil|mobil|celular|datos|chip|esim|sim)/.test(q));
   const hasHealthSignal = /(salud|obra\s*social|prepaga|cobertura\s*medica|cobertura\s*de\s*salud|seguro\s*medico|seguro\s*de\s*salud|asistencia\s*al\s*viajero|asistencia\s*medica|atencion\s*medica|sanatorio|clinica|hospital|osep|osde|swiss\s*medical|galeno|doctor|medicos)/.test(q);
-  const hasMigrationSignal = /(visa|visas|visado|ciudadania|pasaporte|migratorio|migraciones|radicacion|residencia|tramite\s*de\s*visa|tramite\s*de\s*ciudadania|gestor\s*migratorio|consulado|embajada|working\s*holiday|nomada\s*digital)/.test(q);
+  const hasMigrationSignal = /(visa|visas|visado|ciudadania|pasaporte|migratorio|migratoria|migratorios|migratorias|migraciones|inmigracion|inmigrante|extranjero|extranjera|extranjeros|radicacion|residencia|permiso\s*de\s*trabajo|tramite\s*de\s*visa|tramite\s*de\s*ciudadania|tramites\s*legales|gestor\s*migratorio|consulado|embajada|working\s*holiday|nomada\s*digital)/.test(q);
   const isOfficeRentalOnly = /\b(oficina|oficinas|coworking|espacio\s*de\s*trabajo|membresia|membresias)\b/.test(q) && !/\b(alojamiento|hospedaje|hotel|hostel|habitacion|dormir|vivienda|departamento)\b/.test(q);
   const hasHousingSignal = !isOfficeRentalOnly && /(alojamiento|hospedaje|hospedarme|donde\s*dormir|donde\s*quedarme|donde\s*vivir|residencia\s*estudiantil|habitacion|cuarto|departamento|depto|hotel|hoteles|motel|moteles|hostel|hostels|alquiler|alquiler\s*temporario|vivienda|piso|estadia|estadias|accommodation|housing|lodging)/.test(q);
   const hasAutomotiveSignal = /(automotor|auto|autos|alquiler\s*de\s*auto|alquiler\s*de\s*autos|rent\s*a\s*car|vehiculo|vehiculos|coche|coches|registro\s*automotor|transferencia\s*automotor|licencia\s*de\s*conducir)/.test(q);
-  const hasLegalSignal = /(abogado|abogada|abogados|estudio\s*juridico|asesoria\s*legal|asistencia\s*legal|derecho\s*legal|servicios\s*legales)/.test(q);
+  const hasLegalSignal = /(abogado|abogada|abogados|estudio\s*juridico|asesoria|asesoramiento|asistencia\s*legal|derecho\s*legal|servicios\s*legales|tramites\s*legales|fiscal|tributaria|tributario)/.test(q);
   const hasEntertainmentSignal = /(entretenimiento|ocio|turismo|tour|tours|excursion|excursiones|paseo|paseos|vida\s*nocturna|actividades|espectaculos|boliches|guias)/.test(q);
-  const hasWorkSignal = /(trabajo|empleo|pasantia|pasantias|practica|practicas|laboral|remunerado|sueldo|work|job|internship)/.test(q);
+  const hasWorkSignal = /(trabajo|trabajar|trabajando|empleo|empleos|pasantia|pasantias|practica\s*profesional|practicas\s*profesionales|laboral|laborales|remunerado|sueldo|work|working|job|jobs|internship)/.test(q);
   const hasLanguageSignal = /(idioma|idiomas|aprender\s*ingles|clases\s*de\s*ingles|curso\s*de\s*ingles|curso\s*de\s*italiano|aprender\s*espanol|estudiar\s*espanol|clases\s*de\s*espanol|curso\s*de\s*espanol|toefl|ielts|curso\s*de\s*idiomas)/.test(q);
   const hasBusinessSignal = /(negocios|emprendimiento|empresa|coworking|oficinas|inversion|sociedad|comercio|startup)/.test(q);
 
@@ -1628,6 +1629,30 @@ export function calculateSmartSearchScore(
           }
         }
       }
+    } else if (it === "migration" || it === "legal") {
+      const isNonLegalProgram =
+        /\b(aprende espanol|estudia espanol|entrena a jovenes|entrena en clubes|ensena a ninos|voluntario docente|espacio de trabajo|membresias flexibles|postula con tu startup|atencion medica|guardia 24hs)\b/i.test(
+          titleText
+        );
+      const isMigrationOrLegalService =
+        /\b(residencia|inmigracion|migratoria|migratorio|migratorios|migratorias|visa|visas|ciudadania|asilo|refugio|reunificacion|consular|cancilleria|legal|legales|juridico|abogado|abogada|abogados|asesoria|fiscal|tributaria|apostilla|apostillar|legalizaciones|ley laboral|ley local)\b/i.test(
+          `${titleAndPublisher} ${providerInfoText}`
+        );
+      if (isMigrationOrLegalService && !isNonLegalProgram) {
+        domainMatched = true;
+      }
+    } else if (it === "work") {
+      const isSportsOrHealthOrLanguage =
+        /\b(entrena en clubes|cultura futbolistica|pasion del futbol|atencion medica|guardia 24hs|aprende espanol|estudia espanol)\b/i.test(
+          titleText
+        );
+      const isWorkOrWorkPermitOrAdvisory =
+        /\b(trabajo|trabajar|laboral|empleado|empleados|personal|pasantia|pasantias|practicas profesionales|visa de trabajo|permisos de trabajo|residencia|inmigracion|migratoria|migratorio|asesoria|abogado|abogados)\b/i.test(
+          `${titleAndPublisher} ${providerInfoText}`
+        );
+      if (isWorkOrWorkPermitOrAdvisory && !isSportsOrHealthOrLanguage) {
+        domainMatched = true;
+      }
     } else if (it === "teaching") {
       const isStudentCourse = /\b(aprende espanol|estudia espanol|cursos intensivos)\b/i.test(titleText) && !/\b(ensena|docente)\b/i.test(titleText);
       const isTeachingProgram =
@@ -1738,24 +1763,7 @@ export function calculateSmartSearchScore(
     }
   }
 
-  // 9. Geographic Entity Match
-  if (citiesList.length > 0) {
-    const cityMatches = citiesList.some((c) => locationText.includes(c));
-    if (cityMatches) {
-      score += 450;
-    }
-  } else if (intent.targetCountry) {
-    const countryMatches = locationText.includes(intent.targetCountry);
-    if (countryMatches) {
-      score += 250;
-    }
-  } else if (intent.targetLocation) {
-    if (locationText.includes(intent.targetLocation)) {
-      score += 200;
-    }
-  }
-
-  // 10. Prestaciones Specific Routing
+  // 9. Prestaciones Specific Routing
   if (activeIntents.includes("telephony") && isPrestacionItem) {
     score += 550;
   }
@@ -1771,7 +1779,7 @@ export function calculateSmartSearchScore(
     }
   }
 
-  // 11. Meaningful non-location tokens + target intent keywords scoring (with word boundaries)
+  // 10. Meaningful non-location tokens + target intent keywords scoring (with word boundaries)
   const searchTokens = Array.from(new Set([
     ...rawTokens.filter((t) => t.length >= 2 && !CONVERSATIONAL_STOPWORDS.has(t) && !LOCATION_WORD_SET.has(t)),
     ...intent.targetKeywords.filter((t) => !LOCATION_WORD_SET.has(t)),
@@ -1802,6 +1810,28 @@ export function calculateSmartSearchScore(
 
   if (matchedCount > 1) {
     score += matchedCount * 30;
+  }
+
+  // Require real topic relevance before adding geographic bonuses so location alone never surfaces unrelated cards
+  if (score < 40) {
+    return 0;
+  }
+
+  // 11. Geographic Entity Match Bonus (only applied to publications that passed topic relevance)
+  if (citiesList.length > 0) {
+    const cityMatches = citiesList.some((c) => locationText.includes(c));
+    if (cityMatches) {
+      score += 450;
+    }
+  } else if (intent.targetCountry) {
+    const countryMatches = locationText.includes(intent.targetCountry);
+    if (countryMatches) {
+      score += 250;
+    }
+  } else if (intent.targetLocation) {
+    if (locationText.includes(intent.targetLocation)) {
+      score += 200;
+    }
   }
 
   if (activeIntents.length > 0 && !activeIntents.includes("general") && score < 80) {
