@@ -28,14 +28,39 @@ export interface ParsedSearchIntent {
 const AI_INTENT_CACHE = new Map<string, { intent: ParsedSearchIntent; timestamp: number }>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+export const COMMON_TYPO_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\buan\b/gi, "una"],
+  [/\bcovertura\b/gi, "cobertura"],
+  [/\bmobil\b/gi, "movil"],
+  [/\bcel\b/gi, "celular"],
+  [/\bmenodza\b/gi, "mendoza"],
+  [/\bestuio\b/gi, "estudio"],
+  [/\bestudios\b/gi, "estudio"],
+  [/\btelefona\b/gi, "telefonia"],
+  [/\bmedisina\b/gi, "medicina"],
+  [/\bhosptial\b/gi, "hospital"],
+  [/\bunivercidad\b/gi, "universidad"],
+  [/\bunivercity\b/gi, "universidad"],
+  [/\bsiglo21\b/gi, "siglo 21"],
+  [/\bsigloxxi\b/gi, "siglo 21"],
+  [/\buncuyo\b/gi, "uncuyo"],
+  [/\bcuyo\b/gi, "cuyo"],
+  [/\bobrasocial\b/gi, "obra social"],
+];
+
 export function normalizeSearchText(input: unknown): string {
-  return String(input ?? "")
+  let text = String(input ?? "")
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+  for (const [pattern, rep] of COMMON_TYPO_REPLACEMENTS) {
+    text = text.replace(pattern, rep);
+  }
+  return text;
 }
 
 export const CONVERSATIONAL_STOPWORDS = new Set([
@@ -939,12 +964,65 @@ export function calculateSmartSearchScore(
       matchedIntentsCount++;
       continue;
     }
-    const anchors = DOMAIN_CORE_ANCHORS[it] || [];
-    const hasCategoryMatch = intent.targetCategories.some((cat) => categoryText.includes(cat) || tagsText.includes(cat));
-    const hasSubcategoryMatch = intent.targetSubcategories.some((sub) => categoryText.includes(sub) || tagsText.includes(sub) || titleText.includes(sub));
-    const hasAnchorMatch = anchors.some((anchor) => titleText.includes(anchor) || tagsText.includes(anchor) || descText.includes(anchor) || categoryText.includes(anchor));
+    let domainMatched = false;
 
-    if (hasCategoryMatch || hasSubcategoryMatch || hasAnchorMatch) {
+    if (it === "telephony") {
+      const isTelephonyCategory = categoryText.includes("telefonia") || categoryText.includes("internet");
+      const isTelephonyPrestacion = isPrestacionItem && (
+        categoryText.includes("telefonia") ||
+        categoryText.includes("internet") ||
+        titleText.includes("datos moviles") ||
+        titleText.includes("esim") ||
+        descText.includes("gb") ||
+        tagsText.includes("telefonia") ||
+        tagsText.includes("datos moviles") ||
+        tagsText.includes("esim")
+      );
+      const isTelephonyAnchor = /\b(esim|chip|datos moviles|roaming|telefonia|linea movil|sim card)\b/i.test(titleText) ||
+        /\b(esim|chip|datos moviles|roaming|telefonia|linea movil|sim card)\b/i.test(publisherText);
+
+      if (isTelephonyCategory || isTelephonyPrestacion || isTelephonyAnchor) {
+        domainMatched = true;
+      }
+    } else if (it === "health") {
+      const isHealthCategory = categoryText.includes("salud") ||
+        categoryText.includes("medicos") ||
+        categoryText.includes("bienestar") ||
+        categoryText.includes("obra social");
+      const isHealthHeader = /\b(salud|medica|medico|medicos|hospital|clinica|sanatorio|obra social|prepaga|osep|osde|atencion medica|guardia)\b/i.test(titleText) ||
+        /\b(hospital|clinica|sanatorio|osep|osde|salud)\b/i.test(publisherText);
+
+      const isNonMedicalOrg = /\b(conservacion|aves|fauna|futbol|entrena|deportes|ingles|escuelas)\b/i.test(titleText) && !isHealthCategory;
+
+      if ((isHealthCategory || isHealthHeader) && !isNonMedicalOrg) {
+        domainMatched = true;
+      }
+    } else if (it === "education") {
+      const isEduCategory = categoryText.includes("educacion") ||
+        categoryText.includes("universidad") ||
+        categoryText.includes("carreras") ||
+        (categoryText.includes("curso") && !/\b(futbol|deporte|entrena)\b/i.test(titleText));
+      const isEduHeader = /\b(universidad|facultad|instituto|carrera|licenciatura|grado|posgrado|master)\b/i.test(titleText) ||
+        /\b(universidad|facultad|instituto)\b/i.test(publisherText);
+
+      if (isEduCategory || isEduHeader) {
+        domainMatched = true;
+      }
+    } else {
+      const anchors = DOMAIN_CORE_ANCHORS[it] || [];
+      const hasCategoryMatch = intent.targetCategories.some((cat) => categoryText.includes(cat) || tagsText.includes(cat));
+      const hasSubcategoryMatch = intent.targetSubcategories.some((sub) => categoryText.includes(sub) || tagsText.includes(sub) || titleText.includes(sub));
+      const hasAnchorMatch = anchors.some((anchor) => {
+        const regex = new RegExp(`\\b${anchor}\\b`, "i");
+        return regex.test(titleText) || regex.test(publisherText) || regex.test(categoryText);
+      });
+
+      if (hasCategoryMatch || hasSubcategoryMatch || hasAnchorMatch) {
+        domainMatched = true;
+      }
+    }
+
+    if (domainMatched) {
       matchedIntentsCount++;
     }
   }
@@ -1036,9 +1114,18 @@ export function calculateSmartSearchScore(
   }
 
   // 10. Prestaciones Specific Routing
-  if (intent.isPrestacionQuery || activeIntents.includes("telephony") || activeIntents.includes("health")) {
+  if (activeIntents.includes("telephony") && isPrestacionItem) {
+    score += 550;
+  }
+  if (activeIntents.includes("health")) {
+    if (categoryText.includes("salud") || categoryText.includes("medicos") || categoryText.includes("bienestar")) {
+      score += 400;
+    }
+    if (/\b(osep|osde|hospital|clinica|sanatorio)\b/i.test(titleText) || /\b(osep|osde|hospital|clinica|sanatorio)\b/i.test(publisherText)) {
+      score += 300;
+    }
     if (isPrestacionItem) {
-      score += 550;
+      score += 250;
     }
   }
 

@@ -7,24 +7,204 @@ import { useSearchNavigation } from "./SearchNavigationContext";
 
 type SearchEntry = [string, string | string[] | undefined];
 
-const BASE_SMART_SUGGESTIONS = [
-  "Estudiar medicina en Mendoza",
-  "Universidad con alojamiento en Buenos Aires",
-  "Estudiar en Córdoba y contratar cobertura móvil",
-  "Abogados migratorios en Córdoba para residencia",
-  "Trámite de visa de trabajo y radicación",
-  "eSIM datos móviles para viajar a Argentina",
-  "Hoteles y estadía temporal con cobertura médica",
-  "Alquiler de vehículos y seguro automotor",
-  "Oficinas flexibles y espacios de coworking",
-  "Prácticas profesionales con alojamiento incluido",
-  "Cursos de idiomas y formación profesional",
-  "Universidad Nacional de Cuyo en Mendoza",
-  "Alojamiento temporal y chip de datos móviles",
-  "Alquiler de autos en Santiago de Chile",
-  "Seguro de viaje y asistencia de salud",
-  "Estudiar abogacía en Universidad Siglo 21 Córdoba",
+const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
+  general: string[];
+  telephony: string[];
+  health: string[];
+  education: string[];
+  migration: string[];
+  housing: string[];
+  automotive: string[];
+}> = {
+  es: {
+    general: [
+      "Estudiar medicina en Mendoza",
+      "Cobertura móvil y datos en Argentina",
+      "Obra social y centros médicos",
+      "Trámite de visa y residencia",
+      "Universidad Siglo 21 en Córdoba",
+      "Alquiler de vehículos y autos",
+      "Alojamiento y estadía estudiantil",
+      "Prácticas profesionales y pasantías",
+    ],
+    telephony: [
+      "eSIM y datos móviles para Argentina",
+      "Cobertura móvil y chip para celular",
+      "Planes de telefonía e internet móvil",
+      "Chip prepago y conectividad para viajar",
+    ],
+    health: [
+      "Obra social y centros médicos en Mendoza",
+      "Hospital Italiano y atención de alta complejidad",
+      "Cobertura médica para extranjeros en Argentina",
+      "Asistencia médica y seguro de viaje",
+    ],
+    education: [
+      "Estudiar medicina en Mendoza",
+      "Universidad Siglo 21 en Córdoba",
+      "Universidad Nacional de Cuyo en Mendoza",
+      "Estudiar medicina y cobertura móvil en Argentina",
+      "Carreras de grado y posgrado universitario",
+    ],
+    migration: [
+      "Trámite de visa y radicación en Argentina",
+      "Abogados migratorios en Córdoba y Buenos Aires",
+      "Gestión de residencia legal y ciudadanía",
+      "Asesoría migratoria para extranjeros",
+    ],
+    housing: [
+      "Alojamiento y residencia estudiantil",
+      "Hoteles y estadía temporal en Mendoza",
+      "Alquiler de departamentos amoblados",
+    ],
+    automotive: [
+      "Alquiler de vehículos y autos",
+      "Rent a car en Argentina",
+      "Seguro automotor y traslados",
+    ],
+  },
+  en: {
+    general: [
+      "Study medicine in Mendoza",
+      "Mobile data and eSIM in Argentina",
+      "Health insurance and medical centers",
+      "Work visa and residence permit",
+      "Siglo 21 University in Cordoba",
+      "Car rental and vehicles",
+      "Student housing and accommodation",
+      "Professional internships in Buenos Aires",
+    ],
+    telephony: [
+      "eSIM and mobile data for Argentina",
+      "Mobile data coverage and SIM card",
+      "Mobile connectivity and roaming plans",
+    ],
+    health: [
+      "Health insurance and hospitals in Mendoza",
+      "Hospital Italiano medical assistance",
+      "Medical coverage for travelers in Argentina",
+    ],
+    education: [
+      "Study medicine in Mendoza",
+      "Siglo 21 University in Cordoba",
+      "National University of Cuyo in Mendoza",
+      "Undergraduate and master degree programs",
+    ],
+    migration: [
+      "Visa processing and Argentine residency",
+      "Immigration lawyers in Cordoba and Buenos Aires",
+      "Legal residence and citizenship guidance",
+    ],
+    housing: [
+      "Student accommodation and apartments",
+      "Hotels and temporary stays in Mendoza",
+    ],
+    automotive: [
+      "Car rental in Argentina",
+      "Vehicle rentals in Buenos Aires",
+    ],
+  },
+  pt: {
+    general: [
+      "Estudar medicina em Mendoza",
+      "Cobertura móvel e eSIM na Argentina",
+      "Seguro de saúde e hospitais",
+      "Visto de residência e cidadania",
+      "Universidade Siglo 21 em Córdoba",
+      "Aluguel de carros na Argentina",
+      "Alojamento e moradia estudantil",
+      "Estágios profissionais em Buenos Aires",
+    ],
+    telephony: [
+      "eSIM e dados móveis para Argentina",
+      "Cobertura celular e chip de internet",
+      "Planos de dados móveis para viagem",
+    ],
+    health: [
+      "Seguro saúde e centros médicos em Mendoza",
+      "Hospital Italiano atendimento médico",
+      "Assistência médica para estrangeiros",
+    ],
+    education: [
+      "Estudar medicina em Mendoza",
+      "Universidade Siglo 21 em Córdoba",
+      "Universidade Nacional de Cuyo em Mendoza",
+      "Cursos universitários e pós-graduação",
+    ],
+    migration: [
+      "Visto e residência legal na Argentina",
+      "Advogados de imigração em Córdoba",
+      "Trâmites de cidadania e residência",
+    ],
+    housing: [
+      "Alojamento e residência estudantil",
+      "Hotéis e hospedagem em Mendoza",
+    ],
+    automotive: [
+      "Aluguel de veículos e carros",
+      "Rent a car na Argentina",
+    ],
+  },
+  it: {
+    general: [
+      "Studiare medicina a Mendoza",
+      "Dati mobili e scheda eSIM in Argentina",
+      "Assicurazione sanitaria e ospedali",
+      "Visto di soggiorno e residenza",
+      "Università Siglo 21 a Cordoba",
+      "Noleggio auto in Argentina",
+      "Alloggi e residenze universitarie",
+      "Tirocini professionali a Buenos Aires",
+    ],
+    telephony: [
+      "eSIM e dati mobili per Argentina",
+      "Copertura mobile e scheda dati per cellulare",
+    ],
+    health: [
+      "Copertura sanitaria e ospedali a Mendoza",
+      "Assistenza medica per stranieri in Argentina",
+    ],
+    education: [
+      "Studiare medicina a Mendoza",
+      "Università Siglo 21 a Cordoba",
+      "Università Nazionale di Cuyo a Mendoza",
+    ],
+    migration: [
+      "Pratiche di visto e soggiorno in Argentina",
+      "Avvocati per immigrazione in Argentina",
+    ],
+    housing: [
+      "Alloggio per studenti e appartamenti",
+      "Hotel e soggiorno a Mendoza",
+    ],
+    automotive: [
+      "Noleggio auto in Argentina",
+    ],
+  },
+};
+
+const COMMON_TYPOS: Array<[RegExp, string]> = [
+  [/\buan\b/gi, "una"],
+  [/\bcovertura\b/gi, "cobertura"],
+  [/\bmobil\b/gi, "movil"],
+  [/\bcel\b/gi, "celular"],
+  [/\bmenodza\b/gi, "mendoza"],
+  [/\bestuio\b/gi, "estudio"],
+  [/\bestudios\b/gi, "estudio"],
+  [/\btelefona\b/gi, "telefonia"],
+  [/\bmedisina\b/gi, "medicina"],
+  [/\bsiglo21\b/gi, "siglo 21"],
+  [/\buncuyo\b/gi, "uncuyo"],
+  [/\bobrasocial\b/gi, "obra social"],
 ];
+
+function normalizeTypoText(str: string): string {
+  let res = str.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  for (const [pattern, rep] of COMMON_TYPOS) {
+    res = res.replace(pattern, rep);
+  }
+  return res;
+}
 
 export default function SearchForm({
   q,
@@ -80,68 +260,87 @@ export default function SearchForm({
     const raw = inputValue.trim();
     if (!raw || raw.length < 2) return "";
 
-    const lower = inputValue.toLowerCase();
+    const normalizedInput = normalizeTypoText(raw);
+    const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
+    const allSuggestions = [
+      ...suggestionsForLocale.general,
+      ...suggestionsForLocale.telephony,
+      ...suggestionsForLocale.health,
+      ...suggestionsForLocale.education,
+      ...suggestionsForLocale.migration,
+      ...suggestionsForLocale.housing,
+      ...suggestionsForLocale.automotive,
+    ];
 
-    // 1. Check direct prefix match in base suggestions
-    const directMatch = BASE_SMART_SUGGESTIONS.find((s) =>
-      s.toLowerCase().startsWith(lower) && s.length > inputValue.length
-    );
+    // Find direct prefix match
+    const directMatch = allSuggestions.find((s) => {
+      const normS = normalizeTypoText(s);
+      return normS.startsWith(normalizedInput) && s.length > raw.length;
+    });
+
     if (directMatch) {
-      return directMatch.slice(inputValue.length);
+      return directMatch.slice(raw.length);
     }
 
-    // 2. Dynamic compound tail suggestions based on user connectors
-    if (/\b(estudiar|universidad|carrera)\b/i.test(lower)) {
-      if (!lower.includes("cobertura") && !lower.includes("movil") && !lower.includes("datos")) {
-        if (lower.endsWith(" y") || lower.endsWith(". y")) return " contratar cobertura móvil para celular";
-        if (lower.endsWith(" con")) return " alojamiento y cobertura móvil";
-      }
-      if (!lower.includes("mendoza") && !lower.includes("cordoba") && !lower.includes("buenos aires")) {
-        if (lower.endsWith(" en")) return " Mendoza o Buenos Aires";
-      }
+    // Specific conversational intent completions
+    if (/\b(necesito\s*una|quiero\s*una|busco\s*una)\s*obr/i.test(normalizedInput)) {
+      return "a social o cobertura médica";
     }
-
-    if (/\b(hotel|hospedaje|alojamiento)\b/i.test(lower)) {
-      if (lower.endsWith(" y") || lower.endsWith(". y")) return " chip de datos móviles";
-      if (lower.endsWith(" con")) return " asistencia médica y traslado";
+    if (/\b(quiero|necesito|busco)\s*cobertura\s*mo/i.test(normalizedInput)) {
+      return "vil y datos móviles en Argentina";
     }
-
-    if (/\b(auto|automotor)\b/i.test(lower)) {
-      if (lower.endsWith(" y")) return " seguro automotor de viaje";
+    if (/\b(quiero\s*estudiar|necesito\s*estudiar|busco\s*estudiar)\s*med/i.test(normalizedInput)) {
+      return "icina en Mendoza o Córdoba";
+    }
+    if (/\b(tramite\s*de|sacar|gestionar)\s*vi/i.test(normalizedInput)) {
+      return "sa y residencia en Argentina";
     }
 
     return "";
-  }, [inputValue]);
+  }, [inputValue, locale]);
 
-  // Contextual suggestions list for dropdown
+  // Contextual suggestions list for dropdown (clean Google AI Studio pills, no emojis, no artificial templates)
   const filteredSuggestions = useMemo(() => {
+    const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
     const raw = inputValue.trim();
+
     if (!raw) {
-      return BASE_SMART_SUGGESTIONS.slice(0, 8);
+      return suggestionsForLocale.general.slice(0, 8);
     }
 
-    const lower = raw.toLowerCase();
-    const matches = BASE_SMART_SUGGESTIONS.filter((s) =>
-      s.toLowerCase().includes(lower)
-    );
+    const normInput = normalizeTypoText(raw);
 
-    // Provide compound suggestions based on typed input
-    const compounds: string[] = [];
-    if (!lower.includes("cobertura") && !lower.includes("movil") && !lower.includes("datos")) {
-      compounds.push(`${raw} y cobertura móvil`);
-    }
-    if (!lower.includes("alojamiento") && !lower.includes("estadia") && !lower.includes("hotel")) {
-      compounds.push(`${raw} con alojamiento incluido`);
-    }
-    if (!lower.includes("visa") && !lower.includes("residencia")) {
-      compounds.push(`${raw} y trámite de visa`);
-    }
-    if (!lower.includes("mendoza") && !lower.includes("cordoba") && !lower.includes("buenos aires")) {
-      compounds.push(`${raw} en Mendoza`);
+    // Detect primary topic from user typing
+    const isHealth = /(salud|obra\s*social|prepaga|medica|hospital|clinica|sanatorio|osep|doctor)/.test(normInput);
+    const isTelephony = /(movil|celular|telefonia|esim|chip|sim|datos|internet|conectividad)/.test(normInput) ||
+      (/(cobertura|plan)/.test(normInput) && /(movil|celular|datos|chip|esim|sim)/.test(normInput));
+    const isEducation = /(estudiar|estudio|universidad|carrera|facultad|medicina|abogacia|grado)/.test(normInput);
+    const isMigration = /(visa|residencia|radicacion|ciudadania|migratorio|pasaporte|abogado)/.test(normInput);
+    const isHousing = /(alojamiento|hospedaje|hotel|habitacion|estadia|departamento|residencia\s*estudiantil)/.test(normInput);
+    const isAutomotive = /(auto|autos|automotor|rent\s*a\s*car|vehiculo|coche)/.test(normInput);
+
+    let prioritizedPool: string[] = [];
+    if (isHealth) prioritizedPool.push(...suggestionsForLocale.health);
+    if (isTelephony) prioritizedPool.push(...suggestionsForLocale.telephony);
+    if (isEducation) prioritizedPool.push(...suggestionsForLocale.education);
+    if (isMigration) prioritizedPool.push(...suggestionsForLocale.migration);
+    if (isHousing) prioritizedPool.push(...suggestionsForLocale.housing);
+    if (isAutomotive) prioritizedPool.push(...suggestionsForLocale.automotive);
+
+    if (prioritizedPool.length === 0) {
+      prioritizedPool = suggestionsForLocale.general;
     }
 
-    return Array.from(new Set([...matches, ...compounds])).slice(0, 8);
-  }, [inputValue]);
+    // Filter by matching input tokens or prefix
+    const tokens = normInput.split(/\s+/).filter((t) => t.length >= 2);
+    const matched = prioritizedPool.filter((item) => {
+      const normItem = normalizeTypoText(item);
+      return tokens.some((token) => normItem.includes(token));
+    });
+
+    const result = matched.length > 0 ? matched : prioritizedPool;
+    return Array.from(new Set(result)).slice(0, 8);
+  }, [inputValue, locale]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();

@@ -302,18 +302,26 @@ function sortPublications(list: Publication[], sort?: string, priceCurrency?: st
 
   // If query is present and sort is relevance, rank by smart search relevance
   if (q && effectiveSort === "relevance") {
-    arr.sort((a, b) => {
-      const scoreA = (a as any)._smartScore ?? calculateSmartSearchScore(a, q);
-      const scoreB = (b as any)._smartScore ?? calculateSmartSearchScore(b, q);
-      if (scoreB !== scoreA) return scoreB - scoreA;
-      const paPriority = publicationPriority(a);
-      const pbPriority = publicationPriority(b);
+    const scoredList: Array<{ item: Publication; score: number }> = [];
+
+    for (const item of arr) {
+      const score = calculateSmartSearchScore(item, q);
+      if (score > 0) {
+        scoredList.push({ item, score });
+      }
+    }
+
+    scoredList.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const paPriority = publicationPriority(a.item);
+      const pbPriority = publicationPriority(b.item);
       if (pbPriority !== paPriority) return pbPriority - paPriority;
-      const da = new Date(a?.createdAt ?? 0).getTime() || 0;
-      const db = new Date(b?.createdAt ?? 0).getTime() || 0;
+      const da = new Date(a.item?.createdAt ?? 0).getTime() || 0;
+      const db = new Date(b.item?.createdAt ?? 0).getTime() || 0;
       return db - da;
     });
-    return arr;
+
+    return scoredList.map((x) => x.item);
   }
 
   // precio: menor a mayor
@@ -423,12 +431,47 @@ export default async function BuscarPage({
   const hasPrestacionFilter = hasSelectedPrestacionFilter(sp, filterGroups);
   const normalPage = spGet(sp, "page") ?? "1";
   const prestacionesPage = spGet(sp, "prestacionesPage") ?? "1";
-  const [publicationsPayload, prestacionesPayload] = (hasPrestacionFilter || hasActiveSearchQuery)
-    ? [await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined }), null]
-    : await Promise.all([
-        loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
-        loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
-      ]);
+  let publicationsPayload: PublicationsResponse;
+  let prestacionesPayload: PublicationsResponse | null = null;
+
+  if (hasActiveSearchQuery) {
+    const [pubs, prests] = await Promise.all([
+      loadPublications(sp, { page: normalPage, perPage: "50", prestacionesPage: undefined }),
+      loadPublications(sp, { page: "1", perPage: "50", primaryGroupKey: "prestacion", q: undefined }),
+    ]);
+
+    const seenIds = new Set<string>();
+    const combinedItems: Publication[] = [];
+    for (const p of pubs.items) {
+      if (!seenIds.has(p.id)) {
+        seenIds.add(p.id);
+        combinedItems.push(p);
+      }
+    }
+    for (const p of prests.items) {
+      if (!seenIds.has(p.id)) {
+        seenIds.add(p.id);
+        combinedItems.push(p);
+      }
+    }
+
+    publicationsPayload = {
+      items: combinedItems,
+      total: combinedItems.length,
+      page: 1,
+      perPage: 50,
+      totalPages: 1,
+    };
+  } else if (hasPrestacionFilter) {
+    publicationsPayload = await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined });
+  } else {
+    const [pubs, prests] = await Promise.all([
+      loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
+      loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
+    ]);
+    publicationsPayload = pubs;
+    prestacionesPayload = prests;
+  }
   const visibleBlockIds = new Set(filterGroups.map((group) => group.id));
   const publicCategories = categories.filter(
     (category) => category.isPublicVisible !== false && (!category.blockId || visibleBlockIds.has(category.blockId))
@@ -446,8 +489,10 @@ export default async function BuscarPage({
   const visibleSortedItems = filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories);
   const prestacionesItems = prestacionesPayload ? sortPublications(prestacionesPayload.items, sort, priceCurrency, hasActivePriceFilter, shouldShuffle, q) : [];
   const visiblePrestacionesItems = filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories);
-  const visibleTotal = categoryId && splitCsvValue(categoryId).length > 1 ? visibleSortedItems.length : total;
-  const visibleTotalPages = categoryId && splitCsvValue(categoryId).length > 1
+  const visibleTotal = (categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery
+    ? visibleSortedItems.length
+    : total;
+  const visibleTotalPages = (categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery
     ? Math.max(1, Math.ceil(visibleTotal / perPage))
     : totalPages;
 
