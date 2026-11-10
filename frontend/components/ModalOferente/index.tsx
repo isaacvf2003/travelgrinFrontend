@@ -972,7 +972,7 @@ export default function ModalOferente({
   initialEmail = "",
   lockEmail = false,
   showMonthlyPlanOption = false,
-  visiblePlans = ["basic_free", "featured", "monthly"],
+  visiblePlans = ["basic_free", "featured"],
   fixedCountry = "",
   initialPlan = "basic_free",
   preferredPaidPlanType = "featured_120d",

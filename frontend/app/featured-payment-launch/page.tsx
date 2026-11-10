@@ -13,6 +13,8 @@ const LAUNCH_TEXT: Record<LaunchLocale, {
   connectingDescription: string;
   freeTitle: string;
   freeDescription: string;
+  renewTitle: string;
+  renewDescription: string;
   trust: string;
   freeTrust: string;
   nextSteps: string;
@@ -21,49 +23,57 @@ const LAUNCH_TEXT: Record<LaunchLocale, {
   es: {
     preparingTitle: "Preparando pago",
     preparingDescription: "Estamos generando tu checkout seguro.",
-    connectingTitle: "Conectando con dLocal Go",
-    connectingDescription: "Te estamos enviando al checkout seguro.",
+    connectingTitle: "Conectando con checkout seguro",
+    connectingDescription: "Te estamos enviando al portal seguro de pago.",
     freeTitle: "Activando publicación destacada",
     freeDescription: "Estamos procesando tu beneficio de publicación destacada gratuita.",
+    renewTitle: "Renovando Plan Destacado (120 días)",
+    renewDescription: "Te estamos dirigiendo al checkout seguro para activar tu publicación destacada.",
     trust: "TravelGrin usa servicios seguros para proteger tus datos.",
     freeTrust: "TravelGrin valida y procesa tus beneficios promocionales de forma segura.",
-    nextSteps: "Cuando cierres la ventana, recibirás por email los pasos a seguir.",
+    nextSteps: "Cuando completes el pago, tu publicación quedará destacada automáticamente por 120 días.",
     freeNextSteps: "Recibirás por email la confirmación de tu publicación destacada.",
   },
   en: {
     preparingTitle: "Preparing payment",
     preparingDescription: "We are creating your secure checkout.",
-    connectingTitle: "Connecting with dLocal Go",
-    connectingDescription: "We are taking you to the secure checkout.",
+    connectingTitle: "Connecting to secure checkout",
+    connectingDescription: "Taking you to the secure payment portal.",
     freeTitle: "Activating featured publication",
     freeDescription: "We are processing your free featured publication benefit.",
+    renewTitle: "Renewing Featured Plan (120 days)",
+    renewDescription: "Redirecting you to the secure checkout to renew your publication.",
     trust: "TravelGrin uses secure services to protect your data.",
     freeTrust: "TravelGrin validates and processes your promotional benefits securely.",
-    nextSteps: "You will receive confirmation and next steps by email.",
+    nextSteps: "Once payment is complete, your publication will be featured for 120 days.",
     freeNextSteps: "You will receive confirmation of your featured publication by email.",
   },
   pt: {
     preparingTitle: "Preparando pagamento",
     preparingDescription: "Estamos criando seu checkout seguro.",
-    connectingTitle: "Conectando com dLocal Go",
-    connectingDescription: "Estamos levando voce ao checkout seguro.",
+    connectingTitle: "Conectando ao checkout seguro",
+    connectingDescription: "Levando você ao portal seguro de pagamento.",
     freeTitle: "Ativando publicação destacada",
     freeDescription: "Estamos processando seu benefício de publicação destacada gratuita.",
+    renewTitle: "Renovando Plano Destacado (120 dias)",
+    renewDescription: "Redirecionando você para o checkout seguro para renovar sua publicação.",
     trust: "A TravelGrin usa serviços seguros para proteger seus dados.",
     freeTrust: "A TravelGrin valida e processa seus benefícios promocionais com segurança.",
-    nextSteps: "Depois disso, você receberá os próximos passos por e-mail.",
+    nextSteps: "Após o pagamento, sua publicação ficará destacada por 120 dias.",
     freeNextSteps: "Você receberá por e-mail a confirmação da sua publicação destacada.",
   },
   it: {
     preparingTitle: "Preparazione del pagamento",
     preparingDescription: "Stiamo creando il tuo checkout sicuro.",
-    connectingTitle: "Connessione con dLocal Go",
-    connectingDescription: "Ti stiamo portando al checkout sicuro.",
+    connectingTitle: "Connessione al checkout sicuro",
+    connectingDescription: "Ti stiamo portando al portale di pagamento sicuro.",
     freeTitle: "Attivazione pubblicazione in evidenza",
     freeDescription: "Stiamo elaborando il tuo beneficio di pubblicazione in evidenza gratuita.",
+    renewTitle: "Rinnovo Piano in Evidenza (120 giorni)",
+    renewDescription: "Reindirizzamento al checkout sicuro per rinnovare la tua pubblicazione.",
     trust: "TravelGrin usa servizi sicuri per proteggere i tuoi dati.",
     freeTrust: "TravelGrin convalida e elabora i tuoi benefici promozionali in modo sicuro.",
-    nextSteps: "Riceverai via email i prossimi passi.",
+    nextSteps: "Una volta completato il pagamento, la pubblicazione sarà in evidenza per 120 giorni.",
     freeNextSteps: "Riceverai via email la conferma della tua pubblicazione in evidenza.",
   },
 };
@@ -123,6 +133,37 @@ export default function FeaturedPaymentLaunchPage() {
       }
       return;
     }
+
+    if (status === "renew") {
+      if (!serviceId) return;
+      const launchedRenewKey = `${storageKey}:renewing`;
+      if (window.sessionStorage.getItem(launchedRenewKey) === "1") return;
+      window.sessionStorage.setItem(launchedRenewKey, "1");
+
+      fetch("/api/payments/featured/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceId,
+          planType: "featured_120d",
+          paymentType: "one_time",
+          locale,
+        }),
+      })
+        .then((res) => res.json().catch(() => ({})))
+        .then((data) => {
+          if (data?.ok && data?.redirectUrl) {
+            window.location.replace(data.redirectUrl);
+          } else {
+            router.replace(`/panel-oferente?featuredPayment=cancel&serviceId=${encodeURIComponent(serviceId)}`);
+          }
+        })
+        .catch(() => {
+          router.replace(`/panel-oferente?featuredPayment=cancel&serviceId=${encodeURIComponent(serviceId)}`);
+        });
+      return;
+    }
+
     if (!serviceId || !redirectUrl) return;
 
     const payload: PaymentLaunchContext = {
@@ -180,10 +221,10 @@ export default function FeaturedPaymentLaunchPage() {
       <section className="w-full rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
         <img src="/logo-navbar.png" alt="TravelGrin" className="mx-auto mb-6 h-12 w-auto" />
         <h1 className="text-2xl font-bold text-[#273166]">
-          {isFree ? copy.freeTitle : status === "preparing" ? copy.preparingTitle : copy.connectingTitle}
+          {isFree ? copy.freeTitle : status === "renew" ? copy.renewTitle : status === "preparing" ? copy.preparingTitle : copy.connectingTitle}
         </h1>
         <p className="mt-3 text-slate-600">
-          {isFree ? copy.freeDescription : status === "preparing" ? copy.preparingDescription : copy.connectingDescription}
+          {isFree ? copy.freeDescription : status === "renew" ? copy.renewDescription : status === "preparing" ? copy.preparingDescription : copy.connectingDescription}
         </p>
         <div className="mt-6 rounded-2xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm leading-6 text-cyan-950">
           <p className="font-semibold">{isFree ? copy.freeTrust : copy.trust}</p>
