@@ -39,6 +39,7 @@ interface BulkBlockUpdateModalProps {
   onPublicationsUpdated?: () => void | Promise<void>;
   initialSelectedBlock?: string;
   initialSelectedPublicationId?: string;
+  initialSelectedPublicationIds?: string[];
 }
 
 interface PreviewResultItem {
@@ -63,6 +64,7 @@ export default function BulkBlockUpdateModal({
   onPublicationsUpdated,
   initialSelectedBlock = "",
   initialSelectedPublicationId,
+  initialSelectedPublicationIds,
 }: BulkBlockUpdateModalProps) {
   // --- STATE ---
   const [targetBlockTitle, setTargetBlockTitle] = useState(initialSelectedBlock);
@@ -95,12 +97,15 @@ export default function BulkBlockUpdateModal({
       if (initialSelectedBlock) {
         setTargetBlockTitle(initialSelectedBlock);
       }
-      if (initialSelectedPublicationId) {
+      if (initialSelectedPublicationIds && initialSelectedPublicationIds.length > 0) {
+        setSelectedPubIds(new Set(initialSelectedPublicationIds));
+        setOnlyWithBlock(false);
+      } else if (initialSelectedPublicationId) {
         setSelectedPubIds(new Set([initialSelectedPublicationId]));
         setOnlyWithBlock(false);
       }
     }
-  }, [isOpen, initialSelectedBlock, initialSelectedPublicationId]);
+  }, [isOpen, initialSelectedBlock, initialSelectedPublicationId, initialSelectedPublicationIds]);
 
   // Extract distinct extraDescription titles existing across publications
   const existingBlocksCatalog = useMemo(() => {

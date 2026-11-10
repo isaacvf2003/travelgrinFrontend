@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Building2, ChevronDown, ChevronRight, FileSpreadsheet, FileText, ImageIcon, Languages, MapPinned, MessageSquareMore, Plus, RotateCw, Sparkles, Trash2, UserRound, X } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
@@ -11,7 +11,7 @@ import RichTextEditor from "@/components/RichTextEditor";
 import AiScraperModal, { type ScrapedPublicationDraft } from "@/components/admin/AiScraperModal";
 import AiFieldRefineModal, { type RefineFieldType } from "@/components/AiFieldRefineModal";
 import BulkBlockUpdateModal from "@/components/admin/BulkBlockUpdateModal";
-import { ensurePublicationTranslations, isPublicationMissingTranslations } from "@/app/lib/publicationTranslationHelper";
+import { ensurePublicationTranslations, isPublicationMissingTranslations, type TranslatablePublicationFields } from "@/app/lib/publicationTranslationHelper";
 import { type AdminSection } from "./AdminControlLayout";
 
 const LANGS = ["es", "en", "pt", "it"] as const;
@@ -1385,6 +1385,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [publicationTypeFilter, setPublicationTypeFilter] = useState<"todas" | "publicacion" | "prestacion">("todas");
   const [publicationFeatureFilter, setPublicationFeatureFilter] = useState<"todas" | "destacadas" | "partner">("todas");
   const [publicationCountryFilter, setPublicationCountryFilter] = useState<string>("todos");
+  const [publicationCategoryFilter, setPublicationCategoryFilter] = useState<string>("todas");
+  const [selectedPublicationIds, setSelectedPublicationIds] = useState<Set<string>>(new Set());
+  const [translatingPubId, setTranslatingPubId] = useState<string | null>(null);
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
   const publicationsListContainerRef = useRef<HTMLDivElement | null>(null);
   const [feedbackSearch, setFeedbackSearch] = useState("");
@@ -7967,6 +7970,142 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       .sort((a, b) => a.country.localeCompare(b.country, "es", { sensitivity: "base" }));
   }, [publications]);
 
+  const primaryCategories = useMemo(() => {
+    const seen = new Set<string>();
+    return categories.filter((c) => {
+      const desc = String(c.description || "").trim();
+      if (!desc || seen.has(desc.toLowerCase())) return false;
+      const isPrimary = Boolean(c.isPrimaryCategory || c.visibleInCard);
+      if (isPrimary) {
+        seen.add(desc.toLowerCase());
+        return true;
+      }
+      return false;
+    });
+  }, [categories]);
+
+  const otherCategories = useMemo(() => {
+    const seen = new Set<string>();
+    primaryCategories.forEach((c) => seen.add(String(c.description || "").trim().toLowerCase()));
+    return categories.filter((c) => {
+      const desc = String(c.description || "").trim();
+      if (!desc || seen.has(desc.toLowerCase())) return false;
+      seen.add(desc.toLowerCase());
+      return true;
+    });
+  }, [categories, primaryCategories]);
+
+  const getCategoryPubCount = useCallback((catName: string) => {
+    const target = catName.toLowerCase().trim();
+    return publications.filter((p) => {
+      if (isHomeHowPublication(p)) return false;
+      if (String(p.category ?? "").trim().toLowerCase() === target) return true;
+      if (String(p.subcategory ?? "").trim().toLowerCase() === target) return true;
+      if (Array.isArray(p.filterOptions)) {
+        if (
+          p.filterOptions.some(
+            (fo: any) =>
+              String(fo?.filterOption?.label ?? "").trim().toLowerCase() === target ||
+              String(fo?.filterOption?.value ?? "").trim().toLowerCase() === target
+          )
+        )
+          return true;
+      }
+      const fields = p.fields as any;
+      if (fields && typeof fields === "object") {
+        if (String(fields.category ?? "").trim().toLowerCase() === target) return true;
+        if (String(fields.subcategory ?? "").trim().toLowerCase() === target) return true;
+      }
+      return false;
+    }).length;
+  }, [publications]);
+
+  const toggleSelectPublication = useCallback((id: string) => {
+    setSelectedPublicationIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleDeselectAll = useCallback(() => {
+    setSelectedPublicationIds(new Set());
+  }, []);
+
+  const handleTranslateSinglePublication = useCallback(async (pub: Publication) => {
+    if (translatingPubId) return;
+    setTranslatingPubId(pub.id);
+    try {
+      const fieldsToTranslate: TranslatablePublicationFields = {
+        title: pub.title,
+        titleI18n: pub.titleI18n as any,
+        description: pub.description,
+        descriptionI18n: pub.descriptionI18n as any,
+        category: pub.category,
+        categoryI18n: pub.categoryI18n as any,
+        subcategory: pub.subcategory,
+        subcategoryI18n: pub.subcategoryI18n as any,
+        publisherName: pub.publisherName,
+        providerInfoI18n: (pub.fields as any)?.providerInfoI18n,
+        extraDescriptions: (pub.fields as any)?.extraDescriptions,
+        socialLinksDetailed: (pub.fields as any)?.socialLinksDetailed,
+      };
+
+      const translated = await ensurePublicationTranslations(fieldsToTranslate, {
+        force: false,
+      });
+
+      const res = await api("/api/admin/publications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: pub.id,
+          titleI18n: translated.titleI18n,
+          descriptionI18n: translated.descriptionI18n,
+          categoryI18n: translated.categoryI18n,
+          subcategoryI18n: translated.subcategoryI18n,
+          fields: {
+            ...(typeof pub.fields === "object" && pub.fields ? pub.fields : {}),
+            providerInfoI18n: translated.providerInfoI18n,
+            extraDescriptions: translated.extraDescriptions,
+            socialLinksDetailed: translated.socialLinksDetailed,
+          },
+          languages: ["es", "en", "pt", "it"],
+        }),
+      });
+
+      if (res?.ok) {
+        setPublications((prev) =>
+          prev.map((item) => {
+            if (item.id !== pub.id) return item;
+            return {
+              ...item,
+              titleI18n: translated.titleI18n,
+              descriptionI18n: translated.descriptionI18n,
+              categoryI18n: translated.categoryI18n,
+              subcategoryI18n: translated.subcategoryI18n,
+              fields: {
+                ...(typeof item.fields === "object" && item.fields ? item.fields : {}),
+                providerInfoI18n: translated.providerInfoI18n,
+                extraDescriptions: translated.extraDescriptions,
+                socialLinksDetailed: translated.socialLinksDetailed,
+              },
+              languages: ["es", "en", "pt", "it"],
+            };
+          })
+        );
+      } else {
+        alert(res?.error || "Error al guardar la traducción de la publicación");
+      }
+    } catch (err: any) {
+      console.error("Error translating publication:", err);
+      alert(err?.message || "Error al traducir la publicación con IA");
+    } finally {
+      setTranslatingPubId(null);
+    }
+  }, [translatingPubId, api]);
+
   const baseFilteredByCountry = useMemo(() => {
     return publications.filter((p) => {
       if (isHomeHowPublication(p)) return false;
@@ -8019,7 +8158,30 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 (hq: any) => String(hq.country ?? "").trim().toLowerCase() === targetCountry
               ));
 
-      return matchesSearch && matchesType && matchesFeature && matchesCountry;
+      const matchesCategory = (() => {
+        if (publicationCategoryFilter === "todas") return true;
+        const targetCat = publicationCategoryFilter.toLowerCase().trim();
+        if (String(item.category ?? "").trim().toLowerCase() === targetCat) return true;
+        if (String(item.subcategory ?? "").trim().toLowerCase() === targetCat) return true;
+        if (Array.isArray(item.filterOptions)) {
+          if (
+            item.filterOptions.some(
+              (fo: any) =>
+                String(fo?.filterOption?.label ?? "").trim().toLowerCase() === targetCat ||
+                String(fo?.filterOption?.value ?? "").trim().toLowerCase() === targetCat
+            )
+          )
+            return true;
+        }
+        const fields = item.fields as any;
+        if (fields && typeof fields === "object") {
+          if (String(fields.category ?? "").trim().toLowerCase() === targetCat) return true;
+          if (String(fields.subcategory ?? "").trim().toLowerCase() === targetCat) return true;
+        }
+        return false;
+      })();
+
+      return matchesSearch && matchesType && matchesFeature && matchesCountry && matchesCategory;
     })
     .sort((a, b) => {
       // Ordenar estrictamente desde la publicación más reciente creada hasta la más antigua
@@ -8038,6 +8200,18 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       if (timeDiff !== 0) return timeDiff;
       return String(b.id || "").localeCompare(String(a.id || ""));
     });
+
+  const handleToggleSelectAll = useCallback(() => {
+    setSelectedPublicationIds((prev) => {
+      const allSelected =
+        filteredPublications.length > 0 &&
+        filteredPublications.every((p) => prev.has(p.id));
+      if (allSelected) {
+        return new Set();
+      }
+      return new Set(filteredPublications.map((p) => p.id));
+    });
+  }, [filteredPublications]);
 
   const totalPublicationPages = Math.max(1, Math.ceil(filteredPublications.length / PUBLICATIONS_PER_PAGE));
   const safePublicationPage = Math.min(Math.max(1, publicationCurrentPage), totalPublicationPages);
@@ -11393,58 +11567,94 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={publicationCountryFilter}
-                    onChange={(event) => {
-                      setPublicationCountryFilter(event.target.value);
-                      setPublicationCurrentPage(1);
-                    }}
-                    className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
-                  >
-                    <option value="todos">🌐 Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
-                    {availablePublicationCountries.map(({ country, count }) => (
-                      <option key={country} value={country}>
-                        {country} ({count})
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={publicationTypeFilter}
-                    onChange={(event) => {
-                      setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
-                      setPublicationCurrentPage(1);
-                    }}
-                    className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer"
-                  >
-                    <option value="todas">Todos los tipos</option>
-                    <option value="publicacion">Publicaciones</option>
-                    <option value="prestacion">Prestaciones</option>
-                  </select>
-
-                  <div className="relative flex-1 min-w-[200px]">
-                    <input
-                      value={publicationSearch}
+                <div className="flex flex-col gap-2.5">
+                  <div className="w-full">
+                    <select
+                      value={publicationCountryFilter}
                       onChange={(event) => {
-                        setPublicationSearch(event.target.value);
+                        setPublicationCountryFilter(event.target.value);
                         setPublicationCurrentPage(1);
                       }}
-                      placeholder="Buscar..."
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
-                    />
-                    {publicationSearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationSearch("");
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+                    >
+                      <option value="todos">🌐 Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
+                      {availablePublicationCountries.map(({ country, count }) => (
+                        <option key={country} value={country}>
+                          {country} ({count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Dropdown de Categoría colocado abajo de Todos los países */}
+                  <div className="w-full">
+                    <select
+                      value={publicationCategoryFilter}
+                      onChange={(event) => {
+                        setPublicationCategoryFilter(event.target.value);
+                        setPublicationCurrentPage(1);
+                      }}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+                    >
+                      <option value="todas">📂 Todas las categorías ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
+                      {primaryCategories.length > 0 && (
+                        <optgroup label="⭐ Categorías principales">
+                          {primaryCategories.map((c) => (
+                            <option key={`prim-${c.id || c.description}`} value={c.description}>
+                              {c.description} ({getCategoryPubCount(c.description)})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {otherCategories.length > 0 && (
+                        <optgroup label="Otras categorías">
+                          {otherCategories.map((c) => (
+                            <option key={`oth-${c.id || c.description}`} value={c.description}>
+                              {c.description} ({getCategoryPubCount(c.description)})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={publicationTypeFilter}
+                      onChange={(event) => {
+                        setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
+                        setPublicationCurrentPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer min-w-[150px]"
+                    >
+                      <option value="todas">Todos los tipos</option>
+                      <option value="publicacion">Publicaciones</option>
+                      <option value="prestacion">Prestaciones</option>
+                    </select>
+
+                    <div className="relative flex-1 min-w-[200px]">
+                      <input
+                        value={publicationSearch}
+                        onChange={(event) => {
+                          setPublicationSearch(event.target.value);
                           setPublicationCurrentPage(1);
                         }}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
-                      >
-                        ✕
-                      </button>
-                    )}
+                        placeholder="Buscar..."
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
+                      />
+                      {publicationSearch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPublicationSearch("");
+                            setPublicationCurrentPage(1);
+                          }}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -11477,12 +11687,45 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 >
                   <FileSpreadsheet className="h-4 w-4 text-slate-600" />
                   Actualizar Bloques (Excel / Prompt)
+                  {selectedPublicationIds.size > 0 && (
+                    <span className="ml-1 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-700">
+                      {selectedPublicationIds.size}
+                    </span>
+                  )}
                 </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-lg font-semibold text-slate-900">{publicationTab === "denuncias" ? "Denuncias recibidas" : "Últimas publicaciones"}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="text-lg font-semibold text-slate-900">
+                  {publicationTab === "denuncias" ? "Denuncias recibidas" : "Últimas publicaciones"}
+                </div>
+                {publicationTab === "publicaciones" && filteredPublications.length > 0 && (
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 font-medium cursor-pointer select-none bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1.5 rounded-lg border border-slate-200 transition">
+                    <input
+                      type="checkbox"
+                      checked={
+                        selectedPublicationIds.size > 0 &&
+                        filteredPublications.length > 0 &&
+                        filteredPublications.every((p) => selectedPublicationIds.has(p.id))
+                      }
+                      onChange={handleToggleSelectAll}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span>Seleccionar todas ({filteredPublications.length})</span>
+                  </label>
+                )}
+                {selectedPublicationIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDeselectAll}
+                    className="inline-flex items-center gap-1 text-xs text-rose-700 font-semibold bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 rounded-lg border border-rose-200 transition cursor-pointer"
+                  >
+                    ✕ Deseleccionar todo ({selectedPublicationIds.size})
+                  </button>
+                )}
+              </div>
               {publicationTab === "publicaciones" && filteredPublications.length > 0 && (
                 <div className="text-xs text-slate-500 font-medium">
                   Mostrando {(safePublicationPage - 1) * PUBLICATIONS_PER_PAGE + 1} - {Math.min(safePublicationPage * PUBLICATIONS_PER_PAGE, filteredPublications.length)} de {filteredPublications.length} publicaciones
@@ -11542,10 +11785,29 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               const publicationEditRequest = reviewableEditRequestByPublicationId.get(p.id);
               const publicationNeedsAdminReview = Boolean((p.fields as any)?.needsAdminReview) || Boolean(String((p.fields as any)?.adminReviewReason ?? "").trim());
               return (
-              <div key={p.id} className={`rounded-2xl border bg-white p-4 ${publicationEditRequest || publicationNeedsAdminReview ? "border-amber-300 bg-amber-50/40 shadow-[0_0_0_1px_rgba(245,158,11,0.18)]" : p.primaryGroupKey === "prestacion" ? "border-teal-200" : "border-indigo-200"}`}>
+              <div
+                key={p.id}
+                className={`rounded-2xl border bg-white p-4 transition-all ${
+                  selectedPublicationIds.has(p.id)
+                    ? "border-indigo-500 bg-indigo-50/20 shadow-md ring-2 ring-indigo-500/20"
+                    : publicationEditRequest || publicationNeedsAdminReview
+                    ? "border-amber-300 bg-amber-50/40 shadow-[0_0_0_1px_rgba(245,158,11,0.18)]"
+                    : p.primaryGroupKey === "prestacion"
+                    ? "border-teal-200"
+                    : "border-indigo-200"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="inline-flex items-center gap-2">
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedPublicationIds.has(p.id)}
+                      onChange={() => toggleSelectPublication(p.id)}
+                      className="mt-1 h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                      aria-label={`Seleccionar publicación ${p.title || p.id}`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="inline-flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                         {statusLabel(p.status)}
                       </span>
@@ -11650,8 +11912,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       ))}
                     </div>
                   </div>
+                </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                     <a
                       href={p.primaryGroupKey === "prestacion" ? `/prestaciones/${encodeURIComponent(p.id)}` : `/publicacion/${encodeURIComponent(p.id)}`}
                       target="_blank"
@@ -11660,6 +11923,48 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                     >
                       Ver detalle
                     </a>
+                    {(() => {
+                      const pubLangs = publicationLanguages(p);
+                      const missingLanguages = !["EN", "PT", "IT"].every((l) => pubLangs.includes(l));
+                      const pubTranslatableFields: TranslatablePublicationFields = {
+                        title: p.title,
+                        titleI18n: p.titleI18n as any,
+                        description: p.description,
+                        descriptionI18n: p.descriptionI18n as any,
+                        category: p.category,
+                        categoryI18n: p.categoryI18n as any,
+                        subcategory: p.subcategory,
+                        subcategoryI18n: p.subcategoryI18n as any,
+                        publisherName: p.publisherName,
+                        providerInfoI18n: (p.fields as any)?.providerInfoI18n,
+                        extraDescriptions: (p.fields as any)?.extraDescriptions,
+                        socialLinksDetailed: (p.fields as any)?.socialLinksDetailed,
+                      };
+                      const isMissing = missingLanguages || isPublicationMissingTranslations(pubTranslatableFields);
+                      if (!isMissing) return null;
+
+                      return (
+                        <button
+                          type="button"
+                          disabled={translatingPubId === p.id}
+                          onClick={() => handleTranslateSinglePublication(p)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50 transition cursor-pointer"
+                          title="Traducir automáticamente al inglés, portugués e italiano con IA"
+                        >
+                          {translatingPubId === p.id ? (
+                            <>
+                              <RotateCw className="h-3.5 w-3.5 animate-spin text-sky-600" />
+                              <span>Traduciendo...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Languages className="h-3.5 w-3.5 text-sky-600" />
+                              <span>🌐 Traducir con IA</span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })()}
                     {publicationEditRequest ? (
                       <>
                         <button
@@ -11834,6 +12139,43 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         categories={categories}
         filterGroups={filterGroups}
       />
+      {/* Barra de acción flotante al hacer scroll cuando hay publicaciones seleccionadas */}
+      {selectedPublicationIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92vw] sm:w-auto bg-slate-900/95 backdrop-blur-md text-white px-5 py-3.5 rounded-2xl shadow-2xl border border-slate-700/70 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500 font-bold text-xs text-white">
+              {selectedPublicationIds.size}
+            </span>
+            <span className="text-xs sm:text-sm font-medium text-slate-200">
+              {selectedPublicationIds.size === 1 ? "1 publicación seleccionada" : `${selectedPublicationIds.size} publicaciones seleccionadas`}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setBulkDocInitialBlock("");
+                setBulkDocInitialPubId(undefined);
+                setBulkDocModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 text-xs font-semibold shadow transition cursor-pointer"
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>Actualizar Bloques ({selectedPublicationIds.size})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDeselectAll}
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-3 py-2 text-xs font-medium border border-slate-700 transition cursor-pointer"
+            >
+              ✕ Deseleccionar todo
+            </button>
+          </div>
+        </div>
+      )}
+
       <BulkBlockUpdateModal
         isOpen={bulkDocModalOpen}
         onClose={() => setBulkDocModalOpen(false)}
@@ -11841,6 +12183,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         onPublicationsUpdated={refresh}
         initialSelectedBlock={bulkDocInitialBlock}
         initialSelectedPublicationId={bulkDocInitialPubId}
+        initialSelectedPublicationIds={selectedPublicationIds.size > 0 ? Array.from(selectedPublicationIds) : undefined}
       />
     </div>
   );

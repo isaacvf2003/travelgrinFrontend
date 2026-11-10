@@ -26,6 +26,10 @@ export interface TranslatablePublicationFields {
   titleI18n?: Record<string, string> | null;
   description: string;
   descriptionI18n?: Record<string, string> | null;
+  category?: string | null;
+  categoryI18n?: Record<string, string> | null;
+  subcategory?: string | null;
+  subcategoryI18n?: Record<string, string> | null;
   publisherName?: string | null;
   providerInfoI18n?: Record<string, string> | null;
   extraDescriptions?: TranslatableExtraDescription[] | null;
@@ -96,6 +100,22 @@ export function isPublicationMissingTranslations(fields: TranslatablePublication
     }
   }
 
+  // 6. Category
+  const esCat = (fields.categoryI18n?.es || fields.category || "").trim();
+  if (esCat) {
+    for (const lang of TARGET_LANGS) {
+      if (!fields.categoryI18n?.[lang]?.trim()) return true;
+    }
+  }
+
+  // 7. Subcategory
+  const esSub = (fields.subcategoryI18n?.es || fields.subcategory || "").trim();
+  if (esSub) {
+    for (const lang of TARGET_LANGS) {
+      if (!fields.subcategoryI18n?.[lang]?.trim()) return true;
+    }
+  }
+
   return false;
 }
 
@@ -158,6 +178,8 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
   const titleEs = (fields.titleI18n?.es || fields.title || "").trim();
   const descEs = (fields.descriptionI18n?.es || fields.description || "").trim();
   const provEs = (fields.providerInfoI18n?.es || "").trim();
+  const catEs = (fields.categoryI18n?.es || fields.category || "").trim();
+  const subcatEs = (fields.subcategoryI18n?.es || fields.subcategory || "").trim();
 
   // Clone targets
   const nextTitleI18n: Record<string, string> = {
@@ -172,6 +194,16 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
     ...(fields.providerInfoI18n || {}),
   };
   if (provEs) nextProvI18n.es = provEs;
+
+  const nextCategoryI18n: Record<string, string> = {
+    ...(fields.categoryI18n || {}),
+  };
+  if (catEs) nextCategoryI18n.es = catEs;
+
+  const nextSubcategoryI18n: Record<string, string> = {
+    ...(fields.subcategoryI18n || {}),
+  };
+  if (subcatEs) nextSubcategoryI18n.es = subcatEs;
 
   const nextExtraDesc: TranslatableExtraDescription[] = Array.isArray(fields.extraDescriptions)
     ? fields.extraDescriptions.map((b) => ({
@@ -280,6 +312,30 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
     }
   });
 
+  // 6. Category
+  if (catEs) {
+    const missingCat = TARGET_LANGS.filter((l) => options?.force || !nextCategoryI18n[l]?.trim());
+    if (missingCat.length > 0) {
+      promises.push(
+        requestTranslation(catEs, missingCat, false, apiKey).then((trans) => {
+          Object.assign(nextCategoryI18n, trans);
+        })
+      );
+    }
+  }
+
+  // 7. Subcategory
+  if (subcatEs) {
+    const missingSub = TARGET_LANGS.filter((l) => options?.force || !nextSubcategoryI18n[l]?.trim());
+    if (missingSub.length > 0) {
+      promises.push(
+        requestTranslation(subcatEs, missingSub, false, apiKey).then((trans) => {
+          Object.assign(nextSubcategoryI18n, trans);
+        })
+      );
+    }
+  }
+
   if (promises.length > 0) {
     if (options?.onProgress) {
       options.onProgress("🌐 Traduciendo campos a EN, PT, IT...");
@@ -291,6 +347,8 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
     ...fields,
     titleI18n: nextTitleI18n,
     descriptionI18n: nextDescI18n,
+    categoryI18n: Object.keys(nextCategoryI18n).length > 0 ? nextCategoryI18n : fields.categoryI18n,
+    subcategoryI18n: Object.keys(nextSubcategoryI18n).length > 0 ? nextSubcategoryI18n : fields.subcategoryI18n,
     providerInfoI18n: Object.keys(nextProvI18n).length > 0 ? nextProvI18n : fields.providerInfoI18n,
     extraDescriptions: nextExtraDesc,
     socialLinksDetailed: nextSocialLinks,
