@@ -683,7 +683,78 @@ export const DOMAIN_CORE_ANCHORS: Record<string, string[]> = {
   sports: ["futbol", "futbolistica", "deporte", "deportivo", "tenis", "entrena en clubes", "alto rendimiento deportivo"],
   documents: ["apostillar", "apostilla", "legalizar", "legalizaciones", "traductor", "traductores", "traducciones", "tad"],
   volunteering: ["voluntariado", "voluntario", "ong", "conservacion", "aves", "planeta", "greenpeace"],
+  finance: ["banco", "bancos", "cuenta bancaria", "tarjeta", "credito", "debito", "dolares", "pesos", "cambio", "afip", "impuestos", "tributario", "finanzas", "transferencia", "remesas", "western union"],
+  logistics: ["mudanza", "mudanzas", "flete", "fletes", "envio", "envios", "paquete", "aduana", "equipaje", "valija", "transporte de carga"],
+  culture: ["fotografia", "musica", "tango", "teatro", "cine", "arte", "baile", "danza", "concierto", "museo", "galeria", "exposicion"],
+  gastronomy: ["restaurante", "restaurantes", "comida", "gastronomia", "bar", "bares", "cafe", "cafeteria", "vegetariano", "vegano", "asado", "bodega", "bodegas", "vino", "enoturismo"],
+  pets: ["mascota", "mascotas", "perro", "perros", "gato", "gatos", "veterinaria", "veterinario", "pet friendly", "guarderia canina"],
+  fitness: ["gimnasio", "gym", "fitness", "crossfit", "yoga", "pilates", "natacion", "entrenamiento", "padel", "maraton", "escalada"],
+  technology: ["programacion", "software", "desarrollo web", "diseno", "inteligencia artificial", "ia", "data science", "bootcamp", "computacion", "informatica"],
+  beauty: ["peluqueria", "barberia", "estetica", "spa", "masaje", "masajes", "unas", "tatuaje", "tatuajes", "piercing"],
+  realestate: ["inmobiliaria", "garantia", "contrato de alquiler", "propiedades", "alquileres", "departamentos", "casas"],
 };
+
+export function getSearchTokenVariations(token: string): string[] {
+  const norm = normalizeSearchText(token);
+  if (!norm || norm.length < 2) return [];
+
+  const variations = new Set<string>([norm]);
+
+  // Spanish & multilingual plurals and singulars
+  if (norm.endsWith("es") && norm.length > 3) {
+    variations.add(norm.slice(0, -2));
+    variations.add(norm.slice(0, -1));
+  } else if (norm.endsWith("s") && norm.length > 3) {
+    variations.add(norm.slice(0, -1));
+  } else {
+    variations.add(norm + "s");
+    variations.add(norm + "es");
+  }
+
+  // Gender inflections: o <-> a, os <-> as
+  if (norm.endsWith("o") && norm.length > 3) {
+    variations.add(norm.slice(0, -1) + "a");
+    variations.add(norm.slice(0, -1) + "as");
+    variations.add(norm + "s");
+  } else if (norm.endsWith("a") && norm.length > 3) {
+    variations.add(norm.slice(0, -1) + "o");
+    variations.add(norm.slice(0, -1) + "os");
+    variations.add(norm + "s");
+  }
+
+  // Common semantic stems & derivations
+  if (norm.startsWith("estud")) {
+    variations.add("estudiar"); variations.add("estudio"); variations.add("estudios"); variations.add("estudiante"); variations.add("estudiantes");
+  } else if (norm.startsWith("trabaj") || norm === "laburo" || norm === "empleo") {
+    variations.add("trabajar"); variations.add("trabajo"); variations.add("trabajos"); variations.add("trabajador"); variations.add("laboral"); variations.add("empleo");
+  } else if (norm.startsWith("viaj")) {
+    variations.add("viajar"); variations.add("viaje"); variations.add("viajes"); variations.add("viajero"); variations.add("viajeros");
+  } else if (norm.startsWith("alquil")) {
+    variations.add("alquilar"); variations.add("alquiler"); variations.add("alquileres");
+  } else if (norm.startsWith("invers") || norm.startsWith("invert")) {
+    variations.add("inversion"); variations.add("inversiones"); variations.add("inversionista"); variations.add("invertir");
+  } else if (norm.startsWith("hosped") || norm.startsWith("aloj")) {
+    variations.add("alojamiento"); variations.add("hospedaje"); variations.add("estadia"); variations.add("habitacion");
+  } else if (norm.startsWith("medic") || norm === "doctor" || norm === "fmed") {
+    variations.add("medicina"); variations.add("medico"); variations.add("medica"); variations.add("medicos"); variations.add("salud");
+  } else if (norm.startsWith("abog") || norm === "derecho" || norm === "leyes") {
+    variations.add("abogado"); variations.add("abogada"); variations.add("abogados"); variations.add("derecho"); variations.add("juridico");
+  } else if (norm.startsWith("banc") || norm === "banco") {
+    variations.add("banco"); variations.add("bancos"); variations.add("bancario"); variations.add("bancaria"); variations.add("cuenta");
+  } else if (norm.startsWith("inmob")) {
+    variations.add("inmobiliaria"); variations.add("inmobiliario"); variations.add("inmueble"); variations.add("propiedades");
+  } else if (norm === "bici" || norm === "bicis") {
+    variations.add("bicicleta"); variations.add("bicicletas");
+  } else if (norm === "depto" || norm === "deptos") {
+    variations.add("departamento"); variations.add("departamentos");
+  } else if (norm === "foto" || norm === "fotos") {
+    variations.add("fotografia"); variations.add("fotografo");
+  } else if (norm === "gym") {
+    variations.add("gimnasio"); variations.add("fitness");
+  }
+
+  return Array.from(variations);
+}
 
 const LOCATION_WORD_SET = new Set<string>(
   KNOWN_LOCATIONS.flatMap((loc) => [
@@ -730,6 +801,15 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
   const hasWorkSignal = /(trabajo|trabajar|trabajando|empleo|empleos|pasantia|pasantias|practica\s*profesional|practicas\s*profesionales|laboral|laborales|remunerado|sueldo|work|working|job|jobs|internship)/.test(q);
   const hasLanguageSignal = /(idioma|idiomas|aprender\s*ingles|clases\s*de\s*ingles|curso\s*de\s*ingles|curso\s*de\s*italiano|aprender\s*espanol|estudiar\s*espanol|clases\s*de\s*espanol|curso\s*de\s*espanol|toefl|ielts|curso\s*de\s*idiomas)/.test(q);
   const hasBusinessSignal = /(negocios|emprendimiento|empresa|coworking|oficinas|inversion|sociedad|comercio|startup)/.test(q);
+  const hasFinanceSignal = /(banco|bancos|cuenta\s*bancaria|tarjeta|tarjetas|debito|credito|dolares|pesos|cambio\s*de\s*divisas|casa\s*de\s*cambio|afip|impuestos|tributario|finanzas|transferencia|remesas|western\s*union)/.test(q);
+  const hasLogisticsSignal = /(mudanza|mudanzas|flete|fletes|envio|envios|paquete|paquetes|aduana|equipaje|valija|valijas|transporte\s*de\s*carga)/.test(q);
+  const hasCultureSignal = /(fotografia|fotografo|musica|tango|teatro|cine|arte|baile|danza|concierto|museo|museos|galeria|exposicion)/.test(q);
+  const hasGastronomySignal = /(restaurante|restaurantes|comida|gastronomia|bar|bares|cafe|cafeteria|vegetariano|vegano|asado|bodega|bodegas|vino|vinos|enoturismo|cata)/.test(q);
+  const hasPetsSignal = /(mascota|mascotas|perro|perros|gato|gatos|veterinaria|veterinario|pet\s*friendly|guarderia\s*canina)/.test(q);
+  const hasFitnessSignal = /(gimnasio|gym|fitness|crossfit|yoga|pilates|natacion|entrenamiento|padel|maraton|escalada)/.test(q);
+  const hasTechnologySignal = /(programacion|software|desarrollo\s*web|diseno\s*ux|inteligencia\s*artificial|\bia\b|data\s*science|bootcamp|computacion|informatica)/.test(q);
+  const hasBeautySignal = /(peluqueria|barberia|estetica|spa|masaje|masajes|unas|tatuaje|tatuajes|piercing)/.test(q);
+  const hasRealEstateSignal = /(inmobiliaria|garantia\s*de\s*alquiler|contrato\s*de\s*alquiler|propiedades|tasacion)/.test(q);
 
   // Check career key match
   const isHealthServiceOnly = /\b(medicina\s*prepaga|medicina\s*laboral|cobertura\s*medica|atencion\s*medica|asistencia\s*medica|seguro\s*medico)\b/i.test(q) && !hasStudySignal;
@@ -873,6 +953,69 @@ export function parseContextualIntent(queryRaw: string): ParsedSearchIntent {
     detectedIntents.push("volunteering");
     matchedCategories.push("ong", "voluntariado");
     targetKeywords.push("voluntariado", "voluntario", "ong", "conservacion", "aves", "planeta", "greenpeace");
+  }
+
+  // 16. FINANCE / BANKING / TAX INTENT
+  if (hasFinanceSignal) {
+    detectedIntents.push("finance");
+    matchedCategories.push("negocios y emprendimientos", "finanzas", "bancos");
+    targetKeywords.push("banco", "bancos", "cuenta bancaria", "tarjeta", "debito", "credito", "dolares", "pesos", "cambio", "afip", "impuestos", "transferencia");
+  }
+
+  // 17. LOGISTICS / SHIPPING INTENT
+  if (hasLogisticsSignal) {
+    detectedIntents.push("logistics");
+    matchedCategories.push("transporte y movilidad", "mudanzas", "logistica");
+    targetKeywords.push("mudanza", "mudanzas", "flete", "fletes", "envio", "envios", "paquete", "aduana", "equipaje");
+  }
+
+  // 18. CULTURE / ART / MUSIC INTENT
+  if (hasCultureSignal) {
+    detectedIntents.push("culture");
+    matchedCategories.push("entretenimiento", "cultura", "arte");
+    targetKeywords.push("fotografia", "musica", "tango", "teatro", "cine", "arte", "baile", "danza", "concierto", "museo");
+  }
+
+  // 19. GASTRONOMY / FOOD / WINE INTENT
+  if (hasGastronomySignal) {
+    detectedIntents.push("gastronomy");
+    matchedCategories.push("gastronomia", "turismo", "restaurantes");
+    targetKeywords.push("restaurante", "restaurantes", "comida", "gastronomia", "bar", "cafe", "bodega", "bodegas", "vino", "enoturismo");
+  }
+
+  // 20. PETS / VETERINARY INTENT
+  if (hasPetsSignal) {
+    detectedIntents.push("pets");
+    matchedCategories.push("mascotas", "veterinaria");
+    targetKeywords.push("mascota", "mascotas", "perro", "perros", "gato", "gatos", "veterinaria", "veterinario");
+  }
+
+  // 21. FITNESS / SPORTS INTENT
+  if (hasFitnessSignal && !detectedIntents.includes("sports")) {
+    detectedIntents.push("fitness");
+    matchedCategories.push("deporte", "fitness", "gimnasios");
+    targetKeywords.push("gimnasio", "gym", "fitness", "crossfit", "yoga", "pilates", "entrenamiento");
+  }
+
+  // 22. TECHNOLOGY / IT INTENT
+  if (hasTechnologySignal) {
+    detectedIntents.push("technology");
+    matchedCategories.push("educacion", "tecnologia", "software");
+    targetKeywords.push("programacion", "software", "desarrollo web", "diseno", "inteligencia artificial", "ia", "data science");
+  }
+
+  // 23. BEAUTY / CARE INTENT
+  if (hasBeautySignal) {
+    detectedIntents.push("beauty");
+    matchedCategories.push("salud y bienestar", "estetica", "belleza");
+    targetKeywords.push("peluqueria", "barberia", "estetica", "spa", "masaje", "unas", "tatuaje");
+  }
+
+  // 24. REAL ESTATE INTENT
+  if (hasRealEstateSignal) {
+    detectedIntents.push("realestate");
+    matchedCategories.push("alojamiento y vivienda", "inmobiliaria", "alquiler");
+    targetKeywords.push("inmobiliaria", "garantia", "contrato de alquiler", "propiedades", "alquiler");
   }
 
   // Prohibited categories and negative keywords ONLY when a single, isolated domain is requested
@@ -1737,6 +1880,11 @@ export function calculateSmartSearchScore(
     score += housingMatchBonus;
   }
 
+  const receivingCountries = Array.isArray(fields.receivingCountries)
+    ? fields.receivingCountries.map((c: any) => normalizeSearchText(c)).filter(Boolean)
+    : [];
+  const receivingCountriesText = receivingCountries.join(" ");
+
   if (intent.targetPassport && receivingCountriesText.includes(intent.targetPassport)) {
     score += 200;
   }
@@ -1806,14 +1954,23 @@ export function calculateSmartSearchScore(
 
   for (const token of searchTokens) {
     let tokenScore = 0;
-    const tokenRegex = token.length <= 5 ? new RegExp(`\\b${token}\\b`, "i") : new RegExp(`\\b${token}`, "i");
+    const variations = getSearchTokenVariations(token);
+    let matchedInTitle = false;
+    let matchedInCat = false;
+    let matchedInTags = false;
+    let matchedInPub = false;
+    let matchedInProvider = false;
+    let matchedInDesc = false;
 
-    if (tokenRegex.test(titleText)) tokenScore += 70;
-    if (tokenRegex.test(categoryText)) tokenScore += 50;
-    if (tokenRegex.test(tagsText)) tokenScore += 45;
-    if (tokenRegex.test(publisherText)) tokenScore += 40;
-    if (tokenRegex.test(providerInfoText)) tokenScore += 35;
-    if (tokenRegex.test(descText)) tokenScore += 15;
+    for (const v of variations) {
+      const vRegex = v.length <= 4 ? new RegExp(`\\b${v}\\b`, "i") : new RegExp(`\\b${v}`, "i");
+      if (!matchedInTitle && vRegex.test(titleText)) { matchedInTitle = true; tokenScore += 75; }
+      if (!matchedInCat && vRegex.test(categoryText)) { matchedInCat = true; tokenScore += 50; }
+      if (!matchedInTags && vRegex.test(tagsText)) { matchedInTags = true; tokenScore += 45; }
+      if (!matchedInPub && vRegex.test(publisherText)) { matchedInPub = true; tokenScore += 40; }
+      if (!matchedInProvider && vRegex.test(providerInfoText)) { matchedInProvider = true; tokenScore += 35; }
+      if (!matchedInDesc && vRegex.test(descText)) { matchedInDesc = true; tokenScore += 25; }
+    }
 
     if (tokenScore > 0) {
       matchedCount++;
@@ -1830,7 +1987,7 @@ export function calculateSmartSearchScore(
   }
 
   // Require real topic relevance before adding geographic bonuses so location alone never surfaces unrelated cards
-  if (score < 40) {
+  if (score < 35) {
     return 0;
   }
 

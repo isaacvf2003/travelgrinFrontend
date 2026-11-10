@@ -19,13 +19,20 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
   es: {
     general: [
       "Estudiar medicina en Mendoza",
+      "Medicina en Mendoza",
+      "Medicina en Córdoba",
       "Cobertura móvil y datos en Argentina",
+      "eSIM y datos móviles para Argentina",
       "Obra social y centros médicos",
       "Trámite de visa y residencia",
+      "Visa y residencia en Argentina",
       "Universidad Siglo 21 en Córdoba",
+      "Universidad Nacional de Cuyo en Mendoza",
       "Alquiler de vehículos y autos",
       "Alojamiento y estadía estudiantil",
+      "Dar clases y voluntariado docente",
       "Prácticas profesionales y pasantías",
+      "Negocios y red de emprendedores",
     ],
     telephony: [
       "eSIM y datos móviles para Argentina",
@@ -34,6 +41,8 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
       "Chip prepago y conectividad para viajar",
     ],
     health: [
+      "Medicina en Mendoza",
+      "Medicina en Córdoba",
       "Obra social y centros médicos en Mendoza",
       "Hospital Italiano y atención de alta complejidad",
       "Cobertura médica para extranjeros en Argentina",
@@ -41,6 +50,7 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
     ],
     education: [
       "Estudiar medicina en Mendoza",
+      "Estudiar medicina en Córdoba",
       "Universidad Siglo 21 en Córdoba",
       "Universidad Nacional de Cuyo en Mendoza",
       "Estudiar medicina y cobertura móvil en Argentina",
@@ -48,6 +58,7 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
     ],
     migration: [
       "Trámite de visa y radicación en Argentina",
+      "Visa y residencia en Argentina",
       "Abogados migratorios en Córdoba y Buenos Aires",
       "Gestión de residencia legal y ciudadanía",
       "Asesoría migratoria para extranjeros",
@@ -66,12 +77,16 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
   en: {
     general: [
       "Study medicine in Mendoza",
+      "Medicine in Mendoza",
       "Mobile data and eSIM in Argentina",
+      "eSIM and mobile data for Argentina",
       "Health insurance and medical centers",
       "Work visa and residence permit",
+      "Visa and residency in Argentina",
       "Siglo 21 University in Cordoba",
       "Car rental and vehicles",
       "Student housing and accommodation",
+      "Teach and volunteering in schools",
       "Professional internships in Buenos Aires",
     ],
     telephony: [
@@ -107,12 +122,15 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
   pt: {
     general: [
       "Estudar medicina em Mendoza",
+      "Medicina em Mendoza",
       "Cobertura móvel e eSIM na Argentina",
+      "eSIM e dados móveis para Argentina",
       "Seguro de saúde e hospitais",
       "Visto de residência e cidadania",
       "Universidade Siglo 21 em Córdoba",
       "Aluguel de carros na Argentina",
       "Alojamento e moradia estudantil",
+      "Dar aulas e voluntariado docente",
       "Estágios profissionais em Buenos Aires",
     ],
     telephony: [
@@ -148,12 +166,15 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
   it: {
     general: [
       "Studiare medicina a Mendoza",
+      "Medicina a Mendoza",
       "Dati mobili e scheda eSIM in Argentina",
+      "eSIM e dati mobili per Argentina",
       "Assicurazione sanitaria e ospedali",
       "Visto di soggiorno e residenza",
       "Università Siglo 21 a Cordoba",
       "Noleggio auto in Argentina",
       "Alloggi e residenze universitarie",
+      "Insegnare e volontariato scolastico",
       "Tirocini professionali a Buenos Aires",
     ],
     telephony: [
@@ -220,6 +241,7 @@ export default function SearchForm({
   const [isFocused, setIsFocused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const ghostContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setInputValue(q || "");
@@ -256,11 +278,12 @@ export default function SearchForm({
     : (placeholderByLocale[locale] ?? placeholderByLocale.es);
 
   // Compute inline ghost completion text (Google AI Studio style)
+  // Dynamic slice ensures manual typing cleanly eats letters with zero duplication or overlap
   const ghostSuffix = useMemo(() => {
-    const raw = inputValue.trim();
-    if (!raw || raw.length < 2) return "";
+    if (!inputValue || inputValue.length < 2) return "";
 
-    const normalizedInput = normalizeTypoText(raw);
+    const raw = inputValue;
+    const normInput = normalizeTypoText(raw);
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
     const allSuggestions = [
       ...suggestionsForLocale.general,
@@ -272,28 +295,72 @@ export default function SearchForm({
       ...suggestionsForLocale.automotive,
     ];
 
-    // Find direct prefix match
-    const directMatch = allSuggestions.find((s) => {
-      const normS = normalizeTypoText(s);
-      return normS.startsWith(normalizedInput) && s.length > raw.length;
-    });
-
-    if (directMatch) {
-      return directMatch.slice(raw.length);
+    // 1. Direct prefix match
+    for (const candidate of allSuggestions) {
+      const normCand = normalizeTypoText(candidate);
+      if (normCand.startsWith(normInput) && candidate.length > raw.length) {
+        return candidate.slice(raw.length);
+      }
     }
 
-    // Specific conversational intent completions
-    if (/\b(necesito\s*una|quiero\s*una|busco\s*una)\s*obr/i.test(normalizedInput)) {
-      return "a social o cobertura médica";
-    }
-    if (/\b(quiero|necesito|busco)\s*cobertura\s*mo/i.test(normalizedInput)) {
-      return "vil y datos móviles en Argentina";
-    }
-    if (/\b(quiero\s*estudiar|necesito\s*estudiar|busco\s*estudiar)\s*med/i.test(normalizedInput)) {
-      return "icina en Mendoza o Córdoba";
-    }
-    if (/\b(tramite\s*de|sacar|gestionar)\s*vi/i.test(normalizedInput)) {
-      return "sa y residencia en Argentina";
+    // 2. Multilingual conversational prefixes ("quiero ...", "necesito ...", "busco ...", "i want ...")
+    const conversationalPrefixes = [
+      "quiero estudiar",
+      "necesito estudiar",
+      "busco estudiar",
+      "quiero aprender",
+      "necesito aprender",
+      "busco aprender",
+      "quiero sacar",
+      "necesito sacar",
+      "busco sacar",
+      "quiero tramitar",
+      "necesito tramitar",
+      "busco tramitar",
+      "quiero alquilar",
+      "necesito alquilar",
+      "busco alquilar",
+      "quiero contratar",
+      "necesito contratar",
+      "busco contratar",
+      "quiero",
+      "necesito",
+      "busco",
+      "quisiera",
+      "estoy buscando",
+      "me gustaria",
+      "deseo",
+      "i want to",
+      "i want",
+      "i need",
+      "looking for",
+      "i am looking for",
+      "i would like",
+      "search for",
+      "quero",
+      "preciso",
+      "estou procurando",
+      "procuro",
+      "gostaria",
+      "voglio",
+      "cerco",
+      "sto cercando",
+      "ho bisogno",
+      "vorrei",
+    ];
+
+    for (const pref of conversationalPrefixes) {
+      if (normInput.startsWith(pref + " ")) {
+        const rest = normInput.slice(pref.length + 1).trimStart();
+        if (rest.length >= 2) {
+          for (const candidate of allSuggestions) {
+            const normCand = normalizeTypoText(candidate);
+            if (normCand.startsWith(rest) && candidate.length > rest.length) {
+              return candidate.slice(rest.length);
+            }
+          }
+        }
+      }
     }
 
     return "";
@@ -410,15 +477,16 @@ export default function SearchForm({
         </div>
 
         {/* Input container with ghost text overlay */}
-        <div className="relative flex-1 flex items-center overflow-hidden">
+        <div className="relative flex-1 flex items-center min-w-0 overflow-hidden">
           {ghostSuffix && isFocused ? (
             <div
+              ref={ghostContainerRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-nowrap text-[14px] md:text-[15px]"
+              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[14px] md:text-[15px] font-normal leading-normal tracking-normal select-none"
             >
-              <span className="opacity-0">{inputValue}</span>
-              <span className="text-slate-400 select-none">{ghostSuffix}</span>
-              <span className="ml-2 inline-flex items-center rounded border border-slate-200 bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 shadow-xs">
+              <span className="invisible whitespace-pre">{inputValue}</span>
+              <span className="text-slate-400 whitespace-pre">{ghostSuffix}</span>
+              <span className="ml-2 inline-flex items-center rounded border border-slate-200 bg-slate-100/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 shadow-xs whitespace-nowrap">
                 Tab ⇥
               </span>
             </div>
@@ -433,8 +501,13 @@ export default function SearchForm({
             onChange={(e) => setInputValue(e.target.value)}
             onFocus={() => setIsFocused(true)}
             onKeyDown={handleKeyDown}
+            onScroll={() => {
+              if (ghostContainerRef.current && inputRef.current) {
+                ghostContainerRef.current.scrollLeft = inputRef.current.scrollLeft;
+              }
+            }}
             placeholder={placeholderText}
-            className="relative z-10 w-full bg-transparent text-[14px] md:text-[15px] font-normal text-slate-800 outline-none placeholder:text-slate-400"
+            className="relative z-10 w-full bg-transparent text-[14px] md:text-[15px] font-normal leading-normal tracking-normal text-slate-800 outline-none placeholder:text-slate-400 p-0 m-0 border-0"
           />
         </div>
 
