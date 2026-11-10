@@ -18,6 +18,112 @@ const LANGS = ["es", "en", "pt", "it"] as const;
 const IMAGE_FILE_ACCEPT = "image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif,image/avif,image/bmp,image/tiff,image/heic,image/heif";
 const PUBLICATIONS_PER_PAGE = 15;
 
+const ADMIN_COUNTRY_CODE_MAP: Record<string, string> = {
+  argentina: "ar",
+  brasil: "br",
+  brazil: "br",
+  chile: "cl",
+  uruguay: "uy",
+  paraguay: "py",
+  bolivia: "bo",
+  peru: "pe",
+  colombia: "co",
+  mexico: "mx",
+  espana: "es",
+  spain: "es",
+  italia: "it",
+  italy: "it",
+  portugal: "pt",
+  francia: "fr",
+  france: "fr",
+  alemania: "de",
+  germany: "de",
+  canada: "ca",
+  "estados unidos": "us",
+  "united states": "us",
+  usa: "us",
+  "reino unido": "gb",
+  "united kingdom": "gb",
+  uk: "gb",
+  australia: "au",
+  "nueva zelanda": "nz",
+  "new zealand": "nz",
+  ecuador: "ec",
+  venezuela: "ve",
+  "costa rica": "cr",
+  panama: "pa",
+  guatemala: "gt",
+  cuba: "cu",
+  "republica dominicana": "do",
+  "dominican republic": "do",
+  japon: "jp",
+  japan: "jp",
+  china: "cn",
+  suiza: "ch",
+  switzerland: "ch",
+  "paises bajos": "nl",
+  netherlands: "nl",
+  holanda: "nl",
+  belgica: "be",
+  belgium: "be",
+  irlanda: "ie",
+  ireland: "ie",
+  austria: "at",
+  suecia: "se",
+  sweden: "se",
+  noruega: "no",
+  norway: "no",
+  dinamarca: "dk",
+  denmark: "dk",
+  finlandia: "fi",
+  finland: "fi",
+  polonia: "pl",
+  poland: "pl",
+  grecia: "gr",
+  greece: "gr",
+  turquia: "tr",
+  turkey: "tr",
+  sudafrica: "za",
+  "south africa": "za",
+  egipto: "eg",
+  egypt: "eg",
+  marruecos: "ma",
+  morocco: "ma",
+  india: "in",
+  singapur: "sg",
+  singapore: "sg",
+  tailandia: "th",
+  thailand: "th",
+};
+
+function getCountryFlagUrl(countryName: string): string | null {
+  if (!countryName) return null;
+  const norm = String(countryName)
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "");
+  const code = ADMIN_COUNTRY_CODE_MAP[norm] || (/^[a-z]{2}$/i.test(norm) ? norm.toLowerCase() : null);
+  if (!code) return null;
+  return `https://flagcdn.com/w40/${code.toLowerCase()}.png`;
+}
+
+function CountryFlagIcon({ country, className = "h-3.5 w-5 rounded-[2px] object-cover shrink-0 shadow-xs" }: { country: string; className?: string }) {
+  const flagUrl = getCountryFlagUrl(country);
+  if (!flagUrl) {
+    return <span className="text-xs shrink-0">🌍</span>;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={flagUrl}
+      alt={country}
+      className={className}
+      loading="lazy"
+    />
+  );
+}
+
 async function fileToUploadAsset(file: File) {
   return uploadImageAsset(file, { folder: "admin", maxSizeMB: 0.65, maxWidthOrHeight: 1600 });
 }
@@ -1389,6 +1495,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [otherCategoriesExpanded, setOtherCategoriesExpanded] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement | null>(null);
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
+  const countryDropdownRef = useRef<HTMLDivElement | null>(null);
+  const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
+  const typeDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedPublicationIds, setSelectedPublicationIds] = useState<Set<string>>(new Set());
   const [translatingPubId, setTranslatingPubId] = useState<string | null>(null);
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
@@ -1453,15 +1563,22 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [bulkDocInitialPubId, setBulkDocInitialPubId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!categoryDropdownOpen) return;
+    if (!categoryDropdownOpen && !countryDropdownOpen && !typeDropdownOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (categoryDropdownOpen && categoryDropdownRef.current && !categoryDropdownRef.current.contains(target)) {
         setCategoryDropdownOpen(false);
+      }
+      if (countryDropdownOpen && countryDropdownRef.current && !countryDropdownRef.current.contains(target)) {
+        setCountryDropdownOpen(false);
+      }
+      if (typeDropdownOpen && typeDropdownRef.current && !typeDropdownRef.current.contains(target)) {
+        setTypeDropdownOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [categoryDropdownOpen]);
+  }, [categoryDropdownOpen, countryDropdownOpen, typeDropdownOpen]);
 
   useEffect(() => {
     const root = adminRootRef.current;
@@ -8075,6 +8192,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: pub.id,
+          status: pub.status || "active",
           titleI18n: translated.titleI18n,
           descriptionI18n: translated.descriptionI18n,
           categoryI18n: translated.categoryI18n,
@@ -8131,6 +8249,34 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       return hqs.some((hq: any) => String(hq.country ?? "").trim().toLowerCase() === targetCountry);
     });
   }, [publications, publicationCountryFilter]);
+
+  const typeFilterCounts = useMemo(() => {
+    let all = 0;
+    let pub = 0;
+    let prest = 0;
+    baseFilteredByCountry.forEach((item) => {
+      if (publicationCategoryFilter !== "todas") {
+        const targetCat = publicationCategoryFilter.toLowerCase().trim();
+        const matchesCategory =
+          String(item.category ?? "").trim().toLowerCase() === targetCat ||
+          String(item.subcategory ?? "").trim().toLowerCase() === targetCat ||
+          (Array.isArray(item.filterOptions) &&
+            item.filterOptions.some(
+              (fo: any) =>
+                String(fo?.filterOption?.label ?? "").trim().toLowerCase() === targetCat ||
+                String(fo?.filterOption?.value ?? "").trim().toLowerCase() === targetCat
+            )) ||
+          (item.fields && typeof item.fields === "object" &&
+            (String((item.fields as any).category ?? "").trim().toLowerCase() === targetCat ||
+             String((item.fields as any).subcategory ?? "").trim().toLowerCase() === targetCat));
+        if (!matchesCategory) return;
+      }
+      all++;
+      if (item.primaryGroupKey === "prestacion") prest++;
+      else pub++;
+    });
+    return { all, pub, prest };
+  }, [baseFilteredByCountry, publicationCategoryFilter]);
 
   const filteredPublications = publications
     .filter((item) => {
@@ -11582,22 +11728,85 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
             {/* Grid de Filtros (Izquierda) y Botones de Acción (Derecha) perfectamente alineados por fila */}
             <div className="mb-6 grid grid-cols-1 lg:grid-cols-[1fr_260px] gap-2.5 items-center">
               {/* FILA 1: Selector de Países <---> Botón + Nueva */}
-              <div className="w-full">
-                <select
-                  value={publicationCountryFilter}
-                  onChange={(event) => {
-                    setPublicationCountryFilter(event.target.value);
-                    setPublicationCurrentPage(1);
-                  }}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+              <div className="w-full relative z-30" ref={countryDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setCountryDropdownOpen((prev) => !prev)}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2"
                 >
-                  <option value="todos">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
-                  {availablePublicationCountries.map(({ country, count }) => (
-                    <option key={country} value={country}>
-                      {country} ({count})
-                    </option>
-                  ))}
-                </select>
+                  <span className="flex items-center gap-2 truncate">
+                    {publicationCountryFilter === "todos" ? (
+                      <>
+                        <span className="text-sm shrink-0">🌍</span>
+                        <span className="truncate">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</span>
+                      </>
+                    ) : (
+                      <>
+                        <CountryFlagIcon country={publicationCountryFilter} />
+                        <span className="truncate">
+                          {publicationCountryFilter} ({availablePublicationCountries.find((c) => c.country.toLowerCase() === publicationCountryFilter.toLowerCase())?.count ?? 0})
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${countryDropdownOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {countryDropdownOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-full bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2.5 max-h-[380px] overflow-y-auto flex flex-col gap-1.5">
+                    {/* Opción: Todos los países */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublicationCountryFilter("todos");
+                        setPublicationCurrentPage(1);
+                        setCountryDropdownOpen(false);
+                      }}
+                      className={`w-full text-left rounded-xl border p-2.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                        publicationCountryFilter === "todos"
+                          ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92]"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/50 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="text-sm shrink-0">🌍</span>
+                        <span>Todos los países</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
+                        {publications.filter((p) => !isHomeHowPublication(p)).length}
+                      </span>
+                    </button>
+
+                    {/* Lista de países con sus banderitas */}
+                    {availablePublicationCountries.map(({ country, count }) => {
+                      const isSelected = publicationCountryFilter.toLowerCase() === country.toLowerCase();
+                      return (
+                        <button
+                          key={`country-opt-${country}`}
+                          type="button"
+                          onClick={() => {
+                            setPublicationCountryFilter(country);
+                            setPublicationCurrentPage(1);
+                            setCountryDropdownOpen(false);
+                          }}
+                          className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between gap-2 cursor-pointer ${
+                            isSelected
+                              ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 truncate">
+                            <CountryFlagIcon country={country} />
+                            <span className="truncate">{country}</span>
+                          </span>
+                          <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -11608,7 +11817,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               </button>
 
               {/* FILA 2: Selector de Categorías con acordeón de Otras Categorías <---> Botón Generar con IA / Web Scraper */}
-              <div className="w-full relative" ref={categoryDropdownRef}>
+              <div className="w-full relative z-20" ref={categoryDropdownRef}>
                 <button
                   type="button"
                   onClick={() => setCategoryDropdownOpen((prev) => !prev)}
@@ -11650,7 +11859,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
                           Categorías principales
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <div className="flex flex-col gap-1.5">
                           {primaryCategories.map((c) => {
                             const count = getCategoryPubCount(c.description);
                             const isSelected = publicationCategoryFilter === c.description;
@@ -11700,7 +11909,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         </button>
 
                         {otherCategoriesExpanded && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-2 animate-in fade-in duration-200">
+                          <div className="flex flex-col gap-1.5 mt-2 animate-in fade-in duration-200">
                             {otherCategories.map((c) => {
                               const count = getCategoryPubCount(c.description);
                               const isSelected = publicationCategoryFilter === c.description;
@@ -11743,21 +11952,88 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               </button>
 
               {/* FILA 3: Selector de Tipos + Buscar <---> Botón Actualizar Bloques (Excel / Prompt) */}
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={publicationTypeFilter}
-                  onChange={(event) => {
-                    setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
-                    setPublicationCurrentPage(1);
-                  }}
-                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer min-w-[150px]"
-                >
-                  <option value="todas">Todos los tipos</option>
-                  <option value="publicacion">Publicaciones</option>
-                  <option value="prestacion">Prestaciones</option>
-                </select>
+              <div className="flex items-center gap-2.5 w-full relative z-10">
+                {/* Selector personalizado de Tipos */}
+                <div className="relative w-44 sm:w-52 shrink-0" ref={typeDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setTypeDropdownOpen((prev) => !prev)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">
+                      {publicationTypeFilter === "todas"
+                        ? `Todos los tipos (${typeFilterCounts.all})`
+                        : publicationTypeFilter === "publicacion"
+                        ? `Publicaciones (${typeFilterCounts.pub})`
+                        : `Prestaciones (${typeFilterCounts.prest})`}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${typeDropdownOpen ? "rotate-180" : ""}`} />
+                  </button>
 
-                <div className="relative flex-1 min-w-[200px]">
+                  {typeDropdownOpen && (
+                    <div className="absolute left-0 top-full mt-1.5 w-56 sm:w-64 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2 flex flex-col gap-1.5 animate-in fade-in duration-150">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPublicationTypeFilter("todas");
+                          setPublicationCurrentPage(1);
+                          setTypeDropdownOpen(false);
+                        }}
+                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                          publicationTypeFilter === "todas"
+                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92]"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/50 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span>Todos los tipos</span>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
+                          {typeFilterCounts.all}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPublicationTypeFilter("publicacion");
+                          setPublicationCurrentPage(1);
+                          setTypeDropdownOpen(false);
+                        }}
+                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
+                          publicationTypeFilter === "publicacion"
+                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
+                        }`}
+                      >
+                        <span>Publicaciones</span>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
+                          {typeFilterCounts.pub}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPublicationTypeFilter("prestacion");
+                          setPublicationCurrentPage(1);
+                          setTypeDropdownOpen(false);
+                        }}
+                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
+                          publicationTypeFilter === "prestacion"
+                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
+                        }`}
+                      >
+                        <span>Prestaciones</span>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
+                          {typeFilterCounts.prest}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Input de Búsqueda */}
+                <div className="relative flex-1 min-w-0">
                   <input
                     value={publicationSearch}
                     onChange={(event) => {
@@ -11765,7 +12041,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       setPublicationCurrentPage(1);
                     }}
                     placeholder="Buscar..."
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 pr-8 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium placeholder:text-slate-400"
                   />
                   {publicationSearch && (
                     <button
@@ -11774,7 +12050,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         setPublicationSearch("");
                         setPublicationCurrentPage(1);
                       }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       ✕
                     </button>
