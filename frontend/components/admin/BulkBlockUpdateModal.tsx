@@ -71,6 +71,7 @@ export default function BulkBlockUpdateModal({
   const [selectedPubIds, setSelectedPubIds] = useState<Set<string>>(new Set());
   const [searchFilter, setSearchFilter] = useState("");
   const [onlyWithBlock, setOnlyWithBlock] = useState(true);
+  const [onlySelectedPublications, setOnlySelectedPublications] = useState(false);
 
   // Mode: "prompt" (Instructions only) or "file" (Excel/Doc)
   const [sourceMode, setSourceMode] = useState<"prompt" | "file">("prompt");
@@ -100,9 +101,13 @@ export default function BulkBlockUpdateModal({
       if (initialSelectedPublicationIds && initialSelectedPublicationIds.length > 0) {
         setSelectedPubIds(new Set(initialSelectedPublicationIds));
         setOnlyWithBlock(false);
+        setOnlySelectedPublications(true);
       } else if (initialSelectedPublicationId) {
         setSelectedPubIds(new Set([initialSelectedPublicationId]));
         setOnlyWithBlock(false);
+        setOnlySelectedPublications(true);
+      } else {
+        setOnlySelectedPublications(false);
       }
     }
   }, [isOpen, initialSelectedBlock, initialSelectedPublicationId, initialSelectedPublicationIds]);
@@ -139,6 +144,9 @@ export default function BulkBlockUpdateModal({
   const filteredPublications = useMemo(() => {
     const q = searchFilter.toLowerCase().trim();
     return publications.filter((pub) => {
+      if (onlySelectedPublications && !selectedPubIds.has(pub.id)) {
+        return false;
+      }
       if (onlyWithBlock && targetBlockTitle) {
         if (!pubHasTargetBlock(pub, targetBlockTitle)) return false;
       }
@@ -149,7 +157,7 @@ export default function BulkBlockUpdateModal({
       const catMatch = (pub.category || "").toLowerCase().includes(q);
       return titleMatch || pubNameMatch || countryMatch || catMatch;
     });
-  }, [publications, targetBlockTitle, onlyWithBlock, searchFilter]);
+  }, [publications, targetBlockTitle, onlyWithBlock, searchFilter, onlySelectedPublications, selectedPubIds]);
 
   const handleToggleSelectAll = () => {
     if (selectedPubIds.size === filteredPublications.length && filteredPublications.length > 0) {
@@ -686,7 +694,18 @@ export default function BulkBlockUpdateModal({
                   <label className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                     2. Publicaciones destinatarias
                   </label>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {selectedPubIds.size > 0 && (
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-[#007D92] bg-[#00A9C6]/10 px-2 py-1 rounded-md border border-[#00A9C6]/30 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={onlySelectedPublications}
+                          onChange={(e) => setOnlySelectedPublications(e.target.checked)}
+                          className="rounded border-[#00A9C6] text-[#00A9C6] focus:ring-[#00A9C6] cursor-pointer"
+                        />
+                        Mostrar solo seleccionadas ({selectedPubIds.size})
+                      </label>
+                    )}
                     <label className="flex items-center gap-1.5 text-xs font-normal text-slate-600 cursor-pointer">
                       <input
                         type="checkbox"

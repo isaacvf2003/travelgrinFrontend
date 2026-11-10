@@ -1386,6 +1386,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [publicationFeatureFilter, setPublicationFeatureFilter] = useState<"todas" | "destacadas" | "partner">("todas");
   const [publicationCountryFilter, setPublicationCountryFilter] = useState<string>("todos");
   const [publicationCategoryFilter, setPublicationCategoryFilter] = useState<string>("todas");
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [otherCategoriesExpanded, setOtherCategoriesExpanded] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedPublicationIds, setSelectedPublicationIds] = useState<Set<string>>(new Set());
   const [translatingPubId, setTranslatingPubId] = useState<string | null>(null);
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
@@ -1448,6 +1451,17 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [bulkDocModalOpen, setBulkDocModalOpen] = useState(false);
   const [bulkDocInitialBlock, setBulkDocInitialBlock] = useState("");
   const [bulkDocInitialPubId, setBulkDocInitialPubId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!categoryDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target as Node)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [categoryDropdownOpen]);
 
   useEffect(() => {
     const root = adminRootRef.current;
@@ -11498,202 +11512,292 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           </div>
 
           <div ref={publicationsListContainerRef} className="mt-8 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-            <div className="mb-6 flex flex-col lg:flex-row items-stretch lg:items-start justify-between gap-4">
-              {/* Columna izquierda: Tabs, Filtros de características, Filtro de tipo y Buscador */}
-              <div className="flex-1 space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-lg bg-slate-100 p-1 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => { setPublicationTab("publicaciones"); setPublicationCurrentPage(1); }}
-                      className={`rounded-md px-3 py-1.5 font-medium ${publicationTab === "publicaciones" ? "bg-white shadow" : "text-slate-500"}`}
-                    >
-                      Publicaciones
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPublicationTab("denuncias")}
-                      className={`rounded-md px-3 py-1.5 font-medium ${publicationTab === "denuncias" ? "bg-white shadow" : "text-slate-500"}`}
-                    >
-                      Denuncias
-                    </button>
-                  </div>
+            {/* Tabs superiores de Publicaciones / Denuncias y filtros de estado */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+                <button
+                  type="button"
+                  onClick={() => { setPublicationTab("publicaciones"); setPublicationCurrentPage(1); }}
+                  className={`rounded-md px-3 py-1.5 font-medium transition cursor-pointer ${publicationTab === "publicaciones" ? "bg-white text-slate-800 shadow" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  Publicaciones
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPublicationTab("denuncias")}
+                  className={`rounded-md px-3 py-1.5 font-medium transition cursor-pointer ${publicationTab === "denuncias" ? "bg-white text-slate-800 shadow" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  Denuncias
+                </button>
+              </div>
 
-                  {publicationTab === "publicaciones" && (
-                    <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationFeatureFilter("todas");
-                          setPublicationCurrentPage(1);
-                        }}
-                        className={`rounded-md px-2.5 py-1.5 font-semibold transition ${
-                          publicationFeatureFilter === "todas"
-                            ? "bg-white text-slate-800 shadow-xs"
-                            : "text-slate-500 hover:text-slate-700"
-                        }`}
-                      >
-                        Todas ({baseFilteredByCountry.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationFeatureFilter("partner");
-                          setPublicationCurrentPage(1);
-                        }}
-                        className={`rounded-md px-2.5 py-1.5 font-semibold transition inline-flex items-center gap-1 ${
-                          publicationFeatureFilter === "partner"
-                            ? "bg-cyan-600 text-white shadow-xs"
-                            : "text-slate-500 hover:text-slate-700"
-                        }`}
-                      >
-                        <span>🤝 Solo Partner ({baseFilteredByCountry.filter(isPartnerPublication).length})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationFeatureFilter("destacadas");
-                          setPublicationCurrentPage(1);
-                        }}
-                        className={`rounded-md px-2.5 py-1.5 font-semibold transition inline-flex items-center gap-1 ${
-                          publicationFeatureFilter === "destacadas"
-                            ? "bg-amber-500 text-white shadow-xs"
-                            : "text-slate-500 hover:text-slate-700"
-                        }`}
-                      >
-                        <span>⭐ Solo Destacadas ({baseFilteredByCountry.filter(isFeaturedPublication).length})</span>
-                      </button>
-                    </div>
-                  )}
+              {publicationTab === "publicaciones" && (
+                <div className="inline-flex rounded-lg bg-slate-100 p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPublicationFeatureFilter("todas");
+                      setPublicationCurrentPage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1.5 font-semibold transition cursor-pointer ${
+                      publicationFeatureFilter === "todas"
+                        ? "bg-white text-slate-800 shadow-xs"
+                        : "text-slate-500 hover:text-slate-700"
+                    }`}
+                  >
+                    Todas ({baseFilteredByCountry.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPublicationFeatureFilter("partner");
+                      setPublicationCurrentPage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1.5 font-semibold transition inline-flex items-center gap-1 cursor-pointer ${
+                      publicationFeatureFilter === "partner"
+                        ? "bg-cyan-600 text-white shadow-xs"
+                        : "text-slate-500 hover:text-slate-700"
+                    }`}
+                  >
+                    <span>Solo Partner ({baseFilteredByCountry.filter(isPartnerPublication).length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPublicationFeatureFilter("destacadas");
+                      setPublicationCurrentPage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1.5 font-semibold transition inline-flex items-center gap-1 cursor-pointer ${
+                      publicationFeatureFilter === "destacadas"
+                        ? "bg-amber-500 text-white shadow-xs"
+                        : "text-slate-500 hover:text-slate-700"
+                    }`}
+                  >
+                    <span>Solo Destacadas ({baseFilteredByCountry.filter(isFeaturedPublication).length})</span>
+                  </button>
                 </div>
+              )}
+            </div>
 
-                <div className="flex flex-col gap-2.5">
-                  <div className="w-full">
-                    <select
-                      value={publicationCountryFilter}
-                      onChange={(event) => {
-                        setPublicationCountryFilter(event.target.value);
+            {/* Grid de Filtros (Izquierda) y Botones de Acción (Derecha) perfectamente alineados por fila */}
+            <div className="mb-6 grid grid-cols-1 lg:grid-cols-[1fr_260px] gap-2.5 items-center">
+              {/* FILA 1: Selector de Países <---> Botón + Nueva */}
+              <div className="w-full">
+                <select
+                  value={publicationCountryFilter}
+                  onChange={(event) => {
+                    setPublicationCountryFilter(event.target.value);
+                    setPublicationCurrentPage(1);
+                  }}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+                >
+                  <option value="todos">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
+                  {availablePublicationCountries.map(({ country, count }) => (
+                    <option key={country} value={country}>
+                      {country} ({count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={openNewPublicationEditor}
+                className="h-10 w-full inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 shadow-xs transition cursor-pointer"
+              >
+                + Nueva
+              </button>
+
+              {/* FILA 2: Selector de Categorías con acordeón de Otras Categorías <---> Botón Generar con IA / Web Scraper */}
+              <div className="w-full relative" ref={categoryDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setCategoryDropdownOpen((prev) => !prev)}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">
+                    {publicationCategoryFilter === "todas"
+                      ? `Todas las categorías (${publications.filter((p) => !isHomeHowPublication(p)).length})`
+                      : `${publicationCategoryFilter} (${getCategoryPubCount(publicationCategoryFilter)})`}
+                  </span>
+                  <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${categoryDropdownOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {categoryDropdownOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-full bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2.5 space-y-2 max-h-[380px] overflow-y-auto">
+                    {/* Opción: Todas las categorías */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublicationCategoryFilter("todas");
                         setPublicationCurrentPage(1);
+                        setCategoryDropdownOpen(false);
                       }}
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
+                      className={`w-full text-left rounded-xl border p-2.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                        publicationCategoryFilter === "todas"
+                          ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92]"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/50 hover:bg-slate-50"
+                      }`}
                     >
-                      <option value="todos">🌐 Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
-                      {availablePublicationCountries.map(({ country, count }) => (
-                        <option key={country} value={country}>
-                          {country} ({count})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <span>Todas las categorías</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 font-bold">
+                        {publications.filter((p) => !isHomeHowPublication(p)).length}
+                      </span>
+                    </button>
 
-                  {/* Dropdown de Categoría colocado abajo de Todos los países */}
-                  <div className="w-full">
-                    <select
-                      value={publicationCategoryFilter}
-                      onChange={(event) => {
-                        setPublicationCategoryFilter(event.target.value);
-                        setPublicationCurrentPage(1);
-                      }}
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
-                    >
-                      <option value="todas">📂 Todas las categorías ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
-                      {primaryCategories.length > 0 && (
-                        <optgroup label="⭐ Categorías principales">
-                          {primaryCategories.map((c) => (
-                            <option key={`prim-${c.id || c.description}`} value={c.description}>
-                              {c.description} ({getCategoryPubCount(c.description)})
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {otherCategories.length > 0 && (
-                        <optgroup label="Otras categorías">
-                          {otherCategories.map((c) => (
-                            <option key={`oth-${c.id || c.description}`} value={c.description}>
-                              {c.description} ({getCategoryPubCount(c.description)})
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </div>
+                    {/* Categorías principales */}
+                    {primaryCategories.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                          Categorías principales
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {primaryCategories.map((c) => {
+                            const count = getCategoryPubCount(c.description);
+                            const isSelected = publicationCategoryFilter === c.description;
+                            return (
+                              <button
+                                key={`prim-${c.id || c.description}`}
+                                type="button"
+                                onClick={() => {
+                                  setPublicationCategoryFilter(c.description);
+                                  setPublicationCurrentPage(1);
+                                  setCategoryDropdownOpen(false);
+                                }}
+                                className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between gap-2 cursor-pointer ${
+                                  isSelected
+                                    ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                                    : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
+                                }`}
+                              >
+                                <span className="truncate">{c.description}</span>
+                                <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={publicationTypeFilter}
-                      onChange={(event) => {
-                        setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
-                        setPublicationCurrentPage(1);
-                      }}
-                      className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer min-w-[150px]"
-                    >
-                      <option value="todas">Todos los tipos</option>
-                      <option value="publicacion">Publicaciones</option>
-                      <option value="prestacion">Prestaciones</option>
-                    </select>
-
-                    <div className="relative flex-1 min-w-[200px]">
-                      <input
-                        value={publicationSearch}
-                        onChange={(event) => {
-                          setPublicationSearch(event.target.value);
-                          setPublicationCurrentPage(1);
-                        }}
-                        placeholder="Buscar..."
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
-                      />
-                      {publicationSearch && (
+                    {/* Otras categorías (acordeón expandible) */}
+                    {otherCategories.length > 0 && (
+                      <div className="border-t border-slate-100 pt-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setPublicationSearch("");
-                            setPublicationCurrentPage(1);
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOtherCategoriesExpanded((prev) => !prev);
                           }}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
+                          className="w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                         >
-                          ✕
+                          <span>Otras categorías ({otherCategories.length})</span>
+                          <ChevronDown
+                            className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${
+                              otherCategoriesExpanded ? "rotate-180" : ""
+                            }`}
+                          />
                         </button>
-                      )}
-                    </div>
+
+                        {otherCategoriesExpanded && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-2 animate-in fade-in duration-200">
+                            {otherCategories.map((c) => {
+                              const count = getCategoryPubCount(c.description);
+                              const isSelected = publicationCategoryFilter === c.description;
+                              return (
+                                <button
+                                  key={`oth-${c.id || c.description}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setPublicationCategoryFilter(c.description);
+                                    setPublicationCurrentPage(1);
+                                    setCategoryDropdownOpen(false);
+                                  }}
+                                  className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between gap-2 cursor-pointer ${
+                                    isSelected
+                                      ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                                      : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
+                                  }`}
+                                >
+                                  <span className="truncate">{c.description}</span>
+                                  <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
+                                    {count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiModalOpen(true)}
+                className="h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#00A9C6] px-4 text-sm font-semibold text-white hover:bg-[#0095AE] shadow-xs transition cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>Generar con IA / Web Scraper</span>
+              </button>
+
+              {/* FILA 3: Selector de Tipos + Buscar <---> Botón Actualizar Bloques (Excel / Prompt) */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={publicationTypeFilter}
+                  onChange={(event) => {
+                    setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
+                    setPublicationCurrentPage(1);
+                  }}
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer min-w-[150px]"
+                >
+                  <option value="todas">Todos los tipos</option>
+                  <option value="publicacion">Publicaciones</option>
+                  <option value="prestacion">Prestaciones</option>
+                </select>
+
+                <div className="relative flex-1 min-w-[200px]">
+                  <input
+                    value={publicationSearch}
+                    onChange={(event) => {
+                      setPublicationSearch(event.target.value);
+                      setPublicationCurrentPage(1);
+                    }}
+                    placeholder="Buscar..."
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  {publicationSearch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublicationSearch("");
+                        setPublicationCurrentPage(1);
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               </div>
-
-              {/* Columna derecha (al costado): Nueva arriba, Generar con IA abajo, Actualizar Bloques abajo de IA */}
-              <div className="flex flex-col gap-2 shrink-0 w-full sm:w-auto lg:w-64">
-                <button
-                  type="button"
-                  onClick={openNewPublicationEditor}
-                  className="inline-flex h-10 items-center justify-center rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 shadow-xs transition"
-                >
-                  + Nueva
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAiModalOpen(true)}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#00A9C6] px-4 text-sm font-semibold text-white hover:bg-[#0095AE] shadow-xs transition"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Generar con IA / Web Scraper
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBulkDocInitialBlock("");
-                    setBulkDocInitialPubId(undefined);
-                    setBulkDocModalOpen(true);
-                  }}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-400 shadow-xs transition"
-                >
-                  <FileSpreadsheet className="h-4 w-4 text-slate-600" />
-                  Actualizar Bloques (Excel / Prompt)
-                  {selectedPublicationIds.size > 0 && (
-                    <span className="ml-1 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-700">
-                      {selectedPublicationIds.size}
-                    </span>
-                  )}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkDocInitialBlock("");
+                  setBulkDocInitialPubId(undefined);
+                  setBulkDocModalOpen(true);
+                }}
+                className="h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-400 shadow-xs transition cursor-pointer"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-slate-600" />
+                <span>Actualizar Bloques (Excel / Prompt)</span>
+                {selectedPublicationIds.size > 0 && (
+                  <span className="ml-1 rounded-full bg-[#00A9C6]/15 px-2 py-0.5 text-xs font-bold text-[#007D92]">
+                    {selectedPublicationIds.size}
+                  </span>
+                )}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -12141,12 +12245,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       />
       {/* Barra de acción flotante al hacer scroll cuando hay publicaciones seleccionadas */}
       {selectedPublicationIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92vw] sm:w-auto bg-slate-900/95 backdrop-blur-md text-white px-5 py-3.5 rounded-2xl shadow-2xl border border-slate-700/70 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92vw] sm:w-auto bg-[#00A9C6] text-white px-5 py-3.5 rounded-2xl shadow-2xl border border-[#0095AE] flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-5">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500 font-bold text-xs text-white">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#008CA5] font-bold text-xs">
               {selectedPublicationIds.size}
             </span>
-            <span className="text-xs sm:text-sm font-medium text-slate-200">
+            <span className="text-xs sm:text-sm font-semibold text-white">
               {selectedPublicationIds.size === 1 ? "1 publicación seleccionada" : `${selectedPublicationIds.size} publicaciones seleccionadas`}
             </span>
           </div>
@@ -12159,16 +12263,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 setBulkDocInitialPubId(undefined);
                 setBulkDocModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 text-xs font-semibold shadow transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#008CA5] hover:bg-slate-50 hover:text-[#007D92] px-3.5 py-2 text-xs font-bold shadow-sm transition cursor-pointer"
             >
-              <FileSpreadsheet className="h-4 w-4" />
+              <FileSpreadsheet className="h-4 w-4 text-[#008CA5]" />
               <span>Actualizar Bloques ({selectedPublicationIds.size})</span>
             </button>
 
             <button
               type="button"
               onClick={handleDeselectAll}
-              className="inline-flex items-center gap-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-3 py-2 text-xs font-medium border border-slate-700 transition cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#008CA5] hover:bg-[#007D92] text-white px-3 py-2 text-xs font-medium border border-white/20 transition cursor-pointer"
             >
               ✕ Deseleccionar todo
             </button>
