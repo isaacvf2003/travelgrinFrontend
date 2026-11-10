@@ -4,6 +4,7 @@ import { Locale } from "@/app/lib/translations";
 import { ChevronDown } from "lucide-react";
 import React, { useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 
 // Importar las banderas SVG que necesitas
 import ES from "country-flag-icons/react/3x2/ES";
@@ -22,6 +23,7 @@ export default function SelectCountry({
   isMobile,
   isWelcome,
 }: Props) {
+  const router = useRouter();
   const { locale, setLocale } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -64,7 +66,13 @@ export default function SelectCountry({
 
   const handleLanguageChange = (newLocale: Locale) => {
     setLocale(newLocale);
+    try {
+      document.cookie = `NEXT_LOCALE=${newLocale}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {}
     setIsOpen(false);
+    try {
+      router.refresh();
+    } catch {}
   };
 
   return (

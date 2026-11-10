@@ -1,6 +1,10 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import PublicationGallery from "./_components/PublicationGallery";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
@@ -296,15 +300,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const resolvedId = extractPublicationIdFromParam(id);
 
   try {
+    const cookieStore = await cookies();
+    const cookieLocale = cookieStore.get("NEXT_LOCALE")?.value;
     const base = await getBaseUrl();
     const res = await fetch(`${base}/api/publications/${resolvedId}`, {
-      next: { tags: ["publications"] },
+      cache: "no-store",
     });
     if (!res.ok) return { title: "TravelGrin" };
 
     const payload = (await res.json()) as { item?: Publication } | Publication;
     const item = ("item" in payload ? payload.item : payload) as Publication;
-    const locale = (item.contentLanguage ?? "es") as Parameters<typeof pickI18nText>[1];
+    const locale = (["es", "en", "pt", "it"].includes(cookieLocale || "") ? cookieLocale : (item.contentLanguage ?? "es")) as Parameters<typeof pickI18nText>[1];
     const title = pickI18nText(item.titleI18n ?? null, locale, item.title).trim();
 
     return { title: title ? `${title} | TravelGrin` : "TravelGrin" };
@@ -319,8 +325,11 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
   const resolvedSearchParams = await Promise.resolve(searchParams ?? {});
   const base = await getBaseUrl();
 
+  const cookieStore = await cookies();
+  const cookieLocale = cookieStore.get("NEXT_LOCALE")?.value;
+
   const res = await fetch(`${base}/api/publications/${resolvedId}`, {
-    next: { tags: ["publications"] },
+    cache: "no-store",
   });
 
   if (!res.ok) {
@@ -345,10 +354,10 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
   const payload = (await res.json()) as { item?: Publication } | Publication;
   const item = ("item" in payload ? payload.item : payload) as Publication;
 
-  const locale = (item.contentLanguage ?? "es") as Parameters<typeof pickI18nText>[1];
+  const locale = (["es", "en", "pt", "it"].includes(cookieLocale || "") ? cookieLocale : (item.contentLanguage ?? "es")) as Parameters<typeof pickI18nText>[1];
   const [filtersRes, categoriesRes] = await Promise.all([
-    fetch(`${base}/api/filters`, { next: { tags: ["filters"] } }),
-    fetch(`${base}/api/categories`, { next: { tags: ["categories"] } }),
+    fetch(`${base}/api/filters`, { cache: "no-store" }),
+    fetch(`${base}/api/categories`, { cache: "no-store" }),
   ]);
   const filtersPayload = filtersRes.ok ? await filtersRes.json() : { groups: [] };
   const filterGroups = Array.isArray(filtersPayload?.groups) ? filtersPayload.groups : [];
@@ -788,6 +797,9 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
               locationCountry={primaryDestination.country || null}
               mapUrl={primaryDestination.mapUrl || null}
               primaryGroupTags={primaryGroupTags}
+              filterOptions={(item as any).filterOptions || []}
+              primaryGroupId={primaryGroup?.id || null}
+              categories={categories}
               category={item.category}
               categoryI18n={(item as any).categoryI18n ?? null}
               subcategory={item.subcategory}
@@ -892,6 +904,9 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
               locationCountry={primaryDestination.country || null}
               mapUrl={primaryDestination.mapUrl || null}
               primaryGroupTags={primaryGroupTags}
+              filterOptions={(item as any).filterOptions || []}
+              primaryGroupId={primaryGroup?.id || null}
+              categories={categories}
               category={item.category}
               categoryI18n={(item as any).categoryI18n ?? null}
               subcategory={item.subcategory}

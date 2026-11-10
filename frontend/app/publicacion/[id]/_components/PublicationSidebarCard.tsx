@@ -25,6 +25,9 @@ type PublicationSidebarCardProps = {
   locationCountry?: string | null;
   mapUrl?: string | null;
   primaryGroupTags?: string[];
+  filterOptions?: any[];
+  primaryGroupId?: string | null;
+  categories?: any[];
   category?: string | null;
   categoryI18n?: I18nRecord | null;
   categoryLabels?: string[];
@@ -57,6 +60,9 @@ export default function PublicationSidebarCard({
   locationCountry,
   mapUrl,
   primaryGroupTags = [],
+  filterOptions = [],
+  primaryGroupId,
+  categories = [],
   category,
   categoryI18n,
   categoryLabels = [],
@@ -86,16 +92,47 @@ export default function PublicationSidebarCard({
       return null;
     }
   })() : null);
-  const rawCategoryLabels = categoryLabels.length
-    ? categoryLabels
-    : category
-      ? [pickI18nText(categoryI18n ?? null, locale, category)]
-      : [];
-  const rawSubcategoryLabels = subcategoryLabels.length
-    ? subcategoryLabels
-    : subcategory
-      ? [pickI18nText(subcategoryI18n ?? null, locale, subcategory)]
-      : [];
+  const rawCategoryLabels = (() => {
+    if (categoryI18n && (categoryI18n[locale] || category)) {
+      return [pickI18nText(categoryI18n, locale, category || "")].filter(Boolean);
+    }
+    if (Array.isArray(categories) && categories.length > 0 && categoryLabels.length > 0) {
+      return categoryLabels.map((cl) => {
+        const found = categories.find((c: any) => String(c.description || "").trim().toLowerCase() === cl.trim().toLowerCase());
+        return found ? pickI18nText(found.descriptionI18n ?? null, locale, cl) : cl;
+      });
+    }
+    return categoryLabels.length
+      ? categoryLabels
+      : category
+        ? [pickI18nText(categoryI18n ?? null, locale, category)]
+        : [];
+  })();
+  const rawSubcategoryLabels = (() => {
+    if (subcategoryI18n && (subcategoryI18n[locale] || subcategory)) {
+      return [pickI18nText(subcategoryI18n, locale, subcategory || "")].filter(Boolean);
+    }
+    if (Array.isArray(categories) && categories.length > 0 && subcategoryLabels.length > 0) {
+      return subcategoryLabels.map((sl) => {
+        const found = categories.find((c: any) => String(c.description || "").trim().toLowerCase() === sl.trim().toLowerCase());
+        return found ? pickI18nText(found.descriptionI18n ?? null, locale, sl) : sl;
+      });
+    }
+    return subcategoryLabels.length
+      ? subcategoryLabels
+      : subcategory
+        ? [pickI18nText(subcategoryI18n ?? null, locale, subcategory)]
+        : [];
+  })();
+  const localizedPrimaryGroupTags = (() => {
+    if (Array.isArray(filterOptions) && filterOptions.length > 0) {
+      return filterOptions
+        .filter((fo: any) => !primaryGroupId || fo.filterOption?.groupId === primaryGroupId)
+        .map((fo: any) => pickI18nText(fo.filterOption?.labelI18n ?? null, locale, String(fo.filterOption?.label ?? "")))
+        .filter(Boolean);
+    }
+    return primaryGroupTags;
+  })();
   const normalizeTag = (value: string) =>
     value
       .toLowerCase()
@@ -111,7 +148,7 @@ export default function PublicationSidebarCard({
       seen.add(normalized);
       tags.push(tag);
     });
-    [...rawSubcategoryLabels, ...primaryGroupTags].forEach((tag) => {
+    [...rawSubcategoryLabels, ...localizedPrimaryGroupTags].forEach((tag) => {
       const normalized = normalizeTag(tag);
       if (!normalized || seen.has(normalized)) return;
       seen.add(normalized);

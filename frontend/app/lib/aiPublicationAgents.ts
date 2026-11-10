@@ -1081,19 +1081,19 @@ export async function executeModelCall(
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(6500),
+            signal: AbortSignal.timeout(28000),
             body: JSON.stringify(payload),
           }
         );
 
         if (res.status === 429) {
-          await new Promise((r) => setTimeout(r, 400));
+          await new Promise((r) => setTimeout(r, 600));
           res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.timeout(25000),
               body: JSON.stringify(payload),
             }
           );
@@ -1109,7 +1109,7 @@ export async function executeModelCall(
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.timeout(25000),
               body: JSON.stringify(fallbackPayload),
             }
           );
@@ -1216,7 +1216,7 @@ export async function executeModelCall(
             response_format: { type: "json_object" },
             temperature: 0.75,
           }),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(28000),
         });
         if (res.ok) {
           const json = await res.json();
@@ -3014,7 +3014,7 @@ HIERARQUÍA DE AUTORIDAD EDITORIAL (REGLAS SUPREMAS):
      * REGLA ESTRICTA DE RESTRICCIÓN NEGATIVA DE NOMBRE: Si el administrador pide que el título NO contenga el nombre de la institución (ej: 'que no contenga el nombre de la institucion', 'sin el nombre', 'no incluir el nombre', 'sin mencionar la institucion'), ESTÁ TERMINANTEMENTE PROHIBIDO incluir '${entityName}' o el nombre de la institución en el título. Genera ÚNICAMENTE el titular o eslogan publicitario/comercial de alto impacto, enfocado directamente en la propuesta de valor sin mencionar a la entidad.
      * Si NO pidió omitir el nombre, puedes integrar el nombre de la institución si encaja armónicamente con la propuesta atractiva de valor, o enfocar el titular comercialmente según lo pedido.
      * JAMÁS devuelvas las palabras de la instrucción como parte del título (ej: si pide "Especialista en marketing y haz un título...", NO escribas "Especialista en marketing..." en el título). NUNCA devuelvas solo el nombre seco si se pidió impacto.
-   - DESCRIPCIÓN PRINCIPAL: Si el administrador pide una cantidad exacta de párrafos (ej: "2 párrafos", "5 párrafos"), REDACTA EXACTAMENTE ESA CANTIDAD DE PÁRRAFOS en HTML <p>...</p>. FORMATO, SUBTÍTULOS Y COLORES EXACTOS: Si el administrador pide subtítulos con su explicación o pide colores (ej: "letras azules", "rojo", etc.), aplica el estilo inline EXACTO pedido: si pide azul usa style="color: #0066cc;", si pide rojo usa style="color: #dc2626;", si pide amarillo usa style="color: #ca8a04;". Si el administrador pide títulos o subtítulos para cada párrafo, colócalos SIEMPRE dentro de la misma etiqueta <p> del párrafo usando <p><strong>Título del párrafo</strong><br/>Desarrollo completo y muy detallado del párrafo...</p> (nunca pongas el título en un <p> separado del cuerpo). Si pide que la descripción sea muy detallada sobre qué trata la institución, qué ofrece y la mayoría de las cosas que tienen, detalla exhaustivamente sus facultades/áreas, carreras o servicios, programas, becas, investigación, extensión, sedes e instalaciones reales.
+   - DESCRIPCIÓN PRINCIPAL: Si el administrador proporcionó una directiva para la descripción ("${descPrompt}"), TIENE MÁXIMA AUTORIDAD EDITORIAL. Debes cumplir fielmente con el estilo, enfoque, estructura, párrafos o indicaciones solicitadas sin usar esquemas rígidos ni plantillas. Si el administrador pide una cantidad exacta de párrafos (ej: "2 párrafos", "5 párrafos"), REDACTA EXACTAMENTE ESA CANTIDAD DE PÁRRAFOS en HTML <p>...</p>. FORMATO, SUBTÍTULOS Y COLORES EXACTOS: Si el administrador pide subtítulos con su explicación o pide colores (ej: "letras azules", "rojo", etc.), aplica el estilo inline EXACTO pedido: si pide azul usa style="color: #0066cc;", si pide rojo usa style="color: #dc2626;", si pide amarillo usa style="color: #ca8a04;". Si el administrador pide títulos o subtítulos para cada párrafo, colócalos SIEMPRE dentro de la misma etiqueta <p> del párrafo usando <p><strong>Título del párrafo</strong><br/>Desarrollo completo y muy detallado del párrafo...</p> (nunca pongas el título en un <p> separado del cuerpo). Si pide que la descripción sea muy detallada sobre qué trata la institución, qué ofrece y la mayoría de las cosas que tienen, detalla exhaustivamente sus facultades/áreas, carreras o servicios, programas, becas, investigación, extensión, sedes e instalaciones reales. CERO PLANTILLAS O FORMULAS GENÉRICAS.
      * REGLA ESTRICTA DE LÍMITE DE PALABRAS EN CADA PÁRRAFO: Si el administrador pide un límite de palabras en cada párrafo (ej: "máximo 50 palabras en cada párrafo", "un límite de 50 palabras", "hasta 50 palabras", "menos de 50 palabras"): CUMPLE ESTRICTAMENTE Y NO SUPERES esa cantidad en ningún párrafo. Además, DESARROLLA Y EXPLAYA el contenido con riqueza de vocabulario para acercarte al límite solicitado (ej: si pide hasta 50 palabras por párrafo, redacta párrafos sustanciales y explicativos de entre 38 y 50 palabras cada uno; NO escribas párrafos telegráficos o pobres de solo 15-20 palabras). Cuenta las palabras con exactitud antes de emitir la respuesta.
      * CADA PÁRRAFO DEBE TENER UN CONTENIDO ÚNICO Y DIFERENTE. ESTÁ TOTALMENTE PROHIBIDO REPETIR ORACIONES O FRASES GENÉRICAS ENTRE PÁRRAFOS. Si pide emojis, íconos o estilo específico, aplícalo libremente. CERO PLANTILLAS RÍGIDAS. Si la entidad es una universidad o institución educativa, habla EXCLUSIVAMENTE de su propuesta académica, carreras, campus y admisiones; JAMÁS menciones hospitales a menos que sea un centro de salud.
    - BLOQUES PERSONALIZADOS: Genera cada bloque solicitado en el array "customBlocks".
@@ -3103,8 +3103,9 @@ HIERARQUÍA DE AUTORIDAD EDITORIAL (REGLAS SUPREMAS):
 "${titlePrompt || "Crear un título claro, comercial, atractivo y representativo que presente al establecimiento y su propuesta principal."}"
 ${omitUnifiedTitleName ? "\n--> REGLA CRÍTICA OBLIGATORIA: El administrador ha exigido que el título NO contenga el nombre de la institución. ESTÁ TERMINANTEMENTE PROHIBIDO poner '" + entityName + "' en el título; genera únicamente el eslogan publicitario o titular comercial de alto impacto.\n" : ""}
 ${titlePrompt ? "\n--> REGLA OBLIGATORIA: Redacta un titular publicitario y comercial nuevo acorde a esta directiva. ESTÁ TOTALMENTE PROHIBIDO copiar textualmente el 'Título original de la web' o devolver solo el nombre.\n" : ""}
-2. DIRECTIVA PARA LA DESCRIPCIÓN PRINCIPAL:
+2. DIRECTIVA PARA LA DESCRIPCIÓN PRINCIPAL (MÁXIMA PRIORIDAD EDITORIAL):
 "${descPrompt || "Escribir una descripción profesional en párrafos HTML <p> explicando qué ofrece, su alcance y vías oficiales."}"
+${descPrompt ? "\n--> REGLA CRÍTICA OBLIGATORIA: El administrador ha establecido esta directiva para la descripción. Cumple al 100% el estilo, formato, estructura, vocabulario y contenido solicitado sin plantillas ni fórmulas rígidas.\n" : ""}
 ${customBlocksDirective}
 
 === DATOS REALES DE REFERENCIA DEL SITIO WEB ===

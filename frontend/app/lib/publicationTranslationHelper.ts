@@ -128,7 +128,7 @@ async function requestTranslation(
   if (!text || !targetLangs.length) return {};
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
 
     const res = await fetch("/api/admin/translate-i18n", {
       method: "POST",

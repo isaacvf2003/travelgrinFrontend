@@ -55,23 +55,28 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const savedLocale = localStorage.getItem('locale') as Locale
+    let initialLocale: Locale = 'es'
     if (savedLocale && translations[savedLocale]) {
-      setLocaleState(savedLocale)
+      initialLocale = savedLocale
     } else {
       const browserLang = navigator.language.split('-')[0] as Locale
       const supportedLocales = ['es', 'en', 'pt', 'it']
-
       if (supportedLocales.includes(browserLang)) {
-        setLocaleState(browserLang)
-      } else {
-        setLocaleState('es')
+        initialLocale = browserLang
       }
     }
+    setLocaleState(initialLocale)
+    try {
+      document.cookie = `NEXT_LOCALE=${initialLocale}; path=/; max-age=31536000; SameSite=Lax`
+    } catch {}
   }, [])
 
   const setLocale = (newLocale: Locale) => {
     setLocaleState(newLocale)
-    localStorage.setItem('locale', newLocale)
+    try {
+      localStorage.setItem('locale', newLocale)
+      document.cookie = `NEXT_LOCALE=${newLocale}; path=/; max-age=31536000; SameSite=Lax`
+    } catch {}
   }
 
   const t = (key: TranslationKey): string => {

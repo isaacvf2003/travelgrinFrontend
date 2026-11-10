@@ -8184,7 +8184,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       };
 
       const translated = await ensurePublicationTranslations(fieldsToTranslate, {
-        force: false,
+        force: true,
       });
 
       const res = await api("/api/admin/publications", {
