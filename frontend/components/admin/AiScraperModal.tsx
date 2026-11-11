@@ -59,6 +59,7 @@ export interface ScrapedPublicationDraft {
   providerTypes?: string[];
   providerType?: string;
   providerModalities?: string[];
+  prestaciones?: string[];
   status?: "active" | "draft" | "paused";
 }
 
@@ -469,6 +470,37 @@ export default function AiScraperModal({
 
     setIsProcessing(true);
 
+    const effectiveCustomBlocks = customScraperBlocks.map((b, idx) => {
+      const ed = editingBlocks[idx];
+      if (ed && ed.title.trim()) {
+        return {
+          title: cleanGenericBlockTitle(ed.title.trim(), ed.prompt.trim()),
+          prompt: ed.prompt.trim() || undefined,
+        };
+      }
+      return b;
+    });
+    if (newBlockTitleInput.trim()) {
+      const cleanNewTitle = cleanGenericBlockTitle(newBlockTitleInput.trim(), newBlockPromptInput.trim());
+      if (cleanNewTitle && !effectiveCustomBlocks.some((b) => b.title.toLowerCase() === cleanNewTitle.toLowerCase())) {
+        effectiveCustomBlocks.push({
+          title: cleanNewTitle,
+          prompt: newBlockPromptInput.trim() || undefined,
+        });
+      }
+      setNewBlockTitleInput("");
+      setNewBlockPromptInput("");
+    }
+    if (Object.keys(editingBlocks).length > 0 || effectiveCustomBlocks.length !== customScraperBlocks.length) {
+      setCustomScraperBlocks(effectiveCustomBlocks);
+      setEditingBlocks({});
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("tgn_custom_scraper_blocks", JSON.stringify(effectiveCustomBlocks));
+        }
+      } catch {}
+    }
+
     const BAD_GFX = /(?:^|\/|[._-])(?:megafono|widget|button|avatar|bullet|star|check|arrow|spinner|loader|receipt|placeholder|flaticon|fontawesome|1x1|spacer|pixel)\b/i;
 
     const sanitizeDrafts = (publications: any[]): ScrapedPublicationDraft[] => {
@@ -494,7 +526,7 @@ export default function AiScraperModal({
           customTitlePrompt: customTitlePrompt.trim() || undefined,
           customDescriptionPrompt: customDescPrompt.trim() || undefined,
           includeScoreScout,
-          customBlocks: customScraperBlocks,
+          customBlocks: effectiveCustomBlocks,
           categoriesPayload: categories && categories.length ? categories.map((c: any) => ({
             id: c.id,
             description: c.description,

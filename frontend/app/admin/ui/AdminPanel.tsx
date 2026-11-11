@@ -3703,6 +3703,33 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPSubcategorySelections(finalSubcatSel);
     setPSubcategory(finalSubcatSel[0] || "");
 
+    // 1.b Resolve Prestaciones against DB prestacionRoots
+    const resolvedPrestaciones = new Set<string>();
+    const rawInputPrestaciones = [
+      ...(Array.isArray((draft as any).prestaciones) ? (draft as any).prestaciones : []),
+      ...rawInputCategories,
+    ].filter(Boolean);
+    for (const rawPres of rawInputPrestaciones) {
+      const presNorm = String(rawPres).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+      if (!presNorm) continue;
+      const matchPres = prestacionRoots.find((r) => {
+        const rNorm = r.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+        return rNorm === presNorm;
+      });
+      if (matchPres) {
+        resolvedPrestaciones.add(matchPres.description);
+      }
+    }
+    const isHotelOrLodgingDraft =
+      !isEduDraft &&
+      !isSportsGymDraft &&
+      /\b(hotel|hostel|apart\s*hotel|posada|alojamiento|hospedaje|resort|caba[ñn]as)\b/i.test(draftTextFull);
+    if (isHotelOrLodgingDraft) {
+      const alojPres = prestacionRoots.find((r) => /alojamiento|hospedaje/i.test(r.description.toLowerCase()));
+      if (alojPres) resolvedPrestaciones.add(alojPres.description);
+    }
+    setPPrestaciones(Array.from(resolvedPrestaciones));
+
     // 2. Resolve Provider Activities directly against DB actividadRoots
     const resolvedActivities = new Set<string>();
     const rawActivities = Array.isArray(draft.providerActivities) && draft.providerActivities.length > 0
@@ -3909,6 +3936,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           providerActivities: targetDraft.providerActivities || [],
           providerTypes: targetDraft.providerTypes || [],
           providerModalities: targetDraft.providerModalities || [],
+          prestaciones: draftPrestaciones,
         },
       };
 

@@ -65,14 +65,14 @@ let cachedRefineModel: string | null = null;
 
 async function callGemini(prompt: string, apiKey: string, temperature = 0.92): Promise<string> {
   const candidateModels = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
     "gemini-2.0-flash-lite",
-    "gemini-1.5-flash",
-    "gemini-1.5-flash-8b",
   ];
   let lastError: any = null;
   const startTime = Date.now();
-  const MAX_TOTAL_GEMINI_MS = 7500; // Stay strictly below Vercel's 10s serverless timeout
+  const MAX_TOTAL_GEMINI_MS = 8500; // Stay strictly below Vercel's 10s serverless timeout
 
   const tryModel = async (model: string): Promise<string | null> => {
     if (Date.now() - startTime > MAX_TOTAL_GEMINI_MS) {
@@ -88,7 +88,7 @@ async function callGemini(prompt: string, apiKey: string, temperature = 0.92): P
     };
 
     try {
-      const remainingMs = Math.max(2000, Math.min(3800, MAX_TOTAL_GEMINI_MS - (Date.now() - startTime)));
+      const remainingMs = Math.max(2500, Math.min(5500, MAX_TOTAL_GEMINI_MS - (Date.now() - startTime)));
       let res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
         {
@@ -106,7 +106,7 @@ async function callGemini(prompt: string, apiKey: string, temperature = 0.92): P
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(2800),
+            signal: AbortSignal.timeout(3500),
             body: JSON.stringify(payload),
           }
         );
@@ -119,7 +119,7 @@ async function callGemini(prompt: string, apiKey: string, temperature = 0.92): P
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(3000),
+            signal: AbortSignal.timeout(3500),
             body: JSON.stringify({
               contents: payload.contents,
               generationConfig: { temperature },
@@ -130,7 +130,9 @@ async function callGemini(prompt: string, apiKey: string, temperature = 0.92): P
 
       if (res.ok) {
         const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parts: any[] = data?.candidates?.[0]?.content?.parts || [];
+        const nonThoughtParts = parts.filter((p) => !p?.thought && typeof p?.text === "string");
+        const text = (nonThoughtParts.length > 0 ? nonThoughtParts.map((p) => p.text).join("") : parts?.[0]?.text) || "{}";
         return text.replace(/```json\s*|```/gi, "").trim();
       } else {
         const errText = await res.text().catch(() => "");
