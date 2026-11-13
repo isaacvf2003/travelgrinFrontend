@@ -1,9 +1,25 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/app/hooks/useTranslation";
-import { ArrowUpRight, Loader2, Search, Sparkles, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  Globe,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useSearchNavigation } from "./SearchNavigationContext";
+import { publicationPath } from "@/app/lib/publicationSlug";
+import type {
+  LivePreviewResultItem,
+  SanitizedSuggestionItem,
+} from "@/app/lib/smartSearchScraping";
 
 type SearchEntry = [string, string | string[] | undefined];
 
@@ -239,14 +255,113 @@ export default function SearchForm({
   const [inputValue, setInputValue] = useState(q || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  const [rotateSeed, setRotateSeed] = useState(0);
+  const [dynamicSuggestions, setDynamicSuggestions] = useState<SanitizedSuggestionItem[]>([]);
+  const [livePreviewItems, setLivePreviewItems] = useState<LivePreviewResultItem[]>([]);
+  const [wantsAddressOrHq, setWantsAddressOrHq] = useState(false);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const ghostContainerRef = useRef<HTMLDivElement>(null);
+  const destinationCountry = params.get("destinationCountry") || "";
 
   useEffect(() => {
     setInputValue(q || "");
     setIsSubmitting(false);
   }, [q, params]);
+
+  // Rotate real publication title suggestions gently every 12s while dropdown is open without active typing
+  useEffect(() => {
+    if (!isFocused || inputValue.trim().length > 0) return;
+    const interval = setInterval(() => {
+      setRotateSeed((prev) => prev + 1);
+    }, 12_000);
+    return () => clearInterval(interval);
+  }, [isFocused, inputValue]);
+
+  // Fetch sanitized, rotating title suggestions from real active publications
+  useEffect(() => {
+    const controller = new AbortController();
+    const delayMs = inputValue.trim().length > 0 ? 180 : 0;
+
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({
+          q: inputValue.trim().slice(0, 100),
+          locale,
+          destinationCountry,
+          rotate: String(rotateSeed),
+          limit: "8",
+        });
+        const res = await fetch(`/api/smart-search/suggestions?${qs.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        if (json && Array.isArray(json.items)) {
+          setDynamicSuggestions(json.items);
+        }
+      } catch {
+        // Silent fallback to built-in suggestions
+      }
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inputValue, locale, destinationCountry, rotateSeed]);
+
+  // Debounced live mini-scraping preview (publication HQ/address + official website verification)
+  useEffect(() => {
+    const trimmed = inputValue.trim();
+    if (!isFocused || trimmed.length < 3) {
+      setLivePreviewItems([]);
+      setWantsAddressOrHq(false);
+      setIsLoadingPreview(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsLoadingPreview(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/smart-search/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            q: trimmed.slice(0, 120),
+            locale,
+            destinationCountry,
+            limit: 4,
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          setIsLoadingPreview(false);
+          return;
+        }
+        const json = await res.json().catch(() => null);
+        if (json && json.ok && Array.isArray(json.items)) {
+          setLivePreviewItems(json.items);
+          setWantsAddressOrHq(Boolean(json.wantsAddressOrHq));
+        }
+      } catch {
+        // Ignore aborted or transient errors
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingPreview(false);
+        }
+      }
+    }, 320);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inputValue, isFocused, locale, destinationCountry]);
 
   // Handle clicking outside to close suggestions dropdown
   useEffect(() => {
@@ -285,15 +400,19 @@ export default function SearchForm({
     const raw = inputValue;
     const normInput = normalizeTypoText(raw);
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
-    const allSuggestions = [
-      ...suggestionsForLocale.general,
-      ...suggestionsForLocale.telephony,
-      ...suggestionsForLocale.health,
-      ...suggestionsForLocale.education,
-      ...suggestionsForLocale.migration,
-      ...suggestionsForLocale.housing,
-      ...suggestionsForLocale.automotive,
-    ];
+    const dynamicTitles = dynamicSuggestions.map((s) => s.title).filter(Boolean);
+    const allSuggestions = Array.from(
+      new Set([
+        ...dynamicTitles,
+        ...suggestionsForLocale.general,
+        ...suggestionsForLocale.telephony,
+        ...suggestionsForLocale.health,
+        ...suggestionsForLocale.education,
+        ...suggestionsForLocale.migration,
+        ...suggestionsForLocale.housing,
+        ...suggestionsForLocale.automotive,
+      ])
+    );
 
     // 1. Direct prefix match
     for (const candidate of allSuggestions) {
@@ -364,10 +483,15 @@ export default function SearchForm({
     }
 
     return "";
-  }, [inputValue, locale]);
+  }, [inputValue, locale, dynamicSuggestions]);
 
-  // Contextual suggestions list for dropdown (clean Google AI Studio pills, no emojis, no artificial templates)
+  // Contextual suggestions list: prioritizes real rotating publication titles, with clean static fallback
   const filteredSuggestions = useMemo(() => {
+    const dynamicTitles = dynamicSuggestions.map((s) => s.title).filter(Boolean);
+    if (dynamicTitles.length > 0) {
+      return Array.from(new Set(dynamicTitles)).slice(0, 8);
+    }
+
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
     const raw = inputValue.trim();
 
@@ -407,7 +531,7 @@ export default function SearchForm({
 
     const result = matched.length > 0 ? matched : prioritizedPool;
     return Array.from(new Set(result)).slice(0, 8);
-  }, [inputValue, locale]);
+  }, [inputValue, locale, dynamicSuggestions]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
@@ -499,7 +623,10 @@ export default function SearchForm({
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setInputValue(e.target.value)}
-            onFocus={() => setIsFocused(true)}
+            onFocus={() => {
+              setIsFocused(true);
+              setRotateSeed((prev) => prev + 1);
+            }}
             onKeyDown={handleKeyDown}
             onScroll={() => {
               if (ghostContainerRef.current && inputRef.current) {
@@ -530,33 +657,128 @@ export default function SearchForm({
         </button>
       </form>
 
-      {/* Contextual Suggestions Popover (Only on Click / Focus - Clean Google AI Studio style without emojis) */}
+      {/* Contextual Suggestions & Live Scraping Verification Popover */}
       {isFocused && (
         <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200">
           <div className="mb-2.5 flex items-center justify-between px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
-              Sugerencias de búsqueda
+              Sugerencias basadas en publicaciones
             </span>
-            <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setRotateSeed((prev) => prev + 1);
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium normal-case text-slate-500 hover:bg-slate-100 hover:text-[#14A7B8] transition"
+                title="Rotar sugerencias"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Rotar</span>
+              </button>
+              <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
             {filteredSuggestions.map((item, idx) => (
               <button
-                key={`sug-${idx}`}
+                key={`sug-${idx}-${item}`}
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   handleSelectSuggestion(item);
                 }}
-                className="group inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#14A7B8] hover:bg-[#EAF9FB] hover:text-[#128B99] shadow-xs"
+                className="group inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#14A7B8] hover:bg-[#EAF9FB] hover:text-[#128B99] shadow-xs text-left"
               >
-                <span>{item}</span>
-                <ArrowUpRight className="h-3 w-3 text-slate-400 opacity-60 transition group-hover:opacity-100 group-hover:text-[#14A7B8]" />
+                <span className="line-clamp-1">{item}</span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 text-slate-400 opacity-60 transition group-hover:opacity-100 group-hover:text-[#14A7B8]" />
               </button>
             ))}
           </div>
+
+          {inputValue.trim().length >= 3 && (isLoadingPreview || livePreviewItems.length > 0) ? (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                <span className="flex items-center gap-1.5">
+                  {isLoadingPreview ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14A7B8]" />
+                  ) : (
+                    <Globe className="h-3.5 w-3.5 text-[#14A7B8]" />
+                  )}
+                  Verificación rápida en publicaciones y web oficial
+                </span>
+                {isLoadingPreview ? (
+                  <span className="text-[10px] font-normal normal-case text-slate-400">Analizando...</span>
+                ) : null}
+              </div>
+
+              {livePreviewItems.length > 0 ? (
+                <div className="space-y-1.5">
+                  {livePreviewItems.map((pub) => {
+                    const href = publicationPath(
+                      pub.id,
+                      pub.title,
+                      pub.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"
+                    );
+                    const locationLabel = [pub.city, pub.country].filter(Boolean).join(", ");
+                    return (
+                      <Link
+                        key={`prev-${pub.id}`}
+                        href={href}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setIsFocused(false)}
+                        className="flex flex-col gap-1 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 transition hover:border-[#14A7B8]/50 hover:bg-[#F3FCFD]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-800 line-clamp-1">
+                            {pub.title}
+                          </span>
+                          {locationLabel ? (
+                            <span className="shrink-0 text-[10px] font-medium text-slate-500">
+                              {locationLabel}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {pub.officialWebStatus === "verified" ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 border border-emerald-200/70">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {pub.officialWebEvidence || "Confirmado en web oficial"}
+                            </span>
+                          ) : pub.officialWebStatus === "not_confirmed" ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200/70">
+                              <Globe className="h-3 w-3" />
+                              {pub.officialWebEvidence || "Web oficial sin mención directa"}
+                            </span>
+                          ) : null}
+
+                          {wantsAddressOrHq ? (
+                            pub.addressStatus === "verified_in_pub" || pub.addressStatus === "verified_in_web" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF9FB] px-2 py-0.5 text-[10px] font-medium text-[#0E7A89] border border-[#14A7B8]/30">
+                                <MapPin className="h-3 w-3" />
+                                {pub.addressSummary[0]
+                                  ? `Sede/Dir: ${pub.addressSummary[0]}`
+                                  : "Sede/dirección disponible"}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                                <MapPin className="h-3 w-3" />
+                                Sin dirección o sede especificada
+                              </span>
+                            )
+                          ) : null}
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

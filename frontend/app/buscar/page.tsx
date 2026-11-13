@@ -499,8 +499,19 @@ export default async function BuscarPage({
       }
     }
 
-    // Mini-scrape & cache websites of publications that have external URLs
-    await enrichPublicationsWithWebScraping(combinedItems, 6);
+    // Pre-rank matching candidates so official-web mini-scraping runs on the most relevant publications
+    const preRankedForScrape = [...combinedItems]
+      .map((item) => ({
+        item,
+        score: calculateSmartSearchScore(item, q, activeSearchIntent, destinationCountry),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((entry) => entry.item);
+
+    // Mini-scrape & verify official websites (SSRF-safe, cached 24h)
+    await enrichPublicationsWithWebScraping(preRankedForScrape, 6, q, activeSearchIntent);
 
     publicationsPayload = {
       items: combinedItems,
@@ -554,15 +565,15 @@ export default async function BuscarPage({
     : allVisibleSortedItems;
   const prestacionesItems = prestacionesPayload
     ? sortPublications(
-        prestacionesPayload.items,
-        sort,
-        priceCurrency,
-        hasActivePriceFilter,
-        shouldShuffle,
-        q,
-        destinationCountry,
-        activeSearchIntent
-      )
+      prestacionesPayload.items,
+      sort,
+      priceCurrency,
+      hasActivePriceFilter,
+      shouldShuffle,
+      q,
+      destinationCountry,
+      activeSearchIntent
+    )
     : [];
   const visiblePrestacionesItems = filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories);
 
@@ -620,8 +631,8 @@ export default async function BuscarPage({
     rawValues.forEach((v) =>
       selectedFilters.push(
         optionLabelMap.get(`${key}:${v}`) ??
-          optionLabelMap.get(`${key}:${normalizeFilterValue(String(v))}`) ??
-          humanizeFilterValue(String(v))
+        optionLabelMap.get(`${key}:${normalizeFilterValue(String(v))}`) ??
+        humanizeFilterValue(String(v))
       )
     );
   }
@@ -642,112 +653,112 @@ export default async function BuscarPage({
       <main className="min-h-screen bg-white">
         <PlanProvider>
           <SearchNavigationProvider>
-          {/* Header full width */}
-          <div id="home">
-            <NavBar />
-          </div>
-
-          {/* Barra de búsqueda (full width, como Figma) */}
-          <div className="relative z-[180] bg-[#D8F3F0] py-4 shadow-sm shadow-[#0B2B30]/5">
-            <div className="mx-auto max-w-6xl px-4">
-              <SearchBar />
+            {/* Header full width */}
+            <div id="home">
+              <NavBar />
             </div>
-          </div>
 
-          <div className="mx-auto max-w-6xl px-4 pb-12 pt-7">
-            {/* Título + breadcrumbs */}
-            <HideOnScroll
-              className="z-20 bg-white py-3 md:sticky md:top-[5rem]"
-              mobileThresholdVh={0.45}
-              mobileRevealOnScrollUp={false}
-            >
-              <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters} />
-            </HideOnScroll>
+            {/* Barra de búsqueda (full width, como Figma) */}
+            <div className="relative z-[180] bg-[#D8F3F0] py-4 shadow-sm shadow-[#0B2B30]/5">
+              <div className="mx-auto max-w-6xl px-4">
+                <SearchBar />
+              </div>
+            </div>
 
-            <div className="grid gap-7 md:grid-cols-[320px_1fr]">
-              {/* Desktop/Tablet: filtros visibles */}
-              <ScrollAwareFiltersAside>
-                <Filters categories={publicCategories} filterGroups={filterGroups} />
-              </ScrollAwareFiltersAside>
+            <div className="mx-auto max-w-6xl px-4 pb-12 pt-7">
+              {/* Título + breadcrumbs */}
+              <HideOnScroll
+                className="z-20 bg-white py-3 md:sticky md:top-[5rem]"
+                mobileThresholdVh={0.45}
+                mobileRevealOnScrollUp={false}
+              >
+                <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters} />
+              </HideOnScroll>
 
-              <section id="resultados">
-                {shouldActivateResults ? (
-                <HideOnScroll
-                  className="sticky top-[5.25rem] z-30 mb-6 bg-white py-2 md:top-[190px] md:py-3"
-                  hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
-                  mobileThresholdVh={0.65}
-                >
-                  <div className="mb-4">
-                    <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
-                  </div>
-                  <SearchForm q={q} preservedEntries={preservedEntries} />
-                </HideOnScroll>
-                ) : null}
+              <div className="grid gap-7 md:grid-cols-[320px_1fr]">
+                {/* Desktop/Tablet: filtros visibles */}
+                <ScrollAwareFiltersAside>
+                  <Filters categories={publicCategories} filterGroups={filterGroups} />
+                </ScrollAwareFiltersAside>
 
-                <div>
+                <section id="resultados">
                   {shouldActivateResults ? (
-                  <>
-                  <div id="publicaciones-normales">
-                    <ResultsGrid items={visibleSortedItems} categories={publicCategories} filterGroups={filterGroups} />
+                    <HideOnScroll
+                      className="sticky top-[5.25rem] z-30 mb-6 bg-white py-2 md:top-[190px] md:py-3"
+                      hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
+                      mobileThresholdVh={0.65}
+                    >
+                      <div className="mb-4">
+                        <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
+                      </div>
+                      <SearchForm q={q} preservedEntries={preservedEntries} />
+                    </HideOnScroll>
+                  ) : null}
 
-                    {visibleSortedItems.length > 0 ? (
-                      <PaginationControls
-                        currentPage={activePage}
-                        totalPages={visibleTotalPages}
-                        totalItems={visibleTotal}
-                        pageSize={perPage}
-                        searchParams={sp}
-                        pageParam="page"
-                        anchor="publicaciones-normales"
-                        label={hasPrestacionFilter || hasActiveSearchQuery ? "Paginación general de publicaciones" : "Paginación de publicaciones normales"}
-                        clearParams={hasPrestacionFilter || hasActiveSearchQuery ? ["prestacionesPage"] : []}
-                      />
-                    ) : null}
+                  <div>
+                    {shouldActivateResults ? (
+                      <>
+                        <div id="publicaciones-normales">
+                          <ResultsGrid items={visibleSortedItems} categories={publicCategories} filterGroups={filterGroups} />
+
+                          {visibleSortedItems.length > 0 ? (
+                            <PaginationControls
+                              currentPage={activePage}
+                              totalPages={visibleTotalPages}
+                              totalItems={visibleTotal}
+                              pageSize={perPage}
+                              searchParams={sp}
+                              pageParam="page"
+                              anchor="publicaciones-normales"
+                              label={hasPrestacionFilter || hasActiveSearchQuery ? "Paginación general de publicaciones" : "Paginación de publicaciones normales"}
+                              clearParams={hasPrestacionFilter || hasActiveSearchQuery ? ["prestacionesPage"] : []}
+                            />
+                          ) : null}
+                        </div>
+
+                        {!hasPrestacionFilter && prestacionesPayload && visiblePrestacionesItems.length > 0 ? (
+                          <section id="publicaciones-prestaciones" className={visibleSortedItems.length ? "mt-8" : "mb-8"}>
+                            <PrestacionesSectionHeader />
+
+                            <ResultsGrid items={visiblePrestacionesItems} categories={publicCategories} filterGroups={filterGroups} />
+
+                            <PaginationControls
+                              currentPage={prestacionesPayload.page}
+                              totalPages={prestacionesPayload.totalPages}
+                              totalItems={prestacionesPayload.total}
+                              pageSize={prestacionesPayload.perPage}
+                              searchParams={sp}
+                              pageParam="prestacionesPage"
+                              anchor="publicaciones-prestaciones"
+                              label="Paginación de publicaciones de prestaciones"
+                            />
+                          </section>
+                        ) : null}
+
+                        {!visibleSortedItems.length && !visiblePrestacionesItems.length ? (
+                          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm my-6">
+                            <p className="text-base font-semibold text-slate-700">No se encontraron publicaciones que coincidan con tu búsqueda.</p>
+                            <p className="mt-1 text-sm text-slate-500">Prueba ajustando los términos o limpiando los filtros seleccionados.</p>
+                          </div>
+                        ) : null}
+
+                        {/* These two cards are always shown below the results (Figma) */}
+                        <ClientBottomCards emptyState={!visibleSortedItems.length && !visiblePrestacionesItems.length} />
+                      </>
+                    ) : (
+                      <div className="rounded-3xl border border-[#BDECF2] bg-[#EFFBFD] p-6 text-center text-[#0B6B7A] shadow-sm">
+                        <h2 className="text-lg font-semibold"><TranslatedText id="elegir_destino_para_oportunidades" /></h2>
+                        <p className="mt-2 text-sm text-slate-600">
+                          <TranslatedText id="destino_activa_publicaciones" />
+                        </p>
+                      </div>
+                    )}
                   </div>
-
-                  {!hasPrestacionFilter && prestacionesPayload && visiblePrestacionesItems.length > 0 ? (
-                    <section id="publicaciones-prestaciones" className={visibleSortedItems.length ? "mt-8" : "mb-8"}>
-                      <PrestacionesSectionHeader />
-
-                      <ResultsGrid items={visiblePrestacionesItems} categories={publicCategories} filterGroups={filterGroups} />
-
-                      <PaginationControls
-                        currentPage={prestacionesPayload.page}
-                        totalPages={prestacionesPayload.totalPages}
-                        totalItems={prestacionesPayload.total}
-                        pageSize={prestacionesPayload.perPage}
-                        searchParams={sp}
-                        pageParam="prestacionesPage"
-                        anchor="publicaciones-prestaciones"
-                        label="Paginación de publicaciones de prestaciones"
-                      />
-                    </section>
-                  ) : null}
-
-                  {!visibleSortedItems.length && !visiblePrestacionesItems.length ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm my-6">
-                      <p className="text-base font-semibold text-slate-700">No se encontraron publicaciones que coincidan con tu búsqueda.</p>
-                      <p className="mt-1 text-sm text-slate-500">Prueba ajustando los términos o limpiando los filtros seleccionados.</p>
-                    </div>
-                  ) : null}
-
-                  {/* These two cards are always shown below the results (Figma) */}
-                  <ClientBottomCards emptyState={!visibleSortedItems.length && !visiblePrestacionesItems.length} />
-                  </>
-                  ) : (
-                    <div className="rounded-3xl border border-[#BDECF2] bg-[#EFFBFD] p-6 text-center text-[#0B6B7A] shadow-sm">
-                      <h2 className="text-lg font-semibold"><TranslatedText id="elegir_destino_para_oportunidades" /></h2>
-                      <p className="mt-2 text-sm text-slate-600">
-                        <TranslatedText id="destino_activa_publicaciones" />
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </section>
+                </section>
+              </div>
             </div>
-          </div>
 
-          {/* Mobile: botón flotante + drawer */}
+            {/* Mobile: botón flotante + drawer */}
             <MobileFiltersDrawer categories={publicCategories} filterGroups={filterGroups} />
 
           </SearchNavigationProvider>
