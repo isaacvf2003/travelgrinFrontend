@@ -7,7 +7,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const CACHE_TTL_MS = 45_000;
+const CACHE_TTL_MS = 180_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 90;
 
@@ -76,36 +76,43 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
 
   const url = req.nextUrl;
-  const q = sanitizeSuggestionText(url.searchParams.get("q") ?? "", 100);
+  const q = sanitizeSuggestionText(url.searchParams.get("q") ?? "", 200);
   const locale = sanitizeSuggestionText(url.searchParams.get("locale") ?? "es", 5).toLowerCase();
   const destinationCountry = sanitizeSuggestionText(url.searchParams.get("destinationCountry") ?? "", 60);
   const rotateRaw = Number(url.searchParams.get("rotate") ?? "0");
   const rotateSeed = Number.isFinite(rotateRaw) ? Math.trunc(rotateRaw) : 0;
-  const limitRaw = Number(url.searchParams.get("limit") ?? "8");
-  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.trunc(limitRaw), 1), 12) : 8;
+  const defaultLimit = q ? 8 : 48;
+  const limitRaw = Number(url.searchParams.get("limit") ?? String(defaultLimit));
+  const limit = Number.isFinite(limitRaw)
+    ? Math.min(Math.max(Math.trunc(limitRaw), 1), 60)
+    : defaultLimit;
+
+  const cacheHeader = !q
+    ? "public, max-age=180, s-maxage=600, stale-while-revalidate=900"
+    : "no-store";
 
   // 1. Prefer backend endpoint when available
   const backendUrl = getBackendApiUrl();
   if (backendUrl) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 3000);
     try {
       const qs = new URLSearchParams({
         q,
         locale,
         destinationCountry,
-        rotate: String(rotateSeed),
+        rotate: !q ? "0" : String(rotateSeed),
         limit: String(limit),
       });
       const upstream = await fetch(`${backendUrl}/api/smart-search/suggestions?${qs.toString()}`, {
-        cache: "no-store",
+        ...(!q ? { next: { revalidate: 300 } } : { cache: "no-store" as const }),
         signal: controller.signal,
       });
       clearTimeout(timer);
       if (upstream.ok) {
         const json = await upstream.json().catch(() => null);
         if (json && json.ok && Array.isArray(json.items)) {
-          return NextResponse.json(json, { headers: { "Cache-Control": "no-store" } });
+          return NextResponse.json(json, { headers: { "Cache-Control": cacheHeader } });
         }
       }
     } catch {
@@ -125,7 +132,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(
     { ok: true, items, rotatedAt: Date.now() },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: { "Cache-Control": cacheHeader } }
   );
 }
 

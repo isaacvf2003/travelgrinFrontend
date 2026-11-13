@@ -75,21 +75,21 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const q = sanitizeSuggestionText(body?.q ?? body?.query ?? "", 120);
+    const q = sanitizeSuggestionText(body?.q ?? body?.query ?? "", 450);
     const locale = sanitizeSuggestionText(body?.locale ?? "es", 5).toLowerCase();
     const destinationCountry = sanitizeSuggestionText(body?.destinationCountry ?? "", 60);
     const limitRaw = Number(body?.limit ?? 5);
     const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.trunc(limitRaw), 1), 8) : 5;
 
     if (!q || q.length < 2) {
-      return NextResponse.json({ ok: true, wantsAddressOrHq: false, items: [] });
+      return NextResponse.json({ ok: true, wantsAddressOrHq: false, userGoalSummary: "", items: [] });
     }
 
     // 1. Prefer backend endpoint when available
     const backendUrl = getBackendApiUrl();
     if (backendUrl) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
+      const timer = setTimeout(() => controller.abort(), 5000);
       try {
         const upstream = await fetch(`${backendUrl}/api/smart-search/preview`, {
           method: "POST",
@@ -119,7 +119,12 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json(
-      { ok: true, wantsAddressOrHq: result.wantsAddressOrHq, items: result.items },
+      {
+        ok: true,
+        wantsAddressOrHq: result.wantsAddressOrHq,
+        userGoalSummary: result.userGoalSummary,
+        items: result.items,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

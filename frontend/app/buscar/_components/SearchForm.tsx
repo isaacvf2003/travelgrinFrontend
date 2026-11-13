@@ -9,7 +9,6 @@ import {
   Globe,
   Loader2,
   MapPin,
-  RefreshCw,
   Search,
   Sparkles,
   X,
@@ -235,6 +234,17 @@ const COMMON_TYPOS: Array<[RegExp, string]> = [
   [/\bobrasocial\b/gi, "obra social"],
 ];
 
+const SUGGESTION_POOL_TTL_MS = 5 * 60_000;
+const CLIENT_ROTATION_STEP = 4;
+const CLIENT_ROTATION_INTERVAL_MS = 6_500;
+const LOCAL_FILLER_WORDS = new Set([
+  "de", "la", "el", "en", "y", "a", "o", "los", "las", "un", "una", "unos", "unas",
+  "por", "para", "con", "sin", "que", "como", "quiero", "necesito", "busco", "estoy",
+  "ir", "me", "voy", "viajar", "hacer", "tener", "ver", "hay", "donde", "cual", "hola",
+  "che", "amigo", "porfa", "favor", "poder", "puedo", "sobre", "al", "del", "mi", "tu",
+  "su", "es", "son", "esta", "este", "eso", "aqui", "alla", "alli", "aca",
+]);
+
 function normalizeTypoText(str: string): string {
   let res = str.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
   for (const [pattern, rep] of COMMON_TYPOS) {
@@ -255,14 +265,25 @@ export default function SearchForm({
   const [inputValue, setInputValue] = useState(q || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [rotateSeed, setRotateSeed] = useState(0);
-  const [dynamicSuggestions, setDynamicSuggestions] = useState<SanitizedSuggestionItem[]>([]);
+  const [rotationOffset, setRotationOffset] = useState(0);
+  const [titlePool, setTitlePool] = useState<SanitizedSuggestionItem[]>([]);
   const [livePreviewItems, setLivePreviewItems] = useState<LivePreviewResultItem[]>([]);
   const [wantsAddressOrHq, setWantsAddressOrHq] = useState(false);
+  const [userGoalSummary, setUserGoalSummary] = useState("");
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const ghostContainerRef = useRef<HTMLDivElement>(null);
+  const previewCacheRef = useRef<
+    Map<
+      string,
+      {
+        wantsAddressOrHq: boolean;
+        userGoalSummary: string;
+        items: LivePreviewResultItem[];
+      }
+    >
+  >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
 
   useEffect(() => {
@@ -270,55 +291,92 @@ export default function SearchForm({
     setIsSubmitting(false);
   }, [q, params]);
 
-  // Rotate real publication title suggestions gently every 12s while dropdown is open without active typing
+  // Automatic client-side rotation of publication titles (zero Vercel calls per rotation)
   useEffect(() => {
-    if (!isFocused || inputValue.trim().length > 0) return;
+    if (inputValue.trim().length > 0) return;
     const interval = setInterval(() => {
-      setRotateSeed((prev) => prev + 1);
-    }, 12_000);
+      setRotationOffset((prev) => prev + CLIENT_ROTATION_STEP);
+    }, CLIENT_ROTATION_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [isFocused, inputValue]);
+  }, [inputValue]);
 
-  // Fetch sanitized, rotating title suggestions from real active publications
+  // Fetch the sanitized publication title pool ONCE per (locale, destinationCountry) and cache in sessionStorage
   useEffect(() => {
-    const controller = new AbortController();
-    const delayMs = inputValue.trim().length > 0 ? 180 : 0;
+    const cacheKey = `tg_sug_pool:${locale}:${destinationCountry || "all"}`;
+    try {
+      const cachedRaw = sessionStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as {
+          timestamp?: number;
+          items?: SanitizedSuggestionItem[];
+        };
+        if (
+          parsed &&
+          typeof parsed.timestamp === "number" &&
+          Date.now() - parsed.timestamp < SUGGESTION_POOL_TTL_MS &&
+          Array.isArray(parsed.items) &&
+          parsed.items.length > 0
+        ) {
+          setTitlePool(parsed.items);
+          return;
+        }
+      }
+    } catch {
+      // Ignore sessionStorage unavailable/corrupted state
+    }
 
-    const timer = setTimeout(async () => {
+    const controller = new AbortController();
+    (async () => {
       try {
         const qs = new URLSearchParams({
-          q: inputValue.trim().slice(0, 100),
           locale,
           destinationCountry,
-          rotate: String(rotateSeed),
-          limit: "8",
+          limit: "48",
         });
         const res = await fetch(`/api/smart-search/suggestions?${qs.toString()}`, {
           signal: controller.signal,
-          cache: "no-store",
         });
         if (!res.ok) return;
         const json = await res.json().catch(() => null);
         if (json && Array.isArray(json.items)) {
-          setDynamicSuggestions(json.items);
+          setTitlePool(json.items);
+          try {
+            sessionStorage.setItem(
+              cacheKey,
+              JSON.stringify({ timestamp: Date.now(), items: json.items })
+            );
+          } catch {
+            // Ignore quota errors
+          }
         }
       } catch {
         // Silent fallback to built-in suggestions
       }
-    }, delayMs);
+    })();
 
     return () => {
-      clearTimeout(timer);
       controller.abort();
     };
-  }, [inputValue, locale, destinationCountry, rotateSeed]);
+  }, [locale, destinationCountry]);
 
-  // Debounced live mini-scraping preview (publication HQ/address + official website verification)
+  // Debounced live mini-scraping preview + deep intent summary (650ms debounce + in-memory cache to minimize Vercel usage)
   useEffect(() => {
     const trimmed = inputValue.trim();
-    if (!isFocused || trimmed.length < 3) {
+    if (!isFocused || trimmed.length < 4) {
       setLivePreviewItems([]);
       setWantsAddressOrHq(false);
+      setUserGoalSummary("");
+      setIsLoadingPreview(false);
+      return;
+    }
+
+    const clippedQuery = trimmed.slice(0, 450);
+    const cacheKey = `${locale}|${destinationCountry}|${normalizeTypoText(clippedQuery)}`;
+    const cached = previewCacheRef.current.get(cacheKey);
+    if (cached) {
+      setLivePreviewItems(cached.items);
+      setWantsAddressOrHq(cached.wantsAddressOrHq);
+      setUserGoalSummary(cached.userGoalSummary);
       setIsLoadingPreview(false);
       return;
     }
@@ -332,7 +390,7 @@ export default function SearchForm({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            q: trimmed.slice(0, 120),
+            q: clippedQuery,
             locale,
             destinationCountry,
             limit: 4,
@@ -345,8 +403,20 @@ export default function SearchForm({
         }
         const json = await res.json().catch(() => null);
         if (json && json.ok && Array.isArray(json.items)) {
+          const summaryText = typeof json.userGoalSummary === "string" ? json.userGoalSummary : "";
           setLivePreviewItems(json.items);
           setWantsAddressOrHq(Boolean(json.wantsAddressOrHq));
+          setUserGoalSummary(summaryText);
+
+          if (previewCacheRef.current.size > 40) {
+            const firstKey = previewCacheRef.current.keys().next().value;
+            if (firstKey) previewCacheRef.current.delete(firstKey);
+          }
+          previewCacheRef.current.set(cacheKey, {
+            wantsAddressOrHq: Boolean(json.wantsAddressOrHq),
+            userGoalSummary: summaryText,
+            items: json.items,
+          });
         }
       } catch {
         // Ignore aborted or transient errors
@@ -355,7 +425,7 @@ export default function SearchForm({
           setIsLoadingPreview(false);
         }
       }
-    }, 320);
+    }, 650);
 
     return () => {
       clearTimeout(timer);
@@ -400,10 +470,10 @@ export default function SearchForm({
     const raw = inputValue;
     const normInput = normalizeTypoText(raw);
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
-    const dynamicTitles = dynamicSuggestions.map((s) => s.title).filter(Boolean);
+    const poolTitles = titlePool.map((s) => s.title).filter(Boolean);
     const allSuggestions = Array.from(
       new Set([
-        ...dynamicTitles,
+        ...poolTitles,
         ...suggestionsForLocale.general,
         ...suggestionsForLocale.telephony,
         ...suggestionsForLocale.health,
@@ -483,23 +553,78 @@ export default function SearchForm({
     }
 
     return "";
-  }, [inputValue, locale, dynamicSuggestions]);
+  }, [inputValue, locale, titlePool]);
 
-  // Contextual suggestions list: prioritizes real rotating publication titles, with clean static fallback
+  // Contextual suggestions list: auto-rotates real publication titles client-side & filters locally without hitting Vercel
   const filteredSuggestions = useMemo(() => {
-    const dynamicTitles = dynamicSuggestions.map((s) => s.title).filter(Boolean);
-    if (dynamicTitles.length > 0) {
-      return Array.from(new Set(dynamicTitles)).slice(0, 8);
+    const raw = inputValue.trim();
+    const normInput = normalizeTypoText(raw);
+    const uniquePool: SanitizedSuggestionItem[] = [];
+    const seen = new Set<string>();
+    for (const item of titlePool) {
+      const key = normalizeTypoText(item.title || "");
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        uniquePool.push(item);
+      }
+    }
+
+    if (uniquePool.length > 0) {
+      if (!normInput) {
+        const count = Math.min(8, uniquePool.length);
+        const start = rotationOffset % uniquePool.length;
+        const rotated: string[] = [];
+        for (let i = 0; i < count; i++) {
+          rotated.push(uniquePool[(start + i) % uniquePool.length].title);
+        }
+        return rotated;
+      }
+
+      const keywords = normInput
+        .split(/\s+/)
+        .filter((t) => t.length >= 2 && !LOCAL_FILLER_WORDS.has(t));
+
+      const scored = uniquePool
+        .map((item) => {
+          const normTitle = normalizeTypoText(item.title);
+          const normMeta = normalizeTypoText(`${item.title} ${item.category} ${item.city || ""} ${item.country || ""}`);
+          let score = 0;
+          if (normTitle.startsWith(normInput)) score += 30;
+          else if (normTitle.includes(normInput)) score += 16;
+          for (const kw of keywords) {
+            if (normTitle.includes(kw)) score += 8;
+            else if (normMeta.includes(kw)) score += 4;
+          }
+          return { title: item.title, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8)
+        .map((x) => x.title);
+
+      if (scored.length > 0) return scored;
+
+      const count = Math.min(8, uniquePool.length);
+      const start = rotationOffset % uniquePool.length;
+      const rotated: string[] = [];
+      for (let i = 0; i < count; i++) {
+        rotated.push(uniquePool[(start + i) % uniquePool.length].title);
+      }
+      return rotated;
     }
 
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
-    const raw = inputValue.trim();
 
     if (!raw) {
-      return suggestionsForLocale.general.slice(0, 8);
+      const list = suggestionsForLocale.general;
+      const count = Math.min(8, list.length);
+      const start = count > 0 ? rotationOffset % list.length : 0;
+      const rotated: string[] = [];
+      for (let i = 0; i < count; i++) {
+        rotated.push(list[(start + i) % list.length]);
+      }
+      return rotated;
     }
-
-    const normInput = normalizeTypoText(raw);
 
     // Detect primary topic from user typing
     const isHealth = /(salud|obra\s*social|prepaga|medica|hospital|clinica|sanatorio|osep|doctor)/.test(normInput);
@@ -531,7 +656,7 @@ export default function SearchForm({
 
     const result = matched.length > 0 ? matched : prioritizedPool;
     return Array.from(new Set(result)).slice(0, 8);
-  }, [inputValue, locale, dynamicSuggestions]);
+  }, [inputValue, locale, titlePool, rotationOffset]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
@@ -625,7 +750,9 @@ export default function SearchForm({
             onChange={(e) => setInputValue(e.target.value)}
             onFocus={() => {
               setIsFocused(true);
-              setRotateSeed((prev) => prev + 1);
+              if (!inputValue.trim()) {
+                setRotationOffset((prev) => prev + CLIENT_ROTATION_STEP);
+              }
             }}
             onKeyDown={handleKeyDown}
             onScroll={() => {
@@ -665,21 +792,7 @@ export default function SearchForm({
               <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
               Sugerencias basadas en publicaciones
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setRotateSeed((prev) => prev + 1);
-                }}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium normal-case text-slate-500 hover:bg-slate-100 hover:text-[#14A7B8] transition"
-                title="Rotar sugerencias"
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>Rotar</span>
-              </button>
-              <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
-            </div>
+            <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -699,7 +812,7 @@ export default function SearchForm({
             ))}
           </div>
 
-          {inputValue.trim().length >= 3 && (isLoadingPreview || livePreviewItems.length > 0) ? (
+          {inputValue.trim().length >= 4 && (isLoadingPreview || livePreviewItems.length > 0 || userGoalSummary) ? (
             <div className="mt-3 border-t border-slate-100 pt-3">
               <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                 <span className="flex items-center gap-1.5">
@@ -714,6 +827,13 @@ export default function SearchForm({
                   <span className="text-[10px] font-normal normal-case text-slate-400">Analizando...</span>
                 ) : null}
               </div>
+
+              {userGoalSummary ? (
+                <div className="mb-2 rounded-lg border border-[#14A7B8]/25 bg-[#F3FCFD] px-2.5 py-1.5 text-[11px] text-[#0E7A89]">
+                  <span className="font-semibold">Lo que entendí que buscás: </span>
+                  <span>{userGoalSummary}</span>
+                </div>
+              ) : null}
 
               {livePreviewItems.length > 0 ? (
                 <div className="space-y-1.5">
