@@ -36,9 +36,12 @@ export default function ScrollAwareFiltersAside({ children }: ScrollAwareFilters
 
   return (
     <aside
-      className={`hidden md:sticky md:block md:h-fit transition-[top] duration-300 ease-out ${
+      className={`hidden md:sticky md:block transition-[top] duration-300 ease-out ${
         isCompact ? "md:top-[92px]" : "md:top-[190px]"
       }`}
+      style={{
+        maxHeight: isCompact ? "calc(100vh - 108px)" : "calc(100vh - 208px)",
+      }}
     >
       {children}
     </aside>

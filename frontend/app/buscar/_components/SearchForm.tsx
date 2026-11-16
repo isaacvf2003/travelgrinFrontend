@@ -587,7 +587,9 @@ export default function SearchForm({
       const scored = uniquePool
         .map((item) => {
           const normTitle = normalizeTypoText(item.title);
-          const normMeta = normalizeTypoText(`${item.title} ${item.category} ${item.city || ""} ${item.country || ""}`);
+          const normMeta = normalizeTypoText(
+            `${item.title} ${item.originalTitle || ""} ${item.category || ""} ${item.city || ""} ${item.country || ""}`
+          );
           let score = 0;
           if (normTitle.startsWith(normInput)) score += 30;
           else if (normTitle.includes(normInput)) score += 16;
@@ -699,7 +701,11 @@ export default function SearchForm({
   };
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div
+      ref={containerRef}
+      data-search-popover-open={isFocused ? "true" : "false"}
+      className="relative w-full"
+    >
       <form
         onSubmit={onSubmit}
         className="group relative flex items-center gap-2.5 rounded-2xl border border-[#14A7B8]/25 bg-gradient-to-r from-white via-[#F8FDFF] to-white px-3.5 py-2.5 shadow-[0_8px_30px_rgba(20,167,184,0.08)] transition-all duration-300 focus-within:border-[#14A7B8] focus-within:shadow-[0_12px_35px_rgba(20,167,184,0.16)]"
@@ -786,8 +792,12 @@ export default function SearchForm({
 
       {/* Contextual Suggestions & Live Scraping Verification Popover */}
       {isFocused && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="mb-2.5 flex items-center justify-between px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+        <div
+          data-search-popover="true"
+          className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(72vh,460px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200"
+          style={{ overscrollBehavior: "contain" }}
+        >
+          <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
               Sugerencias basadas en publicaciones
