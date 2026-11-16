@@ -19,7 +19,7 @@ import {
   toCasualConversationalSuggestion,
   type LivePreviewResultItem,
   type SanitizedSuggestionItem,
-} from "@/app/lib/smartSearchScraping";
+} from "@/app/lib/smartSearchClient";
 
 type SearchEntry = [string, string | string[] | undefined];
 
