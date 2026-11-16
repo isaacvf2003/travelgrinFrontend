@@ -37,29 +37,29 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
       "Estudiar medicina en Mendoza",
       "Medicina en Mendoza",
       "Medicina en Córdoba",
-      "Cobertura móvil y datos en Argentina",
-      "eSIM y datos móviles para Argentina",
+      "Cobertura de celular e internet en Argentina",
+      "eSIM y chip prepago para Argentina",
       "Obra social y centros médicos",
       "Trámite de visa y residencia",
       "Visa y residencia en Argentina",
       "Universidad Siglo 21 en Córdoba",
       "Universidad Nacional de Cuyo en Mendoza",
-      "Alquiler de vehículos y autos",
-      "Alojamiento y estadía estudiantil",
-      "Dar clases y voluntariado docente",
-      "Prácticas profesionales y pasantías",
+      "Alquiler de autos en Argentina",
+      "Alojamiento y departamentos para estudiantes",
+      "Dar clases y voluntariado en escuelas",
+      "Pasantías profesionales en Buenos Aires",
       "Negocios y red de emprendedores",
     ],
     telephony: [
-      "eSIM y datos móviles para Argentina",
-      "Cobertura móvil y chip para celular",
-      "Planes de telefonía e internet móvil",
+      "eSIM y chip con internet para Argentina",
+      "Cobertura y chip para celular",
+      "Planes de telefonía e internet para celular",
       "Chip prepago y conectividad para viajar",
     ],
     health: [
       "Medicina en Mendoza",
       "Medicina en Córdoba",
-      "Obra social y centros médicos en Mendoza",
+      "Obra social y cobertura médica en Mendoza",
       "Hospital Italiano y atención de alta complejidad",
       "Cobertura médica para extranjeros en Argentina",
       "Asistencia médica y seguro de viaje",
@@ -69,7 +69,7 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
       "Estudiar medicina en Córdoba",
       "Universidad Siglo 21 en Córdoba",
       "Universidad Nacional de Cuyo en Mendoza",
-      "Estudiar medicina y cobertura móvil en Argentina",
+      "Estudiar medicina y cobertura médica en Argentina",
       "Carreras de grado y posgrado universitario",
     ],
     migration: [
@@ -85,8 +85,8 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
       "Alquiler de departamentos amoblados",
     ],
     automotive: [
-      "Alquiler de vehículos y autos",
-      "Rent a car en Argentina",
+      "Alquiler de autos en Argentina",
+      "Renta y alquiler de autos",
       "Seguro automotor y traslados",
     ],
   },
@@ -235,7 +235,7 @@ const COMMON_TYPOS: Array<[RegExp, string]> = [
   [/\bobrasocial\b/gi, "obra social"],
 ];
 
-const SUGGESTION_POOL_TTL_MS = 5 * 60_000;
+const SUGGESTION_POOL_TTL_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ROTATION_STEP = 4;
 const LOCAL_FILLER_WORDS = new Set([
   "de", "la", "el", "en", "y", "a", "o", "los", "las", "un", "una", "unos", "unas",
@@ -320,12 +320,12 @@ export default function SearchForm({
 
   // Fetch the sanitized publication title pool ONCE per (locale, destinationCountry) and cache in sessionStorage
   useEffect(() => {
-    const cacheKey = `tg_sug_pool_v5:${locale}:${destinationCountry || "all"}`;
+    const cacheKey = `tg_sug_pool_v6:${locale}:${destinationCountry || "all"}`;
     // Prune legacy cache keys to guarantee fresh humanized titles
     try {
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const k = sessionStorage.key(i);
-        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v5:")) {
+        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v6:")) {
           sessionStorage.removeItem(k);
         }
       }
