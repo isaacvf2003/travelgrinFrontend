@@ -444,10 +444,19 @@ export default function Filters({
       );
   }, [orderedGroups, categoryTreeByBlock]);
 
-  const visibleSidebarGroups = useMemo(
-    () => (showAllFilterBlocks ? groupsForSidebar : groupsForSidebar.slice(0, 3)),
-    [showAllFilterBlocks, groupsForSidebar]
-  );
+  const visibleSidebarGroups = useMemo(() => {
+    if (showAllFilterBlocks) return groupsForSidebar;
+    return groupsForSidebar.filter((group, idx) => {
+      if (idx < 3) return true;
+      if (isCategoryGroup(group)) {
+        const tree = categoryTreeByBlock.get(group.id);
+        return tree?.roots.some((r) => hasCsvValue(activeCategoryList, r.description)) || false;
+      }
+      const qKey = taxonomyTypeQueryKey(group);
+      const vals = splitCsv(optimisticParams.get(qKey));
+      return vals.length > 0;
+    });
+  }, [showAllFilterBlocks, groupsForSidebar, categoryTreeByBlock, activeCategoryList, optimisticParams]);
 
   const hiddenSidebarGroupsCount = Math.max(groupsForSidebar.length - 3, 0);
   const applyingFiltersLabel =

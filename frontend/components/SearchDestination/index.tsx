@@ -388,7 +388,7 @@ export default function SearchDestination() {
 
   const handleSelectSuggestion = (suggestion: string) => {
     setSearchValue(suggestion);
-    handleSearch(suggestion);
+    setIsFocused(false);
   };
 
   const handleClear = () => {
@@ -409,33 +409,36 @@ export default function SearchDestination() {
       </h1>
 
       <div className="flex w-full flex-col lg:flex-row lg:space-x-2 space-y-4 lg:space-y-0 justify-center">
-        {/* Smart AI Search Bar with Neon Border Light Glow Effect on Hover */}
+        {/* Smart AI Search Bar with Finer, Always-Active Neon Border Light Glow (like navbar) */}
         <div ref={containerRef} className="w-full relative z-[80] group">
-          {/* Rotating neon light border on hover / focus */}
-          <div className="pointer-events-none absolute -inset-[2px] rounded-xl overflow-hidden opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 z-0">
+          {/* Rotating neon light border - siempre visible y fino */}
+          <div className="pointer-events-none absolute -inset-[1px] rounded-xl overflow-hidden z-0">
             <div
               className="absolute -inset-[200%] m-auto"
               style={{
                 background: `conic-gradient(from 0deg, 
                   transparent 0%, 
-                  rgba(255, 255, 255, 0.7) 12%, 
-                  #00d4ff 22%, 
-                  #14a7b8 30%, 
-                  rgba(255, 255, 255, 0.8) 36%, 
+                  rgba(255, 255, 255, 0.6) 15%, 
+                  #00d4ff 25%, 
+                  rgba(255, 255, 255, 0.8) 35%, 
                   transparent 45%, 
                   transparent 55%, 
-                  rgba(255, 255, 255, 0.7) 62%, 
-                  #00d4ff 72%, 
-                  #14a7b8 80%, 
-                  rgba(255, 255, 255, 0.8) 86%, 
+                  rgba(255, 255, 255, 0.6) 65%, 
+                  #00d4ff 75%, 
+                  rgba(255, 255, 255, 0.8) 85%, 
                   transparent 100%)`,
                 animation: "spin 4s linear infinite",
               }}
             />
           </div>
 
-          {/* Clean white inner mask */}
-          <div className="pointer-events-none absolute inset-[1.5px] rounded-[10px] bg-white z-[1]" />
+          {/* Clean white inner mask (1.5px fino) */}
+          <div
+            className="pointer-events-none absolute inset-[1.5px] rounded-[10px] bg-white z-[1]"
+            style={{
+              boxShadow: "0 0 10px rgba(0,212,255,0.2)",
+            }}
+          />
 
           {/* Input field container */}
           <div className="relative z-10 flex items-center h-[4rem] px-4 w-full bg-transparent rounded-xl shadow-lg group-hover:shadow-2xl transition-all duration-300 transform group-hover:-translate-y-1">

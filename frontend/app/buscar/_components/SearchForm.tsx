@@ -822,30 +822,33 @@ export default function SearchForm({
         onSubmit={onSubmit}
         className="group relative flex items-center gap-2.5 rounded-2xl border border-[#14A7B8]/25 bg-white px-3.5 py-2.5 shadow-[0_8px_30px_rgba(20,167,184,0.08)] transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-[0_14px_40px_rgba(20,167,184,0.18)] focus-within:shadow-[0_14px_40px_rgba(20,167,184,0.22)]"
       >
-        {/* Rotating neon light border on hover / focus */}
-        <div className="pointer-events-none absolute -inset-[2px] rounded-2xl overflow-hidden opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 z-0">
+        {/* Rotating neon light border - siempre activo y fino como en el navbar */}
+        <div className="pointer-events-none absolute -inset-[1px] rounded-2xl overflow-hidden z-0">
           <div
             className="absolute -inset-[200%] m-auto"
             style={{
               background: `conic-gradient(from 0deg, 
                 transparent 0%, 
-                rgba(255, 255, 255, 0.7) 12%, 
-                #00d4ff 22%, 
-                #14a7b8 30%, 
-                rgba(255, 255, 255, 0.8) 36%, 
+                rgba(255, 255, 255, 0.6) 15%, 
+                #00d4ff 25%, 
+                rgba(255, 255, 255, 0.8) 35%, 
                 transparent 45%, 
                 transparent 55%, 
-                rgba(255, 255, 255, 0.7) 62%, 
-                #00d4ff 72%, 
-                #14a7b8 80%, 
-                rgba(255, 255, 255, 0.8) 86%, 
+                rgba(255, 255, 255, 0.6) 65%, 
+                #00d4ff 75%, 
+                rgba(255, 255, 255, 0.8) 85%, 
                 transparent 100%)`,
               animation: "spin 4s linear infinite",
             }}
           />
         </div>
-        {/* Clean white inner mask */}
-        <div className="pointer-events-none absolute inset-[1.5px] rounded-[14px] bg-gradient-to-r from-white via-[#F8FDFF] to-white z-[1]" />
+        {/* Clean white inner mask (1.5px fino) */}
+        <div
+          className="pointer-events-none absolute inset-[1.5px] rounded-[14px] bg-gradient-to-r from-white via-[#F8FDFF] to-white z-[1]"
+          style={{
+            boxShadow: "0 0 10px rgba(0,212,255,0.2)",
+          }}
+        />
 
         {preservedEntries.map(([key, value]) => {
           if (key === "q") return null;
