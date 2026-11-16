@@ -220,6 +220,44 @@ const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
   },
 };
 
+const TYPEWRITER_PHRASES: Record<string, string[]> = {
+  es: [
+    "Búsqueda inteligente con IA...",
+    "Quiero estudiar medicina en Mendoza...",
+    "Necesito un chip o eSIM con internet para viajar...",
+    "Cómo tramitar la residencia en Argentina...",
+    "Busco pasantías profesionales en Buenos Aires...",
+    "Busco alquiler de departamento para estudiantes...",
+    "Quiero entrenar o jugar fútbol en Rosario...",
+    "Cómo contratar empleados en Argentina sin filial...",
+    "Busco apoyo y mentorías para emprender...",
+  ],
+  en: [
+    "Smart AI search...",
+    "I want to study medicine in Mendoza...",
+    "Need an eSIM or mobile data for travel...",
+    "How to get residency in Argentina...",
+    "Looking for internships in Buenos Aires...",
+    "Student apartments and housing...",
+    "I want to play football in Rosario...",
+  ],
+  pt: [
+    "Busca inteligente com IA...",
+    "Quero estudar medicina em Mendoza...",
+    "Preciso de chip ou eSIM com internet...",
+    "Como tirar residência na Argentina...",
+    "Procuro estágio em Buenos Aires...",
+    "Aluguel de apartamento para estudantes...",
+  ],
+  it: [
+    "Ricerca intelligente con IA...",
+    "Vorrei studiare medicina a Mendoza...",
+    "Ho bisogno di una eSIM con internet...",
+    "Come fare la residenza in Argentina...",
+    "Cerco tirocini a Buenos Aires...",
+  ],
+};
+
 const COMMON_TYPOS: Array<[RegExp, string]> = [
   [/\buan\b/gi, "una"],
   [/\bcovertura\b/gi, "cobertura"],
@@ -285,11 +323,48 @@ export default function SearchForm({
   >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
 
-  // 24-hour daily rotation offset: rotates once every 24 hours, deterministic and steady
-  const dailyRotationOffset = useMemo(() => {
-    const dayIndex = Math.floor(Date.now() / 86_400_000);
-    return dayIndex * CLIENT_ROTATION_STEP;
-  }, []);
+  // Typewriter effect state for placeholder
+  const typewriterPhrases = useMemo(
+    () => TYPEWRITER_PHRASES[locale] ?? TYPEWRITER_PHRASES.es,
+    [locale]
+  );
+  const [typewriterText, setTypewriterText] = useState("");
+  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [charIdx, setCharIdx] = useState(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (inputValue.length > 0) return;
+
+    const currentPhrase = typewriterPhrases[phraseIdx % typewriterPhrases.length];
+    let timer: NodeJS.Timeout;
+
+    if (!isDeleting) {
+      if (charIdx < currentPhrase.length) {
+        timer = setTimeout(() => {
+          setTypewriterText(currentPhrase.slice(0, charIdx + 1));
+          setCharIdx((prev) => prev + 1);
+        }, 55);
+      } else {
+        timer = setTimeout(() => {
+          setIsDeleting(true);
+        }, 2200);
+      }
+    } else {
+      if (charIdx > 0) {
+        timer = setTimeout(() => {
+          setTypewriterText(currentPhrase.slice(0, charIdx - 1));
+          setCharIdx((prev) => prev - 1);
+        }, 30);
+      } else {
+        setIsDeleting(false);
+        setPhraseIdx((prev) => (prev + 1) % typewriterPhrases.length);
+        timer = setTimeout(() => {}, 400);
+      }
+    }
+
+    return () => clearTimeout(timer);
+  }, [charIdx, isDeleting, phraseIdx, typewriterPhrases, inputValue]);
 
   const humanizePool = useCallback(
     (items: SanitizedSuggestionItem[]): SanitizedSuggestionItem[] => {
@@ -320,12 +395,12 @@ export default function SearchForm({
 
   // Fetch the sanitized publication title pool ONCE per (locale, destinationCountry) and cache in sessionStorage
   useEffect(() => {
-    const cacheKey = `tg_sug_pool_v6:${locale}:${destinationCountry || "all"}`;
+    const cacheKey = `tg_sug_pool_v7:${locale}:${destinationCountry || "all"}`;
     // Prune legacy cache keys to guarantee fresh humanized titles
     try {
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const k = sessionStorage.key(i);
-        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v6:")) {
+        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v7:")) {
           sessionStorage.removeItem(k);
         }
       }
@@ -491,7 +566,7 @@ export default function SearchForm({
 
   const placeholderText = isSubmitting || isNavigating
     ? (searchingLabelByLocale[locale] ?? searchingLabelByLocale.es)
-    : (placeholderByLocale[locale] ?? placeholderByLocale.es);
+    : typewriterText || typewriterPhrases[0] || (placeholderByLocale[locale] ?? placeholderByLocale.es);
 
   // Compute inline ghost completion text (Google AI Studio style)
   // Dynamic slice ensures manual typing cleanly eats letters with zero duplication or overlap
@@ -603,12 +678,7 @@ export default function SearchForm({
     if (uniquePool.length > 0) {
       if (!normInput) {
         const count = Math.min(8, uniquePool.length);
-        const start = dailyRotationOffset % uniquePool.length;
-        const rotated: string[] = [];
-        for (let i = 0; i < count; i++) {
-          rotated.push(uniquePool[(start + i) % uniquePool.length].title);
-        }
-        return rotated;
+        return uniquePool.slice(0, count).map((item) => item.title);
       }
 
       const keywords = normInput
@@ -638,12 +708,7 @@ export default function SearchForm({
       if (scored.length > 0) return scored;
 
       const count = Math.min(8, uniquePool.length);
-      const start = dailyRotationOffset % uniquePool.length;
-      const rotated: string[] = [];
-      for (let i = 0; i < count; i++) {
-        rotated.push(uniquePool[(start + i) % uniquePool.length].title);
-      }
-      return rotated;
+      return uniquePool.slice(0, count).map((item) => item.title);
     }
 
     const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
@@ -651,12 +716,7 @@ export default function SearchForm({
     if (!raw) {
       const list = suggestionsForLocale.general;
       const count = Math.min(8, list.length);
-      const start = count > 0 ? dailyRotationOffset % list.length : 0;
-      const rotated: string[] = [];
-      for (let i = 0; i < count; i++) {
-        rotated.push(list[(start + i) % list.length]);
-      }
-      return rotated;
+      return list.slice(0, count);
     }
 
     // Detect primary topic from user typing
@@ -689,7 +749,7 @@ export default function SearchForm({
 
     const result = matched.length > 0 ? matched : prioritizedPool;
     return Array.from(new Set(result)).slice(0, 8);
-  }, [inputValue, locale, titlePool, dailyRotationOffset]);
+  }, [inputValue, locale, titlePool]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
