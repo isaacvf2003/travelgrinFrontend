@@ -17,6 +17,7 @@ import { useSearchNavigation } from "./SearchNavigationContext";
 import { publicationPath } from "@/app/lib/publicationSlug";
 import {
   toCasualConversationalSuggestion,
+  detectCategoryAndSubcategoriesFromQuery,
   type LivePreviewResultItem,
   type SanitizedSuggestionItem,
 } from "@/app/lib/smartSearchClient";
@@ -751,13 +752,33 @@ export default function SearchForm({
     return Array.from(new Set(result)).slice(0, 8);
   }, [inputValue, locale, titlePool]);
 
+  const [availableCategories, setAvailableCategories] = useState<Array<{ id: string; description: string; parentId?: string | null; blockId?: string | null }>>([]);
+
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const items = Array.isArray(data?.items) ? data.items : [];
+        if (items.length > 0) setAvailableCategories(items);
+      })
+      .catch(() => {});
+  }, []);
+
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
     setIsSubmitting(true);
     setIsFocused(false);
+    const { matchedCategories, matchedSubcategories } = detectCategoryAndSubcategoriesFromQuery(rawQ, availableCategories);
     applySearchParams((next) => {
       if (rawQ) next.set("q", rawQ);
       else next.delete("q");
+
+      if (matchedCategories.length > 0) {
+        next.set("category", matchedCategories.join(","));
+      }
+      if (matchedSubcategories.length > 0) {
+        next.set("subcategory", matchedSubcategories.join(","));
+      }
       next.delete("page");
       next.delete("prestacionesPage");
     });
@@ -799,8 +820,33 @@ export default function SearchForm({
     >
       <form
         onSubmit={onSubmit}
-        className="group relative flex items-center gap-2.5 rounded-2xl border border-[#14A7B8]/25 bg-gradient-to-r from-white via-[#F8FDFF] to-white px-3.5 py-2.5 shadow-[0_8px_30px_rgba(20,167,184,0.08)] transition-all duration-300 focus-within:border-[#14A7B8] focus-within:shadow-[0_12px_35px_rgba(20,167,184,0.16)]"
+        className="group relative flex items-center gap-2.5 rounded-2xl border border-[#14A7B8]/25 bg-white px-3.5 py-2.5 shadow-[0_8px_30px_rgba(20,167,184,0.08)] transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-[0_14px_40px_rgba(20,167,184,0.18)] focus-within:shadow-[0_14px_40px_rgba(20,167,184,0.22)]"
       >
+        {/* Rotating neon light border on hover / focus */}
+        <div className="pointer-events-none absolute -inset-[2px] rounded-2xl overflow-hidden opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-300 z-0">
+          <div
+            className="absolute -inset-[200%] m-auto"
+            style={{
+              background: `conic-gradient(from 0deg, 
+                transparent 0%, 
+                rgba(255, 255, 255, 0.7) 12%, 
+                #00d4ff 22%, 
+                #14a7b8 30%, 
+                rgba(255, 255, 255, 0.8) 36%, 
+                transparent 45%, 
+                transparent 55%, 
+                rgba(255, 255, 255, 0.7) 62%, 
+                #00d4ff 72%, 
+                #14a7b8 80%, 
+                rgba(255, 255, 255, 0.8) 86%, 
+                transparent 100%)`,
+              animation: "spin 4s linear infinite",
+            }}
+          />
+        </div>
+        {/* Clean white inner mask */}
+        <div className="pointer-events-none absolute inset-[1.5px] rounded-[14px] bg-gradient-to-r from-white via-[#F8FDFF] to-white z-[1]" />
+
         {preservedEntries.map(([key, value]) => {
           if (key === "q") return null;
           if (Array.isArray(value)) {
@@ -814,7 +860,7 @@ export default function SearchForm({
           return null;
         })}
 
-        <div className="flex items-center text-[#14A7B8]">
+        <div className="relative z-10 flex items-center text-[#14A7B8]">
           {isSubmitting || isNavigating ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
@@ -823,7 +869,7 @@ export default function SearchForm({
         </div>
 
         {/* Input container with ghost text overlay */}
-        <div className="relative flex-1 flex items-center min-w-0 overflow-hidden">
+        <div className="relative z-10 flex-1 flex items-center min-w-0 overflow-hidden">
           {ghostSuffix && isFocused ? (
             <div
               ref={ghostContainerRef}
@@ -863,7 +909,7 @@ export default function SearchForm({
           <button
             type="button"
             onClick={handleClear}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition"
+            className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition"
             title="Limpiar búsqueda"
           >
             <X className="h-3.5 w-3.5" />
@@ -872,7 +918,7 @@ export default function SearchForm({
 
         <button
           type="submit"
-          className="hidden sm:inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#14A7B8] to-[#128B99] px-4 py-1.5 text-xs font-semibold text-white shadow-md hover:from-[#128B99] hover:to-[#0F7582] transition-all transform hover:scale-[1.02] active:scale-[0.98]"
+          className="relative z-10 hidden sm:inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#14A7B8] to-[#128B99] px-4 py-1.5 text-xs font-semibold text-white shadow-md hover:from-[#128B99] hover:to-[#0F7582] transition-all transform hover:scale-[1.02] active:scale-[0.98]"
         >
           {t("buscar")}
         </button>
@@ -999,6 +1045,17 @@ export default function SearchForm({
           ) : null}
         </div>
       )}
+
+      <style jsx>{`
+        @keyframes spin {
+          from {
+            transform: rotate(0deg);
+          }
+          to {
+            transform: rotate(360deg);
+          }
+        }
+      `}</style>
     </div>
   );
 }

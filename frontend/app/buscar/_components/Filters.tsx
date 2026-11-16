@@ -8,6 +8,7 @@ import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText } from "@/app/lib/i18nContent";
 import { convertAmount, formatCurrency, getDefaultCurrencyForCountry, type CurrencyCode } from "@/app/lib/currency";
 import { useSearchNavigation } from "./SearchNavigationContext";
+import { detectCategoryAndSubcategoriesFromQuery } from "@/app/lib/smartSearchClient";
 
 function joinCsv(values: string[]) {
   return [...new Set(values)].filter(Boolean).join(",");
@@ -268,10 +269,38 @@ export default function Filters({
   const categoryLabels = useMemo(() => categories.map((category) => category.description).filter(Boolean), [categories]);
   const splitCategoryCsv = (value: string | null) => splitCsvWithKnownValues(value, categoryLabels);
 
+  const autoDetectedIntent = useMemo(() => {
+    const q = optimisticParams.get("q");
+    const hasExplicitCategory = Boolean(optimisticParams.get("category"));
+    const hasExplicitSubcategory = Boolean(optimisticParams.get("subcategory"));
+    if (!q || (hasExplicitCategory && hasExplicitSubcategory)) {
+      return { matchedCategories: [], matchedSubcategories: [] };
+    }
+    return detectCategoryAndSubcategoriesFromQuery(q, categories);
+  }, [optimisticParams, categories]);
+
+  const activeCategoryList = useMemo(() => {
+    const explicit = splitCategoryCsv(optimisticParams.get("category"));
+    if (explicit.length > 0) return explicit;
+    return autoDetectedIntent.matchedCategories;
+  }, [optimisticParams, autoDetectedIntent, categoryLabels]);
+
+  const activeSubcategoryList = useMemo(() => {
+    const explicit = splitCategoryCsv(optimisticParams.get("subcategory"));
+    if (explicit.length > 0) return explicit;
+    return autoDetectedIntent.matchedSubcategories;
+  }, [optimisticParams, autoDetectedIntent, categoryLabels]);
+
   const setParamCsv = (key: string, value: string, checked: boolean) => {
     applySearchParams((next) => {
       const aliases = relatedQueryKeys(key);
-      const mergedCurrentValues = aliases.flatMap((alias) => (alias === "category" || alias === "subcategory" ? splitCategoryCsv(next.get(alias)) : splitCsv(next.get(alias))));
+      const isCat = key === "category";
+      const isSub = key === "subcategory";
+      const mergedCurrentValues = aliases.flatMap((alias) => {
+        if (alias === "category") return isCat ? activeCategoryList : splitCategoryCsv(next.get(alias));
+        if (alias === "subcategory") return isSub ? activeSubcategoryList : splitCategoryCsv(next.get(alias));
+        return splitCsv(next.get(alias));
+      });
       const nextValues = joinCsv(mergeCsvValue(mergedCurrentValues, value, checked));
 
       aliases.forEach((alias) => next.delete(alias));
@@ -340,14 +369,12 @@ export default function Filters({
 
   const selectedChips = useMemo(() => {
     const chips: { label: string; key: string; value?: string }[] = [];
-    const categoryValues = splitCategoryCsv(optimisticParams.get("category"));
-    categoryValues.forEach((value) => {
+    activeCategoryList.forEach((value) => {
       const match = categories.find((c) => normKey(c.description) === normKey(value));
       const label = match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value;
       chips.push({ label, key: "category", value });
     });
-    const subcategoryValues = splitCategoryCsv(optimisticParams.get("subcategory"));
-    subcategoryValues.forEach((value) => {
+    activeSubcategoryList.forEach((value) => {
       const match = categories.find((c) => normKey(c.description) === normKey(value));
       const label = match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value;
       chips.push({ label, key: "subcategory", value });
@@ -506,7 +533,8 @@ export default function Filters({
         if (isCategoryGroup(group)) {
           const tree = categoryTreeByBlock.get(group.id);
           if (!tree?.roots.length) return null;
-          const isExpanded = expandedCategoryGroups[group.id] === true;
+          const hasSelectedRoot = tree.roots.some((r) => hasCsvValue(activeCategoryList, r.description));
+          const isExpanded = expandedCategoryGroups[group.id] === true || hasSelectedRoot;
           const visibleRoots = isExpanded ? tree.roots : tree.roots.slice(0, 3);
           return (
             <Section
@@ -516,9 +544,9 @@ export default function Filters({
             >
               {visibleRoots.map((root) => {
                 const rootHasChildren = (tree.childrenBy.get(root.id) ?? []).length > 0;
-                const rootSelected = hasCsvValue(splitCategoryCsv(optimisticParams.get("category")), root.description);
+                const rootSelected = hasCsvValue(activeCategoryList, root.description);
                 const childSelections = (tree.childrenBy.get(root.id) ?? []).filter((child) =>
-                  hasCsvValue(splitCategoryCsv(optimisticParams.get("subcategory")), child.description)
+                  hasCsvValue(activeSubcategoryList, child.description)
                 );
                 const subRowKey = `${group.id}:${root.id}`;
                 const childOptions = tree.childrenBy.get(root.id) ?? [];
@@ -537,7 +565,7 @@ export default function Filters({
                     />
                     {showChildren
                       ? visibleChildren.map((child) => {
-                          const childSelected = hasCsvValue(splitCategoryCsv(optimisticParams.get("subcategory")), child.description);
+                          const childSelected = hasCsvValue(activeSubcategoryList, child.description);
                           return (
                             <OptionRow
                               key={child.id}
