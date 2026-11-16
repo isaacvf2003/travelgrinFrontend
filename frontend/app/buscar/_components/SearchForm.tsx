@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import {
   ArrowUpRight,
@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 import { useSearchNavigation } from "./SearchNavigationContext";
 import { publicationPath } from "@/app/lib/publicationSlug";
-import type {
-  LivePreviewResultItem,
-  SanitizedSuggestionItem,
+import {
+  toCasualConversationalSuggestion,
+  type LivePreviewResultItem,
+  type SanitizedSuggestionItem,
 } from "@/app/lib/smartSearchScraping";
 
 type SearchEntry = [string, string | string[] | undefined];
@@ -236,7 +237,6 @@ const COMMON_TYPOS: Array<[RegExp, string]> = [
 
 const SUGGESTION_POOL_TTL_MS = 5 * 60_000;
 const CLIENT_ROTATION_STEP = 4;
-const CLIENT_ROTATION_INTERVAL_MS = 6_500;
 const LOCAL_FILLER_WORDS = new Set([
   "de", "la", "el", "en", "y", "a", "o", "los", "las", "un", "una", "unos", "unas",
   "por", "para", "con", "sin", "que", "como", "quiero", "necesito", "busco", "estoy",
@@ -265,7 +265,6 @@ export default function SearchForm({
   const [inputValue, setInputValue] = useState(q || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [rotationOffset, setRotationOffset] = useState(0);
   const [titlePool, setTitlePool] = useState<SanitizedSuggestionItem[]>([]);
   const [livePreviewItems, setLivePreviewItems] = useState<LivePreviewResultItem[]>([]);
   const [wantsAddressOrHq, setWantsAddressOrHq] = useState(false);
@@ -286,23 +285,54 @@ export default function SearchForm({
   >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
 
+  // 24-hour daily rotation offset: rotates once every 24 hours, deterministic and steady
+  const dailyRotationOffset = useMemo(() => {
+    const dayIndex = Math.floor(Date.now() / 86_400_000);
+    return dayIndex * CLIENT_ROTATION_STEP;
+  }, []);
+
+  const humanizePool = useCallback(
+    (items: SanitizedSuggestionItem[]): SanitizedSuggestionItem[] => {
+      return items.map((item) => {
+        const casual = toCasualConversationalSuggestion(
+          item.originalTitle || item.title,
+          locale,
+          {
+            city: item.city,
+            country: item.country || destinationCountry || "Argentina",
+            category: item.category,
+            primaryGroupKey: item.primaryGroupKey,
+          }
+        );
+        return {
+          ...item,
+          title: casual,
+        };
+      });
+    },
+    [locale, destinationCountry]
+  );
+
   useEffect(() => {
     setInputValue(q || "");
     setIsSubmitting(false);
   }, [q, params]);
 
-  // Automatic client-side rotation of publication titles (zero Vercel calls per rotation)
-  useEffect(() => {
-    if (inputValue.trim().length > 0) return;
-    const interval = setInterval(() => {
-      setRotationOffset((prev) => prev + CLIENT_ROTATION_STEP);
-    }, CLIENT_ROTATION_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [inputValue]);
-
   // Fetch the sanitized publication title pool ONCE per (locale, destinationCountry) and cache in sessionStorage
   useEffect(() => {
-    const cacheKey = `tg_sug_pool:${locale}:${destinationCountry || "all"}`;
+    const cacheKey = `tg_sug_pool_v5:${locale}:${destinationCountry || "all"}`;
+    // Prune legacy cache keys to guarantee fresh humanized titles
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v5:")) {
+          sessionStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
+
     try {
       const cachedRaw = sessionStorage.getItem(cacheKey);
       if (cachedRaw) {
@@ -317,7 +347,7 @@ export default function SearchForm({
           Array.isArray(parsed.items) &&
           parsed.items.length > 0
         ) {
-          setTitlePool(parsed.items);
+          setTitlePool(humanizePool(parsed.items));
           return;
         }
       }
@@ -339,11 +369,12 @@ export default function SearchForm({
         if (!res.ok) return;
         const json = await res.json().catch(() => null);
         if (json && Array.isArray(json.items)) {
-          setTitlePool(json.items);
+          const humanized = humanizePool(json.items);
+          setTitlePool(humanized);
           try {
             sessionStorage.setItem(
               cacheKey,
-              JSON.stringify({ timestamp: Date.now(), items: json.items })
+              JSON.stringify({ timestamp: Date.now(), items: humanized })
             );
           } catch {
             // Ignore quota errors
@@ -357,7 +388,7 @@ export default function SearchForm({
     return () => {
       controller.abort();
     };
-  }, [locale, destinationCountry]);
+  }, [locale, destinationCountry, humanizePool]);
 
   // Debounced live mini-scraping preview + deep intent summary (650ms debounce + in-memory cache to minimize Vercel usage)
   useEffect(() => {
@@ -572,7 +603,7 @@ export default function SearchForm({
     if (uniquePool.length > 0) {
       if (!normInput) {
         const count = Math.min(8, uniquePool.length);
-        const start = rotationOffset % uniquePool.length;
+        const start = dailyRotationOffset % uniquePool.length;
         const rotated: string[] = [];
         for (let i = 0; i < count; i++) {
           rotated.push(uniquePool[(start + i) % uniquePool.length].title);
@@ -607,7 +638,7 @@ export default function SearchForm({
       if (scored.length > 0) return scored;
 
       const count = Math.min(8, uniquePool.length);
-      const start = rotationOffset % uniquePool.length;
+      const start = dailyRotationOffset % uniquePool.length;
       const rotated: string[] = [];
       for (let i = 0; i < count; i++) {
         rotated.push(uniquePool[(start + i) % uniquePool.length].title);
@@ -620,7 +651,7 @@ export default function SearchForm({
     if (!raw) {
       const list = suggestionsForLocale.general;
       const count = Math.min(8, list.length);
-      const start = count > 0 ? rotationOffset % list.length : 0;
+      const start = count > 0 ? dailyRotationOffset % list.length : 0;
       const rotated: string[] = [];
       for (let i = 0; i < count; i++) {
         rotated.push(list[(start + i) % list.length]);
@@ -658,7 +689,7 @@ export default function SearchForm({
 
     const result = matched.length > 0 ? matched : prioritizedPool;
     return Array.from(new Set(result)).slice(0, 8);
-  }, [inputValue, locale, titlePool, rotationOffset]);
+  }, [inputValue, locale, titlePool, dailyRotationOffset]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
@@ -756,9 +787,6 @@ export default function SearchForm({
             onChange={(e) => setInputValue(e.target.value)}
             onFocus={() => {
               setIsFocused(true);
-              if (!inputValue.trim()) {
-                setRotationOffset((prev) => prev + CLIENT_ROTATION_STEP);
-              }
             }}
             onKeyDown={handleKeyDown}
             onScroll={() => {
