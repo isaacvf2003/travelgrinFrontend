@@ -937,7 +937,7 @@ export default function SearchForm({
           <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
-              Sugerencias basadas en publicaciones
+              {t("sugerencias_necesidades") || "Sugerencias basadas en tus necesidades"}
             </span>
             <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
           </div>

@@ -620,15 +620,19 @@ export function PublicationCard({
 
     const seen = new Set<string>();
     const out: string[] = [];
+    const destCountryNorm = destinationCountry ? normalizeTagKey(destinationCountry) : "";
+    const destCityNorm = destinationCity ? normalizeTagKey(destinationCity) : "";
 
     for (const tag of raw) {
       const key = tag.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
       if (key === "general" || key === "sin categoria" || seen.has(key)) continue;
+      if (destCountryNorm && (key === destCountryNorm || key.includes(destCountryNorm))) continue;
+      if (destCityNorm && (key === destCityNorm || key.includes(destCityNorm))) continue;
       seen.add(key);
       out.push(tag);
     }
     return out.slice(0, 4);
-  }, [item.category, item.subcategory, item.filterOptions, item.fields, locale, categories, filterGroups]);
+  }, [item.category, item.subcategory, item.filterOptions, item.fields, locale, categories, filterGroups, destinationCountry, destinationCity]);
 
   const friendlyPrice = useMemo(() => {
     if (!item.price) return t("precio_convenir");
@@ -799,13 +803,6 @@ export function PublicationCard({
           </div>
 
           <div className={`mt-3 flex flex-wrap gap-2 ${isPrestacion ? "text-[12px]" : "text-[11px]"}`}>
-            {item.country || item.city ? (
-              <span className="rounded-full bg-black/5 px-2 py-1">
-                {item.city ? `${item.city}, ` : ""}
-                {item.country ?? ""}
-              </span>
-            ) : null}
-
             {tags.map((tag) => (
               <span key={tag} className="rounded-full bg-black/5 px-2 py-1">
                 {tag}
