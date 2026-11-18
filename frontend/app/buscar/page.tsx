@@ -674,7 +674,7 @@ export default async function BuscarPage({
                 </SearchHeader>
               </HideOnScroll>
 
-              <div className="grid gap-7 md:grid-cols-[320px_1fr]">
+              <div className="grid gap-7 md:grid-cols-[320px_1fr] items-start">
                 {/* Desktop/Tablet: filtros visibles */}
                 <ScrollAwareFiltersAside>
                   <Filters categories={publicCategories} filterGroups={filterGroups} />
@@ -683,7 +683,7 @@ export default async function BuscarPage({
                 <section id="resultados">
                   {shouldActivateResults ? (
                     <HideOnScroll
-                      className="sticky top-[5.25rem] z-30 mb-6 bg-white py-2 md:top-[160px] md:py-3"
+                      className="sticky top-[5.25rem] z-30 mb-6 bg-white pt-0 pb-2 md:top-[155px]"
                       hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
                       mobileThresholdVh={0.65}
                       mobileRevealOnScrollUp={true}

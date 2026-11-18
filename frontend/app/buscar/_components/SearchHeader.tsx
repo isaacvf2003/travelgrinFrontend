@@ -15,15 +15,15 @@ export default function SearchHeader({ breadcrumbItems, dedupedFilters, children
   const fullBreadcrumbs = [t("inicio"), ...breadcrumbItems].filter(Boolean);
 
   return (
-    <div className="mb-2">
-      <h1 className="text-2xl font-semibold text-[#0B2B30] mb-4">
+    <div className="mb-3">
+      <h1 className="text-2xl font-semibold text-[#0B2B30] pt-2.5 mb-4">
         {t("buscar_titulo_pre")} <span className="text-[#00A9C6]">{t("buscar_titulo_highlight")}</span>{" "}
         {t("buscar_titulo_post")}
       </h1>
 
       {children}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[#6B7C80]">
+      <div className="mt-3.5 flex w-full items-center justify-between gap-3 text-sm text-[#6B7C80]">
         <div className="flex flex-wrap items-center gap-2">
           {fullBreadcrumbs.map((item, idx) => (
             <span key={`${item}-${idx}`} className="flex items-center">
@@ -41,7 +41,7 @@ export default function SearchHeader({ breadcrumbItems, dedupedFilters, children
           ) : null}
         </div>
 
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 md:flex shrink-0">
           <SortLabel />
           <SortSelect />
         </div>

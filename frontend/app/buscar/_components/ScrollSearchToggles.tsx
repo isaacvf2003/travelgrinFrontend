@@ -106,3 +106,4 @@ export function CompactSearchWhenScrolled({ children }: { children: ReactNode })
     </div>
   );
 }
+
