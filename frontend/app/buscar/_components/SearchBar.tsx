@@ -429,11 +429,12 @@ export default function SearchBar() {
 
   return (
     <div className="relative isolate z-[85] w-full max-w-6xl mx-auto">
-      <div className="flex w-full flex-col lg:flex-row lg:space-x-3 space-y-3 lg:space-y-0 items-center justify-center">
-        {/* Smart AI Search Bar with fine, always-active neon border */}
-        <div ref={containerRef} data-search-popover-open={isFocused ? "true" : "false"} className="w-full lg:flex-1 relative z-[80] group">
+      {/* Distribución exacta: 60% buscador, 24% destino, 16% botón, con 16px (gap-4) de separación */}
+      <div className="flex w-full flex-col lg:flex-row gap-4 items-center justify-between">
+        {/* Smart AI Search Bar (≈ 60%): alto 52px, radio 12px */}
+        <div ref={containerRef} data-search-popover-open={isFocused ? "true" : "false"} className="w-full lg:flex-[60] lg:min-w-0 relative z-[80] group">
           {/* Rotating neon light border */}
-          <div className="pointer-events-none absolute -inset-[1px] rounded-xl overflow-hidden z-0">
+          <div className="pointer-events-none absolute -inset-[1px] rounded-[12px] overflow-hidden z-0">
             <div
               className="absolute -inset-[200%] m-auto"
               style={{
@@ -455,15 +456,15 @@ export default function SearchBar() {
 
           {/* Clean white inner mask */}
           <div
-            className="pointer-events-none absolute inset-[1.5px] rounded-[10px] bg-white z-[1]"
+            className="pointer-events-none absolute inset-[1.5px] rounded-[10.5px] bg-white z-[1]"
             style={{
               boxShadow: "0 0 10px rgba(0,212,255,0.2)",
             }}
           />
 
-          {/* Input field container */}
-          <div className="relative z-10 flex items-center h-[3rem] px-3.5 w-full bg-transparent rounded-xl shadow-sm hover:shadow-md transition-all duration-300">
-            <Search className="h-4 w-4 text-[#14A7B8] shrink-0 mr-2.5" />
+          {/* Input field container: h-[52px] */}
+          <div className="relative z-10 flex items-center h-[52px] px-4 w-full bg-transparent rounded-[12px] shadow-sm hover:shadow-md transition-all duration-300">
+            <Search className="h-4.5 w-4.5 text-[#14A7B8] shrink-0 mr-3" />
             <input
               ref={inputRef}
               type="text"
@@ -474,7 +475,7 @@ export default function SearchBar() {
               autoComplete="off"
               spellCheck={false}
               placeholder={typewriterText || typewriterPhrases[0]}
-              className="w-full bg-transparent text-[13.5px] md:text-[14px] font-medium text-[#273166] outline-none placeholder:text-gray-400 p-0 m-0 border-0"
+              className="w-full bg-transparent text-[14px] md:text-[14.5px] font-medium text-[#273166] outline-none placeholder:text-gray-400 p-0 m-0 border-0"
             />
             {searchValue ? (
               <button
@@ -491,7 +492,7 @@ export default function SearchBar() {
           {/* Contextual Suggestions Popover */}
           {isFocused && (
             <div
-              className="absolute left-0 right-0 top-full mt-2 z-30 max-h-80 overflow-y-auto overscroll-contain rounded-xl bg-white p-3 shadow-2xl border border-gray-100 transition-all animate-in fade-in slide-in-from-top-2 duration-200"
+              className="absolute left-0 right-0 top-full mt-2 z-30 max-h-80 overflow-y-auto overscroll-contain rounded-[12px] bg-white p-3 shadow-2xl border border-gray-100 transition-all animate-in fade-in slide-in-from-top-2 duration-200"
               style={{ overscrollBehavior: "contain" }}
             >
               <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -522,10 +523,10 @@ export default function SearchBar() {
           )}
         </div>
 
-        {/* Destination selector */}
+        {/* Destination selector (≈ 24%): alto 52px, radio 12px */}
         <div
           style={{ backgroundColor: "#F6F6F6" }}
-          className="rounded-xl w-full lg:w-[20rem] text-black relative h-[3rem] shadow-sm hover:shadow-md transition-all duration-300"
+          className="rounded-[12px] w-full lg:flex-[24] lg:min-w-0 text-black relative h-[52px] shadow-sm hover:shadow-md transition-all duration-300"
         >
           <div className="relative z-[70]">
             <DestinationSelect
@@ -533,8 +534,8 @@ export default function SearchBar() {
               setDestinationCountry={setDestinationCountry}
               label={t("lugar_de_destino")}
               customClass="mb-0 text-black pb-0"
-              labelStyle="top-[14px] left-9 text-[13.5px]"
-              buttonClass="h-[3rem] pl-9 text-[13.5px] rounded-xl"
+              labelStyle="top-[16px] left-9 text-[13.5px]"
+              buttonClass="h-[52px] pl-9 text-[14px] rounded-[12px]"
               isInModal={false}
               textBuscarPais={t("buscar_pais")}
               noHayPaises={t("no_hay_paises")}
@@ -544,12 +545,12 @@ export default function SearchBar() {
           </div>
         </div>
 
-        {/* Submit button */}
-        <div className="relative z-[60] w-full lg:w-[8.5rem]">
+        {/* Submit button (≈ 16%): alto 52px, radio 12px */}
+        <div className="relative z-[60] w-full lg:flex-[16] lg:min-w-0">
           <ButtonSolid
             title={isNavigating ? searchingLabel : t("buscar")}
             hexButton="#15A4AE"
-            classStyle="w-full h-[3rem] rounded-xl font-medium text-white transition-all duration-300 shadow-sm hover:shadow-md flex items-center justify-center text-[14px]"
+            classStyle="w-full h-[52px] rounded-[12px] font-medium text-white transition-all duration-300 shadow-sm hover:shadow-md flex items-center justify-center text-[15px]"
             hasSubmit={true}
             onSubmit={() => handleSearch()}
             disabled={isNavigating}

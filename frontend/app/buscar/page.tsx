@@ -659,10 +659,10 @@ export default async function BuscarPage({
               <NavBar />
             </div>
 
-            <div className="mx-auto max-w-6xl px-4 pb-12 pt-6">
+            <div className="mx-auto max-w-6xl px-6 pb-12 pt-8">
               {/* Título + Buscador Inteligente + Breadcrumbs/Ordenar */}
               <HideOnScroll
-                className="z-20 bg-white py-2 md:sticky md:top-[4.5rem]"
+                className="z-20 bg-white py-0 md:sticky md:top-[4.5rem]"
                 threshold={100}
                 mobileThreshold={80}
                 mobileRevealOnScrollUp={true}
