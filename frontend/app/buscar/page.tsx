@@ -19,6 +19,7 @@ import ServicesPromoPanel from "./_components/ServicesPromoPanel";
 import PrestacionesSectionHeader from "./_components/PrestacionesSectionHeader";
 import HideOnScroll from "./_components/HideOnScroll";
 import ScrollAwareFiltersAside from "./_components/ScrollAwareFiltersAside";
+import { OnlyAtTopSearchBar, CompactSearchWhenScrolled } from "./_components/ScrollSearchToggles";
 import TranslatedText from "@/components/TranslatedText";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -667,7 +668,9 @@ export default async function BuscarPage({
                 mobileRevealOnScrollUp={true}
               >
                 <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters}>
-                  <SearchBar />
+                  <OnlyAtTopSearchBar>
+                    <SearchBar />
+                  </OnlyAtTopSearchBar>
                 </SearchHeader>
               </HideOnScroll>
 
@@ -679,9 +682,19 @@ export default async function BuscarPage({
 
                 <section id="resultados">
                   {shouldActivateResults ? (
-                    <div className="mb-4">
-                      <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
-                    </div>
+                    <HideOnScroll
+                      className="sticky top-[5.25rem] z-30 mb-6 bg-white py-2 md:top-[160px] md:py-3"
+                      hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
+                      mobileThresholdVh={0.65}
+                      mobileRevealOnScrollUp={true}
+                    >
+                      <div className="mb-4">
+                        <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
+                      </div>
+                      <CompactSearchWhenScrolled>
+                        <SearchForm q={q} preservedEntries={preservedEntries} />
+                      </CompactSearchWhenScrolled>
+                    </HideOnScroll>
                   ) : null}
 
                   <div>
