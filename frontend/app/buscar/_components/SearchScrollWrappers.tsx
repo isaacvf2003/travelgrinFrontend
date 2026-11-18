@@ -52,8 +52,8 @@ export function TopSearchBarWrapper({ children }: { children: ReactNode }) {
       ref={containerRef}
       className={`transition-all duration-300 ease-out ${
         isVisible
-          ? "opacity-100 max-h-[400px] mb-6 pointer-events-auto translate-y-0"
-          : "opacity-0 max-h-0 overflow-hidden mb-0 pointer-events-none -translate-y-3"
+          ? "opacity-100 max-h-[400px] mb-2 pointer-events-auto translate-y-0"
+          : "opacity-0 max-h-0 overflow-hidden mb-0 pointer-events-none -translate-y-2"
       }`}
     >
       {children}
@@ -89,3 +89,4 @@ export function CompactSearchBarWrapper({ children }: { children: ReactNode }) {
     </div>
   );
 }
+

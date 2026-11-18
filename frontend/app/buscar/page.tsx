@@ -660,15 +660,14 @@ export default async function BuscarPage({
             </div>
 
             <div className="mx-auto max-w-6xl px-4 pb-12 pt-6">
-              {/* Título + breadcrumbs */}
-              <div className="z-20 bg-white py-3 md:sticky md:top-[4.5rem]">
-                <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters} />
+              {/* Título + Buscador Inteligente + Breadcrumbs/Ordenar */}
+              <div className="z-20 bg-white py-2 md:sticky md:top-[4.5rem]">
+                <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters}>
+                  <TopSearchBarWrapper>
+                    <SearchBar />
+                  </TopSearchBarWrapper>
+                </SearchHeader>
               </div>
-
-              {/* Buscador inteligente completo (con Destino y Buscar): visible al inicio */}
-              <TopSearchBarWrapper>
-                <SearchBar />
-              </TopSearchBarWrapper>
 
               <div className="grid gap-7 md:grid-cols-[320px_1fr]">
                 {/* Desktop/Tablet: filtros visibles */}

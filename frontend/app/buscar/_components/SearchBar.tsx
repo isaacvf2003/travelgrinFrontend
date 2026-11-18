@@ -462,8 +462,8 @@ export default function SearchBar() {
           />
 
           {/* Input field container */}
-          <div className="relative z-10 flex items-center h-[3.75rem] px-4 w-full bg-transparent rounded-xl shadow-md group-hover:shadow-lg transition-all duration-300">
-            <Search className="h-5 w-5 text-[#14A7B8] shrink-0 mr-3" />
+          <div className="relative z-10 flex items-center h-[3rem] px-3.5 w-full bg-transparent rounded-xl shadow-sm hover:shadow-md transition-all duration-300">
+            <Search className="h-4 w-4 text-[#14A7B8] shrink-0 mr-2.5" />
             <input
               ref={inputRef}
               type="text"
@@ -474,16 +474,16 @@ export default function SearchBar() {
               autoComplete="off"
               spellCheck={false}
               placeholder={typewriterText || typewriterPhrases[0]}
-              className="w-full bg-transparent text-[14px] md:text-[15px] font-medium text-[#273166] outline-none placeholder:text-gray-400 p-0 m-0 border-0"
+              className="w-full bg-transparent text-[13.5px] md:text-[14px] font-medium text-[#273166] outline-none placeholder:text-gray-400 p-0 m-0 border-0"
             />
             {searchValue ? (
               <button
                 type="button"
                 onClick={handleClear}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition ml-2"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition ml-2"
                 title="Limpiar búsqueda"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3 w-3" />
               </button>
             ) : null}
           </div>
@@ -525,16 +525,16 @@ export default function SearchBar() {
         {/* Destination selector */}
         <div
           style={{ backgroundColor: "#F6F6F6" }}
-          className="rounded-xl w-full lg:w-[22rem] text-black relative h-[3.75rem] shadow-md hover:shadow-lg transition-all duration-300"
+          className="rounded-xl w-full lg:w-[20rem] text-black relative h-[3rem] shadow-sm hover:shadow-md transition-all duration-300"
         >
           <div className="relative z-[70]">
             <DestinationSelect
               destinationCountry={destinationCountry}
               setDestinationCountry={setDestinationCountry}
               label={t("lugar_de_destino")}
-              customClass="mb-0 text-black pb-4"
-              labelStyle="top-[18px] left-10"
-              buttonClass="h-[3.75rem] pl-10"
+              customClass="mb-0 text-black pb-0"
+              labelStyle="top-[14px] left-9 text-[13.5px]"
+              buttonClass="h-[3rem] pl-9 text-[13.5px] rounded-xl"
               isInModal={false}
               textBuscarPais={t("buscar_pais")}
               noHayPaises={t("no_hay_paises")}
@@ -545,11 +545,11 @@ export default function SearchBar() {
         </div>
 
         {/* Submit button */}
-        <div className="relative z-[60] w-full lg:w-[9rem]">
+        <div className="relative z-[60] w-full lg:w-[8.5rem]">
           <ButtonSolid
             title={isNavigating ? searchingLabel : t("buscar")}
             hexButton="#15A4AE"
-            classStyle="w-full h-[3.75rem] rounded-xl font-medium text-white transition-all duration-300 shadow-md hover:shadow-lg flex items-center justify-center text-[15px]"
+            classStyle="w-full h-[3rem] rounded-xl font-medium text-white transition-all duration-300 shadow-sm hover:shadow-md flex items-center justify-center text-[14px]"
             hasSubmit={true}
             onSubmit={() => handleSearch()}
             disabled={isNavigating}

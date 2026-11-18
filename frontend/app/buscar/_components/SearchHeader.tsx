@@ -7,19 +7,23 @@ import SortSelect from "./SortSelect";
 type SearchHeaderProps = {
   breadcrumbItems: string[];
   dedupedFilters: string[];
+  children?: React.ReactNode;
 };
 
-export default function SearchHeader({ breadcrumbItems, dedupedFilters }: SearchHeaderProps) {
+export default function SearchHeader({ breadcrumbItems, dedupedFilters, children }: SearchHeaderProps) {
   const { t } = useTranslation();
   const fullBreadcrumbs = [t("inicio"), ...breadcrumbItems].filter(Boolean);
 
   return (
-    <div className="mb-4">
-      <h1 className="text-2xl font-semibold text-[#0B2B30]">
+    <div className="mb-2">
+      <h1 className="text-2xl font-semibold text-[#0B2B30] mb-4">
         {t("buscar_titulo_pre")} <span className="text-[#00A9C6]">{t("buscar_titulo_highlight")}</span>{" "}
         {t("buscar_titulo_post")}
       </h1>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm text-[#6B7C80]">
+
+      {children}
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[#6B7C80]">
         <div className="flex flex-wrap items-center gap-2">
           {fullBreadcrumbs.map((item, idx) => (
             <span key={`${item}-${idx}`} className="flex items-center">
