@@ -24,10 +24,10 @@ export function OnlyAtTopSearchBar({ children }: { children: ReactNode }) {
           }
 
           const currentY = window.scrollY;
-          // Hysteresis: stays at top up to 90px, reactivates below 60px
+          // Hysteresis: collapses past 40px when scrolling down, reactivates at the top (<= 20px)
           setIsAtTop((prev) => {
-            if (prev && currentY > 90) return false;
-            if (!prev && currentY < 60) return true;
+            if (prev && currentY > 40) return false;
+            if (!prev && currentY <= 20) return true;
             return prev;
           });
           ticking = false;
@@ -46,8 +46,8 @@ export function OnlyAtTopSearchBar({ children }: { children: ReactNode }) {
       ref={containerRef}
       className={`transition-all duration-300 ease-out ${
         isAtTop
-          ? "opacity-100 max-h-[350px] mb-2 pointer-events-auto translate-y-0"
-          : "opacity-0 max-h-0 overflow-hidden mb-0 pointer-events-none -translate-y-2"
+          ? "opacity-100 max-h-[350px] mt-4 mb-6 pointer-events-auto translate-y-0"
+          : "opacity-0 max-h-0 overflow-hidden mt-0 mb-0 pointer-events-none -translate-y-2"
       }`}
     >
       {children}
@@ -78,8 +78,8 @@ export function CompactSearchWhenScrolled({ children }: { children: ReactNode })
 
           const currentY = window.scrollY;
           setIsScrolled((prev) => {
-            if (!prev && currentY > 90) return true;
-            if (prev && currentY < 60) return false;
+            if (!prev && currentY > 40) return true;
+            if (prev && currentY <= 20) return false;
             return prev;
           });
           ticking = false;
@@ -98,8 +98,8 @@ export function CompactSearchWhenScrolled({ children }: { children: ReactNode })
       ref={containerRef}
       className={`transition-all duration-300 ease-out ${
         isScrolled
-          ? "opacity-100 max-h-[350px] pointer-events-auto translate-y-0"
-          : "opacity-0 max-h-0 overflow-hidden pointer-events-none -translate-y-2"
+          ? "opacity-100 max-h-[350px] mt-4 pointer-events-auto translate-y-0"
+          : "opacity-0 max-h-0 overflow-hidden mt-0 pointer-events-none -translate-y-2"
       }`}
     >
       {children}
