@@ -19,7 +19,6 @@ import ServicesPromoPanel from "./_components/ServicesPromoPanel";
 import PrestacionesSectionHeader from "./_components/PrestacionesSectionHeader";
 import HideOnScroll from "./_components/HideOnScroll";
 import ScrollAwareFiltersAside from "./_components/ScrollAwareFiltersAside";
-import { TopSearchBarWrapper, CompactSearchBarWrapper } from "./_components/SearchScrollWrappers";
 import TranslatedText from "@/components/TranslatedText";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -661,13 +660,16 @@ export default async function BuscarPage({
 
             <div className="mx-auto max-w-6xl px-4 pb-12 pt-6">
               {/* Título + Buscador Inteligente + Breadcrumbs/Ordenar */}
-              <div className="z-20 bg-white py-2 md:sticky md:top-[4.5rem]">
+              <HideOnScroll
+                className="z-20 bg-white py-2 md:sticky md:top-[4.5rem]"
+                threshold={100}
+                mobileThreshold={80}
+                mobileRevealOnScrollUp={true}
+              >
                 <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters}>
-                  <TopSearchBarWrapper>
-                    <SearchBar />
-                  </TopSearchBarWrapper>
+                  <SearchBar />
                 </SearchHeader>
-              </div>
+              </HideOnScroll>
 
               <div className="grid gap-7 md:grid-cols-[320px_1fr]">
                 {/* Desktop/Tablet: filtros visibles */}
@@ -677,13 +679,8 @@ export default async function BuscarPage({
 
                 <section id="resultados">
                   {shouldActivateResults ? (
-                    <div className="mb-6">
-                      <div className="mb-4">
-                        <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
-                      </div>
-                      <CompactSearchBarWrapper>
-                        <SearchForm q={q} preservedEntries={preservedEntries} />
-                      </CompactSearchBarWrapper>
+                    <div className="mb-4">
+                      <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
                     </div>
                   ) : null}
 

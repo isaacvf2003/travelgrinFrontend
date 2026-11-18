@@ -431,7 +431,7 @@ export default function SearchBar() {
     <div className="relative isolate z-[85] w-full max-w-6xl mx-auto">
       <div className="flex w-full flex-col lg:flex-row lg:space-x-3 space-y-3 lg:space-y-0 items-center justify-center">
         {/* Smart AI Search Bar with fine, always-active neon border */}
-        <div ref={containerRef} className="w-full lg:flex-1 relative z-[80] group">
+        <div ref={containerRef} data-search-popover-open={isFocused ? "true" : "false"} className="w-full lg:flex-1 relative z-[80] group">
           {/* Rotating neon light border */}
           <div className="pointer-events-none absolute -inset-[1px] rounded-xl overflow-hidden z-0">
             <div
