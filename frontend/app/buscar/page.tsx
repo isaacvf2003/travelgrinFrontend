@@ -662,7 +662,7 @@ export default async function BuscarPage({
             <div className="mx-auto max-w-6xl px-6 pb-12 pt-8">
               {/* Título + Buscador Inteligente + Breadcrumbs/Ordenar */}
               <HideOnScroll
-                className="z-20 bg-white py-0 md:sticky md:top-[4.5rem]"
+                className="z-30 bg-white py-0 md:sticky md:top-[4.5rem]"
                 threshold={100}
                 mobileThreshold={80}
                 mobileRevealOnScrollUp={true}
@@ -683,7 +683,7 @@ export default async function BuscarPage({
                 <section id="resultados">
                   {shouldActivateResults ? (
                     <HideOnScroll
-                      className="sticky top-[5.25rem] z-30 mb-6 bg-white pt-0 pb-2 md:top-[155px]"
+                      className="sticky top-[5.25rem] z-20 mb-6 bg-white pt-0 pb-2 md:top-[160px]"
                       hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
                       mobileThresholdVh={0.65}
                       mobileRevealOnScrollUp={true}

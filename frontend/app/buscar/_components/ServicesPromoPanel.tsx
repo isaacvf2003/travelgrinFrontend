@@ -85,6 +85,12 @@ export default function ServicesPromoPanel({ filterGroups, publications }: { fil
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[#2C7BE5]/15 bg-gradient-to-br from-[#F3F8FF] via-white to-[#EAF7FA] p-5 shadow-[0_18px_45px_rgba(11,143,163,0.10)]">
+      <div className="mb-2 flex items-center justify-center">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2C7BE5]/20 bg-white/90 px-3 py-0.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#1A4B8C] shadow-sm">
+          <Check className="h-3 w-3 text-[#2563EB]" strokeWidth={2.5} />
+          {t("prestaciones_section_kicker") || "PRESTACIONES"}
+        </span>
+      </div>
       <h2 className="mx-auto max-w-3xl text-center text-[18px] font-bold tracking-tight text-[#273166] md:text-[20px]">{t("servicios_promo_panel_title")}</h2>
       <div className="mt-4 flex flex-wrap justify-center gap-2.5">
         {visibleOptions.map((option) => {
