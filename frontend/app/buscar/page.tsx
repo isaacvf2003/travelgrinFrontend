@@ -19,6 +19,7 @@ import ServicesPromoPanel from "./_components/ServicesPromoPanel";
 import PrestacionesSectionHeader from "./_components/PrestacionesSectionHeader";
 import HideOnScroll from "./_components/HideOnScroll";
 import ScrollAwareFiltersAside from "./_components/ScrollAwareFiltersAside";
+import { TopSearchBarWrapper, CompactSearchBarWrapper } from "./_components/SearchScrollWrappers";
 import TranslatedText from "@/components/TranslatedText";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -658,22 +659,16 @@ export default async function BuscarPage({
               <NavBar />
             </div>
 
-            {/* Barra de búsqueda (full width, como Figma) */}
-            <div className="relative z-[180] bg-[#D8F3F0] py-4 shadow-sm shadow-[#0B2B30]/5">
-              <div className="mx-auto max-w-6xl px-4">
-                <SearchBar />
-              </div>
-            </div>
-
-            <div className="mx-auto max-w-6xl px-4 pb-12 pt-7">
+            <div className="mx-auto max-w-6xl px-4 pb-12 pt-6">
               {/* Título + breadcrumbs */}
-              <HideOnScroll
-                className="z-20 bg-white py-3 md:sticky md:top-[5rem]"
-                mobileThresholdVh={0.45}
-                mobileRevealOnScrollUp={false}
-              >
+              <div className="z-20 bg-white py-3 md:sticky md:top-[4.5rem]">
                 <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters} />
-              </HideOnScroll>
+              </div>
+
+              {/* Buscador inteligente completo (con Destino y Buscar): visible al inicio */}
+              <TopSearchBarWrapper>
+                <SearchBar />
+              </TopSearchBarWrapper>
 
               <div className="grid gap-7 md:grid-cols-[320px_1fr]">
                 {/* Desktop/Tablet: filtros visibles */}
@@ -683,16 +678,14 @@ export default async function BuscarPage({
 
                 <section id="resultados">
                   {shouldActivateResults ? (
-                    <HideOnScroll
-                      className="sticky top-[5.25rem] z-30 mb-6 bg-white py-2 md:top-[190px] md:py-3"
-                      hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
-                      mobileThresholdVh={0.65}
-                    >
+                    <div className="mb-6">
                       <div className="mb-4">
                         <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
                       </div>
-                      <SearchForm q={q} preservedEntries={preservedEntries} />
-                    </HideOnScroll>
+                      <CompactSearchBarWrapper>
+                        <SearchForm q={q} preservedEntries={preservedEntries} />
+                      </CompactSearchBarWrapper>
+                    </div>
                   ) : null}
 
                   <div>
