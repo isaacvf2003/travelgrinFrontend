@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
-import { Check, CheckCheck, Globe2, Loader2, RefreshCw, RotateCcw, Send, Sparkles, Wand2, X } from "lucide-react";
+import { Check, CheckCheck, ChevronDown, Globe2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 
 export type AssistantFieldKey =
@@ -46,6 +46,8 @@ type ChatMessage = {
   role: "bot" | "user";
   content: string;
   timestamp: string;
+  showInitialButtons?: boolean;
+  showFieldPicker?: boolean;
   suggestions?: AssistantSuggestion[];
   usedWebsite?: boolean;
 };
@@ -69,7 +71,12 @@ type Props = {
 
 function getNowTime() {
   return new Date()
-    .toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+    .toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    })
+    .toLowerCase();
 }
 
 export default function ModalAI({
@@ -88,29 +95,29 @@ export default function ModalAI({
   formContext,
   onApplySuggestion,
 }: Props) {
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
   const currentStep = formContext?.step || (fieldTarget === "included" ? "featured" : "basic");
   const isAdvancedStep = currentStep === "featured" || currentStep === "preview";
 
-  const storageKey = `travelgrin_ai_assistant_v2_${currentStep}`;
+  const storageKey = `travelgrin_ai_chat_v3_${currentStep}`;
   const [userInput, setUserInput] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [showFieldsMenu, setShowFieldsMenu] = useState(false);
   const [appliedKeys, setAppliedKeys] = useState<Record<string, boolean>>({});
   const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: "welcome",
-      role: "bot",
-      timestamp: getNowTime(),
-      content:
-        currentStep === "preview"
-          ? "¡Hola! Ya veo todo lo que cargaste en tu Vista Previa. Puedo revisar tu publicación completa o perfeccionar cualquier sección puntual. Nada se modifica hasta que vos toques \"Aplicar cambio\", y al instante lo vas a ver reflejado en la vista previa."
-          : isAdvancedStep
-            ? "¡Hola! Soy el asistente IA de TravelGrin. Elegí cualquier sección de tu publicación destacada para crearla o mejorarla, o pedime directamente lo que necesitás. Solo aplico los cambios si vos me das el OK."
-            : "¡Hola! Soy el asistente IA de TravelGrin. Puedo ayudarte a redactar o mejorar tu título y descripción para atraer más viajeros. Elegí una opción rápida o escribime qué ofrecés.",
-    },
-  ]);
 
+  const buildWelcomeMessage = (): ChatMessage => ({
+    id: "welcome",
+    role: "bot",
+    timestamp: getNowTime(),
+    content:
+      currentStep === "preview"
+        ? "Hola 👋, ya veo tu Vista Previa completa. Podés pedirme que revise o mejore cualquier parte; si me das el OK, el cambio aparece al instante en tu publicación."
+        : t("hola_ia_inicial") || "Hola 👋, soy la IA de TravelGrin y puedo ayudarte con:",
+    showInitialButtons: true,
+  });
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcomeMessage()]);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -132,11 +139,11 @@ export default function ModalAI({
   }, [messages, storageKey]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     }, 80);
-    return () => clearTimeout(t);
-  }, [messages, isGenerating]);
+    return () => clearTimeout(timer);
+  }, [messages, isGenerating, showFieldsMenu]);
 
   const quickFields = useMemo<Array<{ field: AssistantFieldKey; label: string }>>(() => {
     const base: Array<{ field: AssistantFieldKey; label: string }> = [
@@ -212,13 +219,16 @@ export default function ModalAI({
   }) => {
     if (isGenerating) return;
     const { mode, targetField, userVisiblePrompt, instruction } = params;
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: userVisiblePrompt,
-      timestamp: getNowTime(),
-    };
-    setMessages((prev) => [...prev, userMsg]);
+    setShowFieldsMenu(false);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: userVisiblePrompt,
+        timestamp: getNowTime(),
+      },
+    ]);
     setIsGenerating(true);
 
     try {
@@ -236,19 +246,21 @@ export default function ModalAI({
       }
 
       const suggestions: AssistantSuggestion[] = Array.isArray(data?.suggestions) ? data.suggestions : [];
-      const botMsg: ChatMessage = {
-        id: `b-${Date.now()}`,
-        role: "bot",
-        content:
-          String(data?.reply || "").trim() ||
-          (suggestions.length
-            ? "Te preparé estas propuestas. Tocá \"Aplicar cambio\" solo en las que quieras usar:"
-            : "Listo, contame si querés que mejore algún campo puntual."),
-        suggestions,
-        usedWebsite: Boolean(data?.usedWebsite),
-        timestamp: getNowTime(),
-      };
-      setMessages((prev) => [...prev, botMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `b-${Date.now()}`,
+          role: "bot",
+          content:
+            String(data?.reply || "").trim() ||
+            (suggestions.length
+              ? "Te armé estas propuestas. Tocá \"Aplicar cambio\" solo en las que quieras usar:"
+              : "Listo, decime si querés mejorar algún campo puntual."),
+          suggestions,
+          usedWebsite: Boolean(data?.usedWebsite),
+          timestamp: getNowTime(),
+        },
+      ]);
     } catch (error) {
       const errText = error instanceof Error ? error.message : "Error al generar la sugerencia.";
       toast.error(errText);
@@ -257,13 +269,32 @@ export default function ModalAI({
         {
           id: `err-${Date.now()}`,
           role: "bot",
-          content: `Ups, hubo un problema al generar la respuesta (${errText}). Probá nuevamente en unos segundos.`,
+          content: `No pude generar la sugerencia (${errText}). Probá de nuevo en unos segundos.`,
           timestamp: getNowTime(),
         },
       ]);
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleQualificationDoubt = () => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `u-qual-${Date.now()}`,
+        role: "user",
+        content: t("dudas_califico") || "Tengo dudas si califico para TravelGrin",
+        timestamp: getNowTime(),
+      },
+      {
+        id: `b-qual-${Date.now() + 1}`,
+        role: "bot",
+        content:
+          "En TravelGrin califican servicios y oportunidades reales para viajeros con propósito (estudios, migraciones/visas, trabajo, alojamiento, salud, negocios o experiencias en destino), ya sea que ofrezcas el servicio directo o seas intermediario verificado.\n\nSi tenés dudas sobre tu caso puntual, escribime qué ofrecés abajo y te digo cómo presentarlo mejor.",
+        timestamp: getNowTime(),
+      },
+    ]);
   };
 
   const applySingleSuggestion = (msgId: string, suggestion: AssistantSuggestion) => {
@@ -278,7 +309,9 @@ export default function ModalAI({
   };
 
   const applyAllInMessage = (msgId: string, suggestions: AssistantSuggestion[]) => {
-    const pending = suggestions.filter((s) => !appliedKeys[`${msgId}:${s.field}`] && !dismissedKeys[`${msgId}:${s.field}`]);
+    const pending = suggestions.filter(
+      (s) => !appliedKeys[`${msgId}:${s.field}`] && !dismissedKeys[`${msgId}:${s.field}`],
+    );
     if (!pending.length) return;
     pending.forEach((s) => {
       if (onApplySuggestion) {
@@ -294,7 +327,7 @@ export default function ModalAI({
       });
       return next;
     });
-    toast.success(`Se aplicaron ${pending.length} mejoras${currentStep === "preview" ? " en tu vista previa" : ""}.`);
+    toast.success(`Se aplicaron ${pending.length} cambios${currentStep === "preview" ? " en tu vista previa" : ""}.`);
   };
 
   const handleSubmitChat = (e: React.FormEvent) => {
@@ -310,137 +343,101 @@ export default function ModalAI({
     });
   };
 
-  const restartChat = () => {
+  const clearChat = () => {
     try {
       window.sessionStorage.removeItem(storageKey);
     } catch {}
     setAppliedKeys({});
     setDismissedKeys({});
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: "bot",
-        timestamp: getNowTime(),
-        content:
-          "Chat reiniciado. Elegí qué campo querés mejorar o pedime que revise toda tu publicación.",
-      },
-    ]);
+    setShowFieldsMenu(false);
+    setMessages([buildWelcomeMessage()]);
+    toast.success(t("chat_limpio") || "Chat reiniciado");
   };
 
-  const stepBadgeLabel =
-    currentStep === "preview" ? "Vista previa" : currentStep === "featured" ? "Destacado" : "Datos base";
-
-  const content = (
+  const chatWidget = (
     <div
-      className="fixed inset-0 z-[2147483500] flex items-center justify-center bg-black/55 p-3 sm:p-4"
-      onClick={onClose}
+      className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] max-w-[355px]"
+      style={{ zIndex: 2147483500, pointerEvents: "auto" }}
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        className="flex max-h-[88vh] w-full max-w-[38rem] flex-col overflow-hidden rounded-[1.5rem] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-[#273166] via-[#0B7187] to-[#00A9C6] px-5 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/15 backdrop-blur-sm">
-              <Sparkles className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold sm:text-base">Asistente IA de TravelGrin</h3>
-                <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-                  {stepBadgeLabel}
-                </span>
+      <div className="flex h-[475px] max-h-[82vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl">
+        {/* Header estilo chat flotante */}
+        <div
+          className="flex-shrink-0 px-3.5 py-3 text-white"
+          style={{ backgroundColor: "#2563eb" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center space-x-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
+                <span className="text-sm">🤖</span>
               </div>
-              <p className="text-[11px] text-white/85">
-                Proponemos mejoras en vivo · Solo se aplican con tu OK
-              </p>
+              <div>
+                <h3 className="text-sm font-semibold leading-tight text-white">
+                  {t("asistente_ia") || "Asistente IA"}
+                </h3>
+                <p className="text-[11px] text-blue-100">
+                  {t("en_linea") || "En línea"} ·{" "}
+                  {currentStep === "preview" ? "Vista previa" : currentStep === "featured" ? "Destacado" : "Básico"}
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={restartChat}
-              title="Reiniciar conversación"
-              className="rounded-xl p-2 text-white/85 transition hover:bg-white/15 hover:text-white"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Cerrar asistente"
-              className="rounded-xl p-2 text-white/85 transition hover:bg-white/15 hover:text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex items-center space-x-1">
+              <button
+                type="button"
+                onClick={clearChat}
+                title="Limpiar chat"
+                className="rounded-full p-1.5 text-white transition hover:bg-white/20"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                title="Cerrar"
+                className="rounded-full p-1.5 text-white transition hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Acciones rápidas */}
-        <div className="border-b border-slate-100 bg-[#F4FCFD] px-4 py-3 space-y-2.5">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={isGenerating}
-              onClick={() =>
-                void runAssistant({
-                  mode: "review_all",
-                  targetField: "all",
-                  userVisiblePrompt: "Revisá toda mi publicación y sugerime mejoras",
-                  instruction: "Revisá todos los campos cargados, detectá qué falta o está flojo y proponé mejoras concretas.",
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#273166] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1e2754] disabled:opacity-50"
-            >
-              <Wand2 className="h-3.5 w-3.5" />
-              Revisar y mejorar todo
-            </button>
-            {website && website.trim() ? (
-              <button
-                type="button"
-                disabled={isGenerating}
-                onClick={() =>
-                  void runAssistant({
-                    mode: "from_website",
-                    targetField: "all",
-                    userVisiblePrompt: `Sugerime textos leyendo mi web (${website.trim()})`,
-                    instruction: "Usá la información real de mi web y lo que ya cargué para proponer textos claros para los campos clave.",
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#00A9C6]/40 bg-white px-3 py-1.5 text-xs font-semibold text-[#007D92] shadow-sm transition hover:bg-[#EAF9FB] disabled:opacity-50"
-              >
-                <Globe2 className="h-3.5 w-3.5" />
-                Sugerir desde mi web
-              </button>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-500 mr-1">Mejorar campo:</span>
-            {quickFields.map((item) => (
-              <button
-                key={item.field}
-                type="button"
-                disabled={isGenerating}
-                onClick={() =>
-                  void runAssistant({
-                    mode: "improve_field",
-                    targetField: item.field,
-                    userVisiblePrompt: `Ayudame a redactar o mejorar: ${item.label}`,
-                    instruction: `Generá una propuesta optimizada, clara y atractiva para el campo "${item.label}".`,
-                  })
-                }
-                className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-[#00A9C6] hover:bg-[#EAF9FB] hover:text-[#007D92] disabled:opacity-50"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+        {/* Barra compacta opcional para elegir campo puntual */}
+        <div className="border-b border-slate-100 bg-white px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setShowFieldsMenu((prev) => !prev)}
+            className="flex w-full items-center justify-between text-[11px] font-semibold text-blue-600 hover:text-blue-700"
+          >
+            <span>✨ Elegir un campo puntual para mejorar</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showFieldsMenu ? "rotate-180" : ""}`} />
+          </button>
+          {showFieldsMenu ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {quickFields.map((item) => (
+                <button
+                  key={item.field}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() =>
+                    void runAssistant({
+                      mode: "improve_field",
+                      targetField: item.field,
+                      userVisiblePrompt: `Mejorar: ${item.label}`,
+                      instruction: `Generá una propuesta clara y atractiva para el campo "${item.label}".`,
+                    })
+                  }
+                  className="rounded-full border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-[11px] font-medium text-blue-700 transition hover:bg-blue-600 hover:text-white disabled:opacity-50"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         {/* Mensajes */}
-        <div className="flex-1 overflow-y-auto bg-slate-50/70 p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto bg-gray-50 p-3 space-y-3">
           {messages.map((msg) => {
             const visibleSuggestions = (msg.suggestions ?? []).filter(
               (s) => !dismissedKeys[`${msg.id}:${s.field}`],
@@ -448,23 +445,93 @@ export default function ModalAI({
             const unappliedCount = visibleSuggestions.filter((s) => !appliedKeys[`${msg.id}:${s.field}`]).length;
 
             return (
-              <div key={msg.id} className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
+              <div key={msg.id} className="flex items-start space-x-2">
+                {msg.role === "bot" ? (
+                  <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-500">
+                    <span className="text-xs text-white">🤖</span>
+                  </div>
+                ) : null}
+
                 <div
-                  className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
-                    msg.role === "user"
-                      ? "bg-[#273166] text-white"
-                      : "border border-slate-100 bg-white text-slate-800"
+                  className={`max-w-[85%] rounded-xl p-2.5 shadow-sm ${
+                    msg.role === "bot"
+                      ? "rounded-tl-none bg-white text-gray-900"
+                      : "ml-auto rounded-tr-none bg-blue-500 text-white"
                   }`}
                 >
-                  <p className="whitespace-pre-line">{msg.content}</p>
+                  <p className="whitespace-pre-line text-xs leading-relaxed">{msg.content}</p>
+
                   {msg.usedWebsite ? (
-                    <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                      <Globe2 className="h-3 w-3" /> Basado en tu web y datos cargados
-                    </p>
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                      <Globe2 className="h-3 w-3" /> Leyó tu web
+                    </span>
                   ) : null}
 
+                  {/* Botones iniciales estilo burbuja original */}
+                  {msg.showInitialButtons ? (
+                    <div className="mt-2.5 flex flex-col space-y-2">
+                      {currentStep === "basic" ? (
+                        <button
+                          type="button"
+                          onClick={handleQualificationDoubt}
+                          className="rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95"
+                          style={{ backgroundColor: "#f97316" }}
+                        >
+                          {t("dudas_califico") || "Tengo dudas si califico para TravelGrin"}
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() =>
+                          void runAssistant({
+                            mode: "review_all",
+                            targetField: "all",
+                            userVisiblePrompt:
+                              currentStep === "preview"
+                                ? "Revisá toda mi vista previa y sugerime mejoras"
+                                : "Mejorar y completar mi propuesta",
+                            instruction:
+                              "Revisá todos los campos cargados y proponé mejoras concretas listas para aplicar.",
+                          })
+                        }
+                        className="rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95 disabled:opacity-50"
+                        style={{ backgroundColor: "#10b981" }}
+                      >
+                        {currentStep === "preview"
+                          ? "Revisar y perfeccionar mi publicación"
+                          : isAdvancedStep
+                            ? "Mejorar mi publicación destacada"
+                            : t("mejorar_descripcion") || "Mejorar mi título y descripción"}
+                      </button>
+
+                      {website && website.trim() ? (
+                        <button
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() =>
+                            void runAssistant({
+                              mode: "from_website",
+                              targetField: "all",
+                              userVisiblePrompt: `Sugerir textos desde mi web (${website.trim()})`,
+                              instruction:
+                                "Leé la web del oferente y proponé textos claros y reales para los campos clave.",
+                            })
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95 disabled:opacity-50"
+                          style={{ backgroundColor: "#0284c7" }}
+                        >
+                          <Globe2 className="h-3.5 w-3.5" />
+                          Sugerir desde mi web
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Tarjetas de sugerencias aplicables con OK */}
                   {visibleSuggestions.length > 0 ? (
-                    <div className="mt-3 space-y-2.5">
+                    <div className="mt-2.5 space-y-2">
                       {visibleSuggestions.map((s) => {
                         const key = `${msg.id}:${s.field}`;
                         const isApplied = Boolean(appliedKeys[key]);
@@ -472,48 +539,38 @@ export default function ModalAI({
                         return (
                           <div
                             key={key}
-                            className={`rounded-xl border p-3 transition ${
-                              isApplied
-                                ? "border-emerald-200 bg-emerald-50/70"
-                                : "border-[#BFEAF3] bg-[#F7FDFD]"
+                            className={`rounded-xl border p-2.5 ${
+                              isApplied ? "border-emerald-200 bg-emerald-50/70" : "border-blue-100 bg-slate-50"
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span className="inline-block rounded-full bg-[#EAF9FB] px-2.5 py-0.5 text-[11px] font-bold text-[#007D92]">
-                                  {s.label}
-                                </span>
-                                {s.reason ? (
-                                  <p className="mt-1 text-[11px] text-slate-500">{s.reason}</p>
-                                ) : null}
-                              </div>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                                {s.label}
+                              </span>
                               {isApplied ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                                   <Check className="h-3 w-3" /> Aplicado
                                 </span>
                               ) : null}
                             </div>
 
-                            <div className="mt-2 rounded-lg border border-slate-100 bg-white p-2.5 text-xs text-slate-800">
+                            <div className="mt-1.5 rounded-lg bg-white p-2 text-[11px] text-slate-800 border border-slate-100">
                               {typeof s.value === "string" ? (
                                 <p className="whitespace-pre-line">{s.value}</p>
                               ) : Array.isArray(s.value) && s.field === "howToStartSteps" ? (
                                 <ol className="space-y-1">
                                   {(s.value as string[]).map((stepText, idx) => (
-                                    <li key={idx} className="flex items-start gap-2">
-                                      <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#EAF9FB] text-[10px] font-bold text-[#007D92]">
-                                        {idx + 1}
-                                      </span>
-                                      <span>{stepText}</span>
+                                    <li key={idx}>
+                                      <b>{idx + 1}.</b> {stepText}
                                     </li>
                                   ))}
                                 </ol>
                               ) : Array.isArray(s.value) && s.field === "faqs" ? (
                                 <div className="space-y-1.5">
                                   {(s.value as Array<{ question: string; answer: string }>).map((f, idx) => (
-                                    <div key={idx} className="rounded-lg bg-slate-50 p-2">
-                                      <p className="font-semibold text-[#273166]">{f.question}</p>
-                                      <p className="mt-0.5 text-slate-600">{f.answer}</p>
+                                    <div key={idx}>
+                                      <p className="font-semibold text-slate-900">{f.question}</p>
+                                      <p className="text-slate-600">{f.answer}</p>
                                     </div>
                                   ))}
                                 </div>
@@ -521,13 +578,14 @@ export default function ModalAI({
                             </div>
 
                             {!isApplied ? (
-                              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => applySingleSuggestion(msg.id, s)}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A9C6] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#008FA8]"
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white transition hover:opacity-95"
+                                  style={{ backgroundColor: "#10b981" }}
                                 >
-                                  <Check className="h-3.5 w-3.5" />
+                                  <Check className="h-3 w-3" />
                                   Aplicar cambio
                                 </button>
                                 <button
@@ -537,21 +595,22 @@ export default function ModalAI({
                                     void runAssistant({
                                       mode: "improve_field",
                                       targetField: s.field,
-                                      userVisiblePrompt: `Dame otra versión diferente para: ${s.label}`,
-                                      instruction: `Generá una alternativa distinta y más clara para "${s.label}".`,
+                                      userVisiblePrompt: `Dame otra opción para: ${s.label}`,
+                                      instruction: `Generá una alternativa diferente para "${s.label}".`,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
+                                  style={{ backgroundColor: "#f97316" }}
                                 >
                                   <RefreshCw className="h-3 w-3" />
-                                  Otra versión
+                                  Otra opción
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setDismissedKeys((prev) => ({ ...prev, [key]: true }))}
-                                  className="rounded-lg px-2 py-1.5 text-xs font-medium text-slate-400 transition hover:text-slate-600"
+                                  className="px-1.5 py-1 text-[10px] font-medium text-slate-400 hover:text-slate-600"
                                 >
-                                  Descartar
+                                  Quitar
                                 </button>
                               </div>
                             ) : null}
@@ -563,63 +622,71 @@ export default function ModalAI({
                         <button
                           type="button"
                           onClick={() => applyAllInMessage(msg.id, visibleSuggestions)}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                          className="inline-flex w-full items-center justify-center gap-1 rounded-full py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95"
+                          style={{ backgroundColor: "#10b981" }}
                         >
-                          <CheckCheck className="h-4 w-4" />
-                          Aplicar todas las sugerencias ({unappliedCount})
+                          <CheckCheck className="h-3.5 w-3.5" />
+                          Aplicar todo ({unappliedCount})
                         </button>
                       ) : null}
                     </div>
                   ) : null}
+
+                  <span
+                    className={`mt-1 block text-[10px] ${
+                      msg.role === "bot" ? "text-gray-400" : "text-blue-100"
+                    }`}
+                  >
+                    {msg.timestamp}
+                  </span>
                 </div>
-                <span className="mt-1 px-1 text-[10px] text-slate-400">{msg.timestamp}</span>
               </div>
             );
           })}
 
           {isGenerating ? (
-            <div className="flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-3 text-xs font-medium text-[#007D92] shadow-sm w-fit">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Pensando la mejor propuesta para tu publicación...
+            <div className="flex items-start space-x-2">
+              <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-500">
+                <span className="text-xs text-white">🤖</span>
+              </div>
+              <div className="rounded-xl rounded-tl-none bg-white p-2.5 shadow-sm">
+                <p className="mb-1 text-xs text-gray-600">{t("pensando") || "Pensando..."}</p>
+                <div className="flex space-x-1">
+                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" />
+                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: "0.1s" }} />
+                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: "0.2s" }} />
+                </div>
+              </div>
             </div>
           ) : null}
-          <div ref={messagesEndRef} />
+
+          <div ref={messagesEndRef} style={{ height: "1px" }} />
         </div>
 
-        {/* Input chat libre */}
-        <form onSubmit={handleSubmitChat} className="border-t border-slate-100 bg-white p-3">
-          <div className="flex items-center gap-2">
+        {/* Input estilo chat */}
+        <form onSubmit={handleSubmitChat} className="flex-shrink-0 border-t border-gray-200 bg-white p-2.5">
+          <div className="flex items-center space-x-2">
             <input
+              type="text"
               value={userInput}
               onChange={(e) => setUserInput(e.target.value)}
               disabled={isGenerating}
-              placeholder="Ej: Hacelo más corto, agregá que incluye alojamiento, armame 3 FAQs..."
-              className="h-11 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 outline-none transition focus:border-[#00A9C6] focus:bg-white focus:ring-2 focus:ring-[#00A9C6]/25"
+              placeholder="Escribime qué querés mejorar o agregar..."
+              className="flex-1 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-100"
             />
             <button
               type="submit"
               disabled={isGenerating || !userInput.trim()}
-              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#00A9C6] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#008FA8] disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-white transition disabled:bg-gray-300"
+              style={{ backgroundColor: isGenerating || !userInput.trim() ? "#9ca3af" : "#2563eb" }}
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-3.5 w-3.5" />
             </button>
           </div>
-          {currentStep === "preview" ? (
-            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Cada cambio que apliques se refleja al instante en tu Vista Previa.</span>
-              <button
-                type="button"
-                onClick={onClose}
-                className="font-bold text-[#007D92] hover:underline"
-              >
-                Volver a la Vista Previa
-              </button>
-            </div>
-          ) : null}
         </form>
       </div>
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(content, document.body) : null;
+  return typeof document !== "undefined" ? createPortal(chatWidget, document.body) : null;
 }
