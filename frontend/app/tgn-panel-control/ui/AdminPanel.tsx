@@ -6664,9 +6664,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       providerLogoAsset = (existingPub.providerLogoAsset as ImageAsset | undefined) ?? null;
     }
 
+    const phoneOrWhatsapp = String(extra.whatsappLink ?? extra.phone ?? selected.phone ?? "").trim();
     const explicitLinks = [
       { kind: "linkedin", label: "Profesional", url: String(extra.professionalLink ?? "").trim() },
-      { kind: "whatsapp", label: "WhatsApp", url: String(extra.whatsappLink ?? "").trim() },
+      { kind: "whatsapp", label: "WhatsApp", url: phoneOrWhatsapp },
       { kind: "web", label: "Contacto viajero", url: String(extra.travelerContactLink ?? "").trim() },
     ].filter((entry) => entry.url);
     const detailedFormLinks = Array.isArray(extra.socialLinksDetailed)
@@ -6765,6 +6766,73 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       });
     }
 
+    const highlightBenefitText = String(extra.highlightBenefit ?? "").trim();
+    if (highlightBenefitText) {
+      newExtraDescriptions.push({
+        title: "Beneficio destacado",
+        body: highlightBenefitText,
+        titleI18n: { es: "Beneficio destacado" },
+        bodyI18n: { es: highlightBenefitText },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+    const durationScheduleText = String(extra.durationSchedule ?? "").trim();
+    if (durationScheduleText) {
+      newExtraDescriptions.push({
+        title: "Duración y fechas",
+        body: durationScheduleText,
+        titleI18n: { es: "Duración y fechas" },
+        bodyI18n: { es: durationScheduleText },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+    const deadlineText = String(extra.applicationDeadline ?? "").trim();
+    if (deadlineText) {
+      newExtraDescriptions.push({
+        title: "Fecha límite de postulación",
+        body: deadlineText,
+        titleI18n: { es: "Fecha límite de postulación" },
+        bodyI18n: { es: deadlineText },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+    const howToStartList = normalizeStringArray(extra.howToStartSteps as string[] | string | undefined);
+    if (howToStartList.length) {
+      const stepsBody = howToStartList.map((stepText, idx) => `${idx + 1}. ${stepText}`).join("\n");
+      newExtraDescriptions.push({
+        title: "Cómo empezar",
+        body: stepsBody,
+        titleI18n: { es: "Cómo empezar" },
+        bodyI18n: { es: stepsBody },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+    const faqsList = Array.isArray(extra.faqs)
+      ? (extra.faqs as Array<Record<string, unknown>>)
+          .map((item) => ({
+            question: String(item?.question ?? "").trim(),
+            answer: String(item?.answer ?? "").trim(),
+          }))
+          .filter((item) => item.question || item.answer)
+      : [];
+    if (faqsList.length) {
+      const faqsBody = faqsList
+        .map((item) => [item.question ? `• ${item.question}` : "", item.answer].filter(Boolean).join("\n"))
+        .join("\n\n");
+      newExtraDescriptions.push({
+        title: "Preguntas frecuentes",
+        body: faqsBody,
+        titleI18n: { es: "Preguntas frecuentes" },
+        bodyI18n: { es: faqsBody },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+
     const incomingExtraDescriptions = Array.isArray(extra.extraDescriptions)
       ? extra.extraDescriptions
       : Array.isArray((selected as any).extraDescriptions)
@@ -6773,12 +6841,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           ? (extra as any).fields.extraDescriptions
           : [];
 
+    const existingExtraTitles = new Set(newExtraDescriptions.map((entry) => entry.title.trim().toLowerCase()));
     if (incomingExtraDescriptions.length) {
       incomingExtraDescriptions.forEach((d: any) => {
         const title = String(d?.title ?? "").trim();
         const body = String(d?.body ?? "").trim();
         const titleLower = title.toLowerCase();
         if (
+          existingExtraTitles.has(titleLower) ||
           (titleLower === "incluye" && includedText) ||
           ((titleLower === "no incluye" || titleLower === "no_incluye") && notIncludedText)
         ) {
@@ -6802,25 +6872,67 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     }
     setPExtraDescriptions(newExtraDescriptions);
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
-    setPProviderInfoI18n((prev) => ({ ...prev, es: providerProfileText || prev.es || "" }));
+    setPProviderInfoI18n({ es: providerProfileText });
     setPProviderActivities(activities);
     setPProviderTypes(profileTypes);
     setPProviderModalities(modalities);
     setPPrestaciones(Array.from(new Set([...categoryPrestaciones, ...normalizeStringArray(extra.prestaciones as string[] | string | undefined)])));
+
+    // Auto-fill real FilterOption IDs selected by the oferente (with label fallback)
+    const validFilterOptionIds = new Set<string>();
+    const optionIdByComparableLabel = new Map<string, string>();
+    filterGroups.forEach((group) => {
+      (group.options ?? []).forEach((opt) => {
+        validFilterOptionIds.add(opt.id);
+        const aliases = [
+          opt.label,
+          opt.value,
+          ...Object.values((opt.labelI18n ?? {}) as Record<string, string>),
+        ].filter(Boolean);
+        aliases.forEach((alias) => {
+          const key = normalizeComparable(alias);
+          if (key && !optionIdByComparableLabel.has(key)) optionIdByComparableLabel.set(key, opt.id);
+        });
+      });
+    });
+    const matchedFilterIds = new Set<string>();
+    normalizeStringArray(extra.filterOptionIds as string[] | string | undefined).forEach((optId) => {
+      if (validFilterOptionIds.has(optId)) matchedFilterIds.add(optId);
+    });
+    const labelMap = extra.filterOptionLabels && typeof extra.filterOptionLabels === "object"
+      ? (extra.filterOptionLabels as Record<string, unknown>)
+      : {};
+    [
+      ...Object.values(labelMap).flatMap((v) => normalizeStringArray(v as string[] | string | undefined)),
+      ...modalities,
+      ...activities,
+    ].forEach((lbl) => {
+      const foundId = optionIdByComparableLabel.get(normalizeComparable(lbl));
+      if (foundId) matchedFilterIds.add(foundId);
+    });
+    setPFilterOptionIds(Array.from(matchedFilterIds));
+
     setPLanguages(languages.join(", "));
     setPCategorySelections(mappedCategories);
     setPSubcategorySelections(mappedSubcategories);
     setPReceivingCountriesMode(normalizedReceivingMode as "all" | "except" | "only");
     setPReceivingCountries(normalizedReceivingMode === "all" ? [] : receivingCountries);
     setPCountry(selected.destinationCountry || String(extra.destinationCountry ?? ""));
-    setPHeadquarterCountry(selected.headquarterCountry || String(extra.headquarterCountry ?? "") || selected.destinationCountry || "");
-    setPHeadquarterMapUrl(String(extra.headquarterMapUrl ?? ""));
-    setPHeadquarterExtras(extraVenues.map((venue) => ({
-      country: String(venue.country ?? ""),
-      city: String(venue.city ?? venue.address ?? ""),
-      mapUrl: String(venue.mapUrl ?? ""),
-    })));
-    setPCity(selected.city || String(extra.city ?? ""));
+    const primaryExtraVenue = extraVenues[0] ?? null;
+    const primaryHqCountry = String(primaryExtraVenue?.country ?? selected.headquarterCountry ?? extra.headquarterCountry ?? selected.destinationCountry ?? "").trim();
+    const primaryHqCity = String(primaryExtraVenue?.city ?? extra.headquarterCity ?? selected.city ?? extra.city ?? "").trim();
+    const primaryHqMapUrl = String(primaryExtraVenue?.mapUrl ?? extra.headquarterMapUrl ?? extra.destinationMapUrl ?? "").trim();
+    setPHeadquarterCountry(primaryHqCountry);
+    setPHeadquarterCity(primaryHqCity);
+    setPHeadquarterMapUrl(primaryHqMapUrl);
+    setPHeadquarterExtras(
+      extraVenues.slice(1).map((venue) => ({
+        country: String(venue.country ?? ""),
+        city: String(venue.city ?? venue.address ?? ""),
+        mapUrl: String(venue.mapUrl ?? ""),
+      })),
+    );
+    setPCity(primaryHqCity || selected.city || String(extra.city ?? ""));
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
     setPWebsite(website);
     const linkByKey = new Map<string, SocialLinkDetail>();
@@ -6829,11 +6941,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       if (!linkByKey.has(key)) linkByKey.set(key, entry);
     });
     setPSocialLinksDetailed(Array.from(linkByKey.values()));
-    const primaryPrice = selected.price || String(extra.price ?? "") || String(priceByCurrency[0]?.amount ?? "");
+    const isNegotiable = extra.priceNegotiable === true;
+    const primaryPrice = isNegotiable ? "" : (selected.price || String(extra.price ?? "") || String(priceByCurrency[0]?.amount ?? ""));
     const primaryCurrency = String(selected.currency || extra.currency || priceByCurrency[0]?.currency || "").trim();
     setPPrice(primaryPrice);
     if (primaryCurrency) setPCurrency(primaryCurrency);
-    setPExtraPrices(priceByCurrency.filter((entry, index) => index > 0 || entry.currency !== primaryCurrency));
+    const incomingPricePeriod = String(extra.pricePeriod ?? "").trim();
+    setPPricePeriod(incomingPricePeriod || "month");
+    setPExtraPrices(isNegotiable ? [] : priceByCurrency.filter((entry, index) => index > 0 || entry.currency !== primaryCurrency));
     const selectedExpirationRaw = String((selected as any).expirationAt || extra.expirationAt || "").trim();
     let resolvedExpirationDate: Date | null = null;
     if (selectedExpirationRaw) {
@@ -7063,6 +7178,55 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   {originalPub && String((originalPub.fields as any)?.notIncluded ?? "").trim() !== String(detailExtra?.notIncluded ?? "").trim() && (
                     <div className="md:col-span-2 -mt-1 text-xs text-rose-600 line-through max-h-20 overflow-y-auto pl-2 border-l border-rose-300">Actual: {String((originalPub.fields as any)?.notIncluded ?? "-")}</div>
                   )}
+                  {detailExtra?.filterOptionLabels && typeof detailExtra.filterOptionLabels === "object" && Object.keys(detailExtra.filterOptionLabels as Record<string, unknown>).length > 0 ? (
+                    <div className="md:col-span-2">
+                      <b>Filtros elegidos:</b>{" "}
+                      {Object.entries(detailExtra.filterOptionLabels as Record<string, unknown>)
+                        .map(([grp, vals]) => `${grp}: ${normalizeStringArray(vals as string[] | string | undefined).join(", ")}`)
+                        .join(" · ")}
+                    </div>
+                  ) : null}
+                  {String(detailExtra?.phone ?? detailTravelService.phone ?? "").trim() ? (
+                    <div><b>Teléfono / WhatsApp:</b> {String(detailExtra?.phone ?? detailTravelService.phone ?? "").trim()}</div>
+                  ) : null}
+                  {String(detailExtra?.applicationDeadline ?? "").trim() ? (
+                    <div><b>Fecha límite de postulación:</b> {String(detailExtra?.applicationDeadline ?? "").trim()}</div>
+                  ) : null}
+                  {String(detailExtra?.providerDescription ?? detailExtra?.providerInfo ?? "").trim() ? (
+                    <div className="md:col-span-2"><b>Sobre el oferente:</b> {String(detailExtra?.providerDescription ?? detailExtra?.providerInfo ?? "").trim()}</div>
+                  ) : null}
+                  {String(detailExtra?.durationSchedule ?? "").trim() ? (
+                    <div><b>Duración y fechas:</b> {String(detailExtra?.durationSchedule ?? "").trim()}</div>
+                  ) : null}
+                  {String(detailExtra?.highlightBenefit ?? "").trim() ? (
+                    <div><b>Beneficio diferencial:</b> {String(detailExtra?.highlightBenefit ?? "").trim()}</div>
+                  ) : null}
+                  {Array.isArray(detailExtra?.howToStartSteps) && detailExtra.howToStartSteps.length > 0 ? (
+                    <div className="md:col-span-2">
+                      <b>Cómo empezar:</b>{" "}
+                      {normalizeStringArray(detailExtra.howToStartSteps as string[]).map((st, idx) => `${idx + 1}. ${st}`).join(" · ")}
+                    </div>
+                  ) : null}
+                  {Array.isArray(detailExtra?.faqs) && detailExtra.faqs.length > 0 ? (
+                    <div className="md:col-span-2">
+                      <b>Preguntas frecuentes ({detailExtra.faqs.length}):</b>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-slate-600">
+                        {(detailExtra.faqs as Array<Record<string, unknown>>).map((f, idx) => (
+                          <li key={`det-faq-${idx}`}><b>{String(f.question ?? "")}:</b> {String(f.answer ?? "")}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {Array.isArray(detailExtra?.venues) && detailExtra.venues.length > 1 ? (
+                    <div className="md:col-span-2">
+                      <b>Sedes adicionales:</b>{" "}
+                      {(detailExtra.venues as Array<Record<string, unknown>>)
+                        .slice(1)
+                        .map((v) => [String(v.country ?? "").trim(), String(v.city ?? "").trim()].filter(Boolean).join(" - "))
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  ) : null}
                   <div className="md:col-span-2">
                     <b>Precio del servicio:</b> {detailExtra?.price ? `${detailExtra.currency} ${detailExtra.price} / ${detailExtra.pricePeriod === "person" ? "Persona" : "Mes"}` : "Gratis / No especificado"}
                     {detailExtra?.priceNegotiable ? " (Negociable)" : ""}
