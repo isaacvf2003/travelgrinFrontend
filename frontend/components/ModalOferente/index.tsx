@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { Check, CheckCircle2, ChevronDown, FileText, Globe2, ImagePlus, Languages, Link as LinkIcon, Loader2, MapPin, Tag, Upload, UserRound, XCircle } from "lucide-react";
+import { ArrowLeft, Calendar, Check, CheckCircle2, ChevronDown, Eye, FileText, Globe2, HelpCircle, ImagePlus, Languages, Link as LinkIcon, ListChecks, Loader2, MapPin, Phone, Plus, SlidersHorizontal, Sparkles, Star, Tag, Trash2, Upload, UserRound, XCircle } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { useCountry } from "@/app/context/CountryProvider";
 import { RoundedCheckbox } from "../MaterialCheckbox";
@@ -42,11 +42,11 @@ type Props = {
   onPaymentResolved?: (info: { serviceId: string; plan: "featured" | "monthly"; status: "success" | "cancel" | "pending" }) => void;
 };
 type Category = { id: string; description: string; taxonomyType: string; isPrimaryCategory?: boolean; visibleInCard?: boolean; isPublicVisible?: boolean; parentId?: string | null };
-type FilterOptionLite = { value?: string; label?: string; labelI18n?: Record<string, string> | null };
-type FilterGroupLite = { key?: string; label?: string; taxonomyType?: string | null; options?: FilterOptionLite[] };
+type FilterOptionLite = { id?: string; value?: string; label?: string; labelI18n?: Record<string, string> | null; parentId?: string | null };
+type FilterGroupLite = { id?: string; key?: string; label?: string; labelI18n?: Record<string, string> | null; taxonomyType?: string | null; options?: FilterOptionLite[] };
 type SelectOption = { value: string; label: string };
 type SelectOptionGroup = { value: string; label: string; children: SelectOption[] };
-type Step = "basic" | "featured";
+type Step = "basic" | "featured" | "preview";
 type PromoValidationState = {
   applied: boolean;
   code: string;
@@ -550,6 +550,7 @@ type PaymentUiState = {
 const CURRENCY_OPTIONS = ["ARS", "USD", "EUR", "BRL", "CLP", "COP", "MXN", "PEN", "UYU", "JPY"];
 type PriceEntry = { currency: string; amount: string };
 type VenueEntry = { country: string; city: string; mapUrl: string };
+type FaqEntry = { question: string; answer: string };
 type ContactKind = "web" | "email" | "youtube" | "instagram" | "facebook" | "whatsapp" | "cellphone" | "linkedin" | "other";
 type ContactEntry = { kind: ContactKind; url: string; label: string };
 type AiFieldTarget = "description" | "included" | "notIncluded";
@@ -569,8 +570,10 @@ type ProviderFormDraft = {
   destinationAvailabilityCountries: string[];
   languages: string[];
   primaryVenue: VenueEntry;
+  extraVenues?: VenueEntry[];
   description: string;
   website: string;
+  phone?: string;
   email: string;
   acceptedTerms: boolean;
   providerLogo: string;
@@ -581,6 +584,13 @@ type ProviderFormDraft = {
   serviceImageAssets: ImageAsset[];
   serviceImageNames: string[];
   passportCountries: string[];
+  selectedFilterOptionIds?: string[];
+  applicationDeadline?: string;
+  providerDescription?: string;
+  durationSchedule?: string;
+  highlightBenefit?: string;
+  howToStartSteps?: string[];
+  faqs?: FaqEntry[];
   included: string;
   notIncluded: string;
   contactLinks: ContactEntry[];
@@ -1101,13 +1111,26 @@ export default function ModalOferente({
   const [destinationAvailabilityCountries, setDestinationAvailabilityCountries] = useState<string[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
   const [primaryVenue, setPrimaryVenue] = useState<VenueEntry>({ country: "", city: "", mapUrl: "" });
+  const [extraVenues, setExtraVenues] = useState<VenueEntry[]>([]);
   const [description, setDescription] = useState("");
   const [website, setWebsite] = useState("");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState(initialEmail);
   const [emailError, setEmailError] = useState("");
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  const [selectedFilterOptionIds, setSelectedFilterOptionIds] = useState<string[]>([]);
+  const [applicationDeadline, setApplicationDeadline] = useState("");
+  const [providerDescription, setProviderDescription] = useState("");
+  const [durationSchedule, setDurationSchedule] = useState("");
+  const [highlightBenefit, setHighlightBenefit] = useState("");
+  const [howToStartSteps, setHowToStartSteps] = useState<string[]>([]);
+  const [faqs, setFaqs] = useState<FaqEntry[]>([]);
+  const [showBasicFilters, setShowBasicFilters] = useState(false);
+  const [showBasicPassports, setShowBasicPassports] = useState(false);
+  const [showBasicExtras, setShowBasicExtras] = useState(false);
 
   const [providerLogo, setProviderLogo] = useState("");
   const [providerLogoAsset, setProviderLogoAsset] = useState<ImageAsset | null>(null);
@@ -1287,8 +1310,47 @@ export default function ModalOferente({
       city: String(firstVenue?.city ?? mergedInitialData.headquarterCity ?? mergedInitialData.city ?? "").trim(),
       mapUrl: String(firstVenue?.mapUrl ?? mergedInitialData.headquarterMapUrl ?? mergedInitialData.destinationMapUrl ?? "").trim(),
     });
+    const hydratedExtraVenues = Array.isArray(mergedInitialData.venues) && mergedInitialData.venues.length > 1
+      ? mergedInitialData.venues
+          .slice(1)
+          .filter((entry: unknown) => entry && typeof entry === "object")
+          .map((entry: any) => ({
+            country: String(entry.country ?? "").trim(),
+            city: String(entry.city ?? "").trim(),
+            mapUrl: String(entry.mapUrl ?? "").trim(),
+          }))
+          .filter((v: VenueEntry) => v.country || v.city || v.mapUrl)
+      : [];
+    setExtraVenues(hydratedExtraVenues);
     setDescription(String(mergedInitialData.contanos ?? mergedInitialData.description ?? "").trim());
     setWebsite(String(mergedInitialData.website ?? "").trim());
+    setPhone(String(mergedInitialData.phone ?? "").trim());
+    setSelectedFilterOptionIds(
+      Array.isArray(mergedInitialData.filterOptionIds)
+        ? mergedInitialData.filterOptionIds.map((entry: unknown) => String(entry ?? "").trim()).filter(Boolean)
+        : [],
+    );
+    setApplicationDeadline(String(mergedInitialData.applicationDeadline ?? "").trim());
+    setProviderDescription(String(mergedInitialData.providerDescription ?? mergedInitialData.providerInfo ?? "").trim());
+    setDurationSchedule(String(mergedInitialData.durationSchedule ?? "").trim());
+    setHighlightBenefit(String(mergedInitialData.highlightBenefit ?? "").trim());
+    setHowToStartSteps(
+      Array.isArray(mergedInitialData.howToStartSteps)
+        ? mergedInitialData.howToStartSteps.map((entry: unknown) => String(entry ?? "").trim()).filter(Boolean).slice(0, 3)
+        : [],
+    );
+    setFaqs(
+      Array.isArray(mergedInitialData.faqs)
+        ? mergedInitialData.faqs
+            .filter((entry: unknown) => entry && typeof entry === "object")
+            .map((entry: any) => ({
+              question: String(entry.question ?? "").trim(),
+              answer: String(entry.answer ?? "").trim(),
+            }))
+            .filter((entry: FaqEntry) => entry.question || entry.answer)
+            .slice(0, 5)
+        : [],
+    );
     setProviderLogo(String(mergedInitialData.providerLogo ?? "").trim());
     setProviderLogoAsset(mergedInitialData.providerLogoAsset && typeof mergedInitialData.providerLogoAsset === "object" ? mergedInitialData.providerLogoAsset as ImageAsset : null);
     setProviderType(
@@ -1366,7 +1428,7 @@ export default function ModalOferente({
       if (!stored) return;
       const parsed = JSON.parse(stored) as Partial<ProviderFormDraft> | null;
       if (!parsed || parsed.version !== PROVIDER_DRAFT_VERSION) return;
-      setStep(parsed.step === "featured" ? "featured" : "basic");
+      setStep(parsed.step === "featured" || parsed.step === "preview" ? parsed.step : "basic");
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
       setSelectedPaidPlanType(parsed.selectedPaidPlanType === "featured_monthly" ? "featured_monthly" : "featured_120d");
       setPublicationTitle(String(parsed.publicationTitle ?? "").trim());
@@ -1387,8 +1449,34 @@ export default function ModalOferente({
         : { country: "", city: "", mapUrl: "" };
       autoFilledVenueCountryRef.current = nextVenue.country;
       setPrimaryVenue(nextVenue);
+      setExtraVenues(
+        Array.isArray(parsed.extraVenues)
+          ? parsed.extraVenues
+              .filter((entry) => entry && typeof entry === "object")
+              .map((entry) => ({
+                country: String(entry?.country ?? "").trim(),
+                city: String(entry?.city ?? "").trim(),
+                mapUrl: String(entry?.mapUrl ?? "").trim(),
+              }))
+          : [],
+      );
       setDescription(String(parsed.description ?? "").trim());
       setWebsite(String(parsed.website ?? "").trim());
+      setPhone(String(parsed.phone ?? "").trim());
+      setSelectedFilterOptionIds(Array.isArray(parsed.selectedFilterOptionIds) ? parsed.selectedFilterOptionIds.map((entry) => String(entry ?? "").trim()).filter(Boolean) : []);
+      setApplicationDeadline(String(parsed.applicationDeadline ?? "").trim());
+      setProviderDescription(String(parsed.providerDescription ?? "").trim());
+      setDurationSchedule(String(parsed.durationSchedule ?? "").trim());
+      setHighlightBenefit(String(parsed.highlightBenefit ?? "").trim());
+      setHowToStartSteps(Array.isArray(parsed.howToStartSteps) ? parsed.howToStartSteps.map((entry) => String(entry ?? "").trim()).slice(0, 3) : []);
+      setFaqs(
+        Array.isArray(parsed.faqs)
+          ? parsed.faqs
+              .filter((entry) => entry && typeof entry === "object")
+              .map((entry) => ({ question: String(entry?.question ?? "").trim(), answer: String(entry?.answer ?? "").trim() }))
+              .slice(0, 5)
+          : [],
+      );
       if (!lockEmail) setEmail(String(parsed.email ?? initialEmail ?? "").trim());
       setAcceptedTerms(Boolean(parsed.acceptedTerms));
       setProviderLogo(String(parsed.providerLogo ?? "").trim());
@@ -1436,8 +1524,10 @@ export default function ModalOferente({
       destinationAvailabilityCountries,
       languages,
       primaryVenue,
+      extraVenues,
       description,
       website,
+      phone,
       email,
       acceptedTerms,
       providerLogo,
@@ -1448,6 +1538,13 @@ export default function ModalOferente({
       serviceImageAssets,
       serviceImageNames,
       passportCountries,
+      selectedFilterOptionIds,
+      applicationDeadline,
+      providerDescription,
+      durationSchedule,
+      highlightBenefit,
+      howToStartSteps,
+      faqs,
       included,
       notIncluded,
       contactLinks,
@@ -1461,13 +1558,19 @@ export default function ModalOferente({
     } catch {}
   }, [
     acceptedTerms,
+    applicationDeadline,
     contactLinks,
     description,
     destinationAvailabilityCountries,
     destinationAvailabilityMode,
     destinationCountry,
     draftStorageKey,
+    durationSchedule,
     email,
+    extraVenues,
+    faqs,
+    highlightBenefit,
+    howToStartSteps,
     included,
     isIntermediario,
     isOfrezco,
@@ -1475,17 +1578,20 @@ export default function ModalOferente({
     mounted,
     notIncluded,
     passportCountries,
+    phone,
     priceEntries,
     priceNegotiable,
     pricePeriod,
     profileName,
     promoCode,
     proposalCategories,
+    providerDescription,
     providerLogo,
     providerLogoAsset,
     providerLogoName,
     providerType,
     primaryVenue,
+    selectedFilterOptionIds,
     selectedPaidPlanType,
     selectedPlan,
     publicationTitle,
@@ -2218,6 +2324,74 @@ export default function ModalOferente({
     }
   };
 
+  const selectableFilterGroups = useMemo(() => {
+    return filterGroups
+      .filter((group) => {
+        const keyNorm = normalize(String(group.key ?? ""));
+        const taxNorm = normalize(String(group.taxonomyType ?? ""));
+        const labelNorm = normalize(String(group.label ?? ""));
+        if (["price", "precio", "category", "categoria", "prestacion", "prestaciones"].includes(keyNorm)) return false;
+        if (["categoria", "prestacion", "prestaciones"].includes(taxNorm)) return false;
+        if (labelNorm === "categoria" || labelNorm === "categorias" || labelNorm === "prestaciones") return false;
+        return Array.isArray(group.options) && group.options.some((opt) => Boolean(String(opt.id ?? "").trim()));
+      })
+      .map((group) => {
+        const i18n = group.labelI18n && typeof group.labelI18n === "object" ? group.labelI18n : null;
+        const localizedLabel = String((i18n && i18n[locale]) || group.label || group.key || "").trim();
+        const options = (group.options ?? [])
+          .filter((opt) => Boolean(String(opt.id ?? "").trim()))
+          .map((opt) => {
+            const optI18n = opt.labelI18n && typeof opt.labelI18n === "object" ? opt.labelI18n : null;
+            return {
+              id: String(opt.id ?? "").trim(),
+              value: String(opt.value ?? "").trim(),
+              label: String((optI18n && optI18n[locale]) || opt.label || opt.value || "").trim(),
+            };
+          })
+          .filter((opt) => opt.id && opt.label);
+        return {
+          id: String(group.id ?? group.key ?? localizedLabel),
+          key: String(group.key ?? ""),
+          taxonomyType: String(group.taxonomyType ?? ""),
+          label: localizedLabel,
+          options,
+        };
+      })
+      .filter((group) => group.options.length > 0);
+  }, [filterGroups, locale]);
+
+  const toggleFilterOption = useCallback((optionId: string) => {
+    setSelectedFilterOptionIds((prev) =>
+      prev.includes(optionId) ? prev.filter((id) => id !== optionId) : [...prev, optionId],
+    );
+  }, []);
+
+  const selectedFilterSummary = useMemo(() => {
+    const selectedSet = new Set(selectedFilterOptionIds);
+    const byGroup: Record<string, string[]> = {};
+    const modalities: string[] = [];
+    const activities: string[] = [];
+    const flatLabels: string[] = [];
+
+    for (const group of selectableFilterGroups) {
+      const picked = group.options.filter((opt) => selectedSet.has(opt.id));
+      if (!picked.length) continue;
+      const labels = picked.map((opt) => opt.label);
+      byGroup[group.label] = labels;
+      flatLabels.push(...labels);
+      const groupSignature = normalize(`${group.key} ${group.taxonomyType} ${group.label}`);
+      if (groupSignature.includes("modalid")) modalities.push(...labels);
+      if (groupSignature.includes("activid") || groupSignature.includes("solucion")) activities.push(...labels);
+    }
+
+    return {
+      byGroup,
+      modalities: Array.from(new Set(modalities)),
+      activities: Array.from(new Set(activities)),
+      flatLabels: Array.from(new Set(flatLabels)),
+    };
+  }, [selectableFilterGroups, selectedFilterOptionIds]);
+
   const buildPayload = (
     publicationPlan: "basic_free" | "featured" | "monthly",
     activePromo = promoValidation,
@@ -2227,7 +2401,18 @@ export default function ModalOferente({
       city: primaryVenue.city.trim(),
       mapUrl: primaryVenue.mapUrl.trim(),
     };
-    const venueEntries = cleanVenue.country || cleanVenue.city || cleanVenue.mapUrl ? [cleanVenue] : [];
+    const cleanExtraVenues = extraVenues
+      .map((entry) => ({
+        country: entry.country.trim(),
+        city: entry.city.trim(),
+        mapUrl: entry.mapUrl.trim(),
+      }))
+      .filter((entry) => entry.country || entry.city || entry.mapUrl);
+    const venueEntries = [
+      ...(cleanVenue.country || cleanVenue.city || cleanVenue.mapUrl ? [cleanVenue] : []),
+      ...(publicationPlan === "basic_free" ? [] : cleanExtraVenues),
+    ];
+    const cleanPhone = phone.trim();
     const socialLinksDetailed = contactLinks
       .map((entry) => ({
         kind: entry.kind,
@@ -2253,6 +2438,12 @@ export default function ModalOferente({
     const effectivePlanDurationDays = isPromoValid && activePromo.durationDays
       ? activePromo.durationDays
       : (featured120PlanPricing.durationDays || 120);
+    const maxImagesForPlan = isPaidPlan ? 5 : 1;
+    const cleanSteps = howToStartSteps.map((entry) => entry.trim()).filter(Boolean).slice(0, 3);
+    const cleanFaqs = faqs
+      .map((entry) => ({ question: entry.question.trim(), answer: entry.answer.trim() }))
+      .filter((entry) => entry.question || entry.answer)
+      .slice(0, 5);
 
     return {
       taxonomyType: "oferente",
@@ -2260,12 +2451,16 @@ export default function ModalOferente({
       publicationPlan,
       publicationTitle: publicationTitle.trim(),
       name: profileName.trim(),
-      phone: "",
+      phone: cleanPhone,
+      whatsappLink: cleanPhone,
       email,
       typeProfile: providerType ? [providerType] : [],
       category: proposalCategories,
-      activity: [],
-      modality: [],
+      activity: selectedFilterSummary.activities,
+      modality: selectedFilterSummary.modalities,
+      filterOptionIds: selectedFilterOptionIds,
+      filterOptionLabels: selectedFilterSummary.byGroup,
+      applicationDeadline: applicationDeadline.trim(),
       languages,
       isOfrezco,
       isIntermediario,
@@ -2281,17 +2476,22 @@ export default function ModalOferente({
       receivingCountries: passportCountries,
       contanos: description.slice(0, 500),
       website,
-      images: serviceImages,
-      imageAssets: serviceImageAssets,
-      providerLogo,
-      providerLogoAsset,
-      included,
-      notIncluded,
+      images: serviceImages.slice(0, maxImagesForPlan),
+      imageAssets: serviceImageAssets.slice(0, maxImagesForPlan),
+      providerLogo: isPaidPlan ? providerLogo : "",
+      providerLogoAsset: isPaidPlan ? providerLogoAsset : null,
+      included: isPaidPlan ? included : "",
+      notIncluded: isPaidPlan ? notIncluded : "",
+      providerDescription: isPaidPlan ? providerDescription.trim() : "",
+      durationSchedule: isPaidPlan ? durationSchedule.trim() : "",
+      highlightBenefit: isPaidPlan ? highlightBenefit.trim() : "",
+      howToStartSteps: isPaidPlan ? cleanSteps : [],
+      faqs: isPaidPlan ? cleanFaqs : [],
       socialLinks,
       socialLinksDetailed,
       price: primaryPrice.amount,
       currency: primaryPrice.currency,
-      priceByCurrency: cleanPrices,
+      priceByCurrency: isPaidPlan ? cleanPrices : (primaryPrice.amount ? [primaryPrice] : []),
       priceNegotiable,
       pricePeriod,
       promoCode: activePromo.code || promoCode,
@@ -2539,6 +2739,42 @@ export default function ModalOferente({
     setFeaturedTypeFocusKey((prev) => prev + 1);
   };
 
+  const goPreview = async () => {
+    if (isLoading) return;
+    if (!validateBasic()) return;
+    if (!validateFeatured()) return;
+    if (!turnstileToken) {
+      toast.error(mt("oferente_turnstile_required"));
+      return;
+    }
+    if (promoCode.trim() && (!promoValidation.applied || promoValidation.code !== promoCode.trim().toUpperCase())) {
+      const result = await applyPromoCode();
+      if (!result.valid) return;
+    }
+    setPaymentUi({ status: "idle" });
+    setStep("preview");
+    window.requestAnimationFrame(() => {
+      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  };
+
+  const handleBasicCoverUpload = async (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error(mt("oferente_toast_imagen_valida"));
+      return;
+    }
+    try {
+      const optimized = await fileToCompressedImageAsset(file);
+      const nextName = file.name.replace(/\.[^.]+$/, ".webp");
+      setServiceImages((prev) => [optimized.url, ...prev.slice(1)]);
+      setServiceImageAssets((prev) => [optimized, ...prev.slice(1)]);
+      setServiceImageNames((prev) => [nextName, ...prev.slice(1)]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : mt("oferente_toast_comprimir_imagenes"));
+    }
+  };
+
   useEffect(() => {
     setSelectedPlan(initialPlan);
   }, [initialPlan]);
@@ -2714,6 +2950,236 @@ export default function ModalOferente({
         <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")} />
       </div>
 
+      {selectableFilterGroups.length > 0 ? (
+        <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+          <button
+            type="button"
+            onClick={() => setShowBasicFilters((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#EAF9FB] text-[#0B8FA3]">
+                <SlidersHorizontal className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-[#273166]">¿Cómo encaja tu propuesta? (Filtros del buscador)</p>
+                <p className="text-xs text-slate-500">Ayuda a que los viajeros y el buscador IA te encuentren mejor.</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {selectedFilterOptionIds.length > 0 ? (
+                <span className="rounded-full bg-[#EAF9FB] px-2.5 py-1 text-xs font-bold text-[#007D92]">
+                  {selectedFilterOptionIds.length} elegidos
+                </span>
+              ) : (
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-500">
+                  Opcional
+                </span>
+              )}
+              <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${showBasicFilters ? "rotate-180" : ""}`} />
+            </div>
+          </button>
+
+          {showBasicFilters ? (
+            <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+              {selectableFilterGroups.map((group) => (
+                <div key={group.id}>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#273166]/80">{group.label}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {group.options.map((opt) => {
+                      const active = selectedFilterOptionIds.includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => toggleFilterOption(opt.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                            active
+                              ? "border-[#00A9C6] bg-[#00A9C6] text-white shadow-sm"
+                              : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-[#00A9C6]/50 hover:bg-[#EAF9FB]/60"
+                          }`}
+                        >
+                          {active ? <Check className="h-3.5 w-3.5" /> : null}
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <button
+          type="button"
+          onClick={() => setShowBasicExtras((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-3 text-left"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#EAF9FB] text-[#0B8FA3]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-[#273166]">Precio, portada, pasaportes y contacto</p>
+              <p className="text-xs text-slate-500">Completá estos datos opcionales para que tu publicación se vea más completa.</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {(priceEntries[0]?.amount.trim() || priceNegotiable || serviceImages.length > 0 || phone.trim() || passportCountries.length > 0 || applicationDeadline) ? (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                Completado
+              </span>
+            ) : (
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-500">
+                Opcional
+              </span>
+            )}
+            <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform ${showBasicExtras ? "rotate-180" : ""}`} />
+          </div>
+        </button>
+
+        {showBasicExtras ? (
+          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="relative">
+                <label className="mb-1 block text-xs font-semibold text-[#273166]">WhatsApp o teléfono (opcional)</label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]" />
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                    placeholder="+54 9 11 ..."
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#273166]">Fecha límite de postulación (opcional)</label>
+                <div className="relative">
+                  <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]" />
+                  <input
+                    type="date"
+                    value={applicationDeadline}
+                    onChange={(e) => setApplicationDeadline(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                    style={{ colorScheme: "light" }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+              <label className="mb-2 block text-xs font-semibold text-[#273166]">Precio orientativo (en Destacado podés sumar varias monedas)</label>
+              <div className="grid grid-cols-[100px_1fr] gap-2 sm:grid-cols-[100px_1fr_140px]">
+                <select
+                  value={priceEntries[0]?.currency ?? "USD"}
+                  onChange={(e) => setPriceEntries((prev) => [{ currency: e.target.value, amount: prev[0]?.amount ?? "" }, ...prev.slice(1)])}
+                  disabled={priceNegotiable}
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100"
+                >
+                  {CURRENCY_OPTIONS.map((currency) => (
+                    <option key={currency} value={currency}>{currency}</option>
+                  ))}
+                </select>
+                <input
+                  value={priceEntries[0]?.amount ?? ""}
+                  onChange={(e) => setPriceEntries((prev) => [{ currency: prev[0]?.currency || "USD", amount: e.target.value }, ...prev.slice(1)])}
+                  disabled={priceNegotiable}
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100"
+                  placeholder={mt("oferente_monto")}
+                />
+                <select
+                  value={pricePeriod}
+                  onChange={(e) => setPricePeriod(e.target.value)}
+                  className="col-span-2 h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 sm:col-span-1"
+                >
+                  <option value="month">{mt("oferente_periodo_mes")}</option>
+                  <option value="week">{mt("oferente_periodo_semana")}</option>
+                  <option value="day">{mt("oferente_periodo_dia")}</option>
+                  <option value="year">{mt("oferente_periodo_anio")}</option>
+                  <option value="once">{mt("oferente_periodo_unico")}</option>
+                </select>
+              </div>
+              <label className="mt-2.5 flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input type="checkbox" checked={priceNegotiable} onChange={(e) => setPriceNegotiable(e.target.checked)} className="h-4 w-4 accent-[#00A9C6]" />
+                <span>A convenir</span>
+              </label>
+            </div>
+
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-[#273166]">Imagen de portada (1 foto en plan Gratis)</p>
+                  <p className="text-[11px] text-slate-500">Si pasás a Destacado vas a poder cargar hasta 5 imágenes y tu logo.</p>
+                </div>
+                <input
+                  id="basic-cover-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => { void handleBasicCoverUpload(event.target.files?.[0] ?? null); event.currentTarget.value = ""; }}
+                  className="sr-only"
+                />
+                <label htmlFor="basic-cover-upload" className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#EAF9FB] px-3 py-1.5 text-xs font-bold text-[#007D92] transition hover:bg-[#D8F3F0]">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {serviceImages[0] ? "Cambiar foto" : "Subir foto"}
+                </label>
+              </div>
+              {serviceImages[0] ? (
+                <div className="mt-2.5 flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={serviceImages[0]} alt="Portada" className="h-14 w-20 rounded-xl border border-slate-200 object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-medium text-slate-700">{serviceImageNames[0] || "Imagen cargada"}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServiceImages((prev) => prev.slice(1));
+                        setServiceImageAssets((prev) => prev.slice(1));
+                        setServiceImageNames((prev) => prev.slice(1));
+                      }}
+                      className="mt-1 text-xs font-semibold text-rose-600 hover:underline"
+                    >
+                      Quitar imagen
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+              <button
+                type="button"
+                onClick={() => setShowBasicPassports((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div>
+                  <p className="text-xs font-semibold text-[#273166]">{mt("oferente_pasaportes_label")}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {passportCountries.length > 0
+                      ? `Solo para ${passportCountries.length} pasaporte(s): ${passportCountries.slice(0, 3).join(", ")}${passportCountries.length > 3 ? "..." : ""}`
+                      : "Actualmente visible para todos los pasaportes"}
+                  </p>
+                </div>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${showBasicPassports ? "rotate-180" : ""}`} />
+              </button>
+              {showBasicPassports ? (
+                <div className="mt-3">
+                  <CountryMultiSelect
+                    label=""
+                    selected={passportCountries}
+                    onChange={setPassportCountries}
+                    placeholder={mt("oferente_pasaportes_placeholder")}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       <label className={`flex items-center gap-3 rounded-xl bg-white/80 p-3 text-sm shadow-sm ${isEmptyTerms ? "text-red-600 ring-1 ring-red-300" : "text-[#273166]"}`}>
         <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="h-4 w-4 rounded border-gray-300 accent-[#00A9C6]" />
         <Link href="/term-condicion" target="_blank" className="font-medium underline decoration-[#00A9C6]/50 underline-offset-4 hover:text-[#00A9C6]" onClick={(event) => event.stopPropagation()}>
@@ -2826,7 +3292,19 @@ export default function ModalOferente({
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-        <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
+          {extraVenues.length < 4 ? (
+            <button
+              type="button"
+              onClick={() => setExtraVenues((prev) => [...prev, { country: primaryVenue.country || destinationCountry || "", city: "", mapUrl: "" }])}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#007D92] transition hover:bg-[#EAF9FB]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Agregar otra sede
+            </button>
+          ) : null}
+        </div>
         <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3">
           <div style={{ position: "relative", zIndex: 9999995 }}>
             <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_pais_sede")}</label>
@@ -2863,6 +3341,40 @@ export default function ModalOferente({
             </div>
           </div>
         </div>
+        {extraVenues.length > 0 ? (
+          <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-3">
+            <p className="text-xs font-semibold text-[#273166]">Sedes adicionales</p>
+            {extraVenues.map((venue, idx) => (
+              <div key={`extra-venue-${idx}`} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 md:grid-cols-[1fr_1fr_1fr_auto]">
+                <input
+                  value={venue.country}
+                  onChange={(e) => setExtraVenues((prev) => prev.map((item, i) => i === idx ? { ...item, country: e.target.value } : item))}
+                  placeholder="País"
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+                <input
+                  value={venue.city}
+                  onChange={(e) => setExtraVenues((prev) => prev.map((item, i) => i === idx ? { ...item, city: e.target.value } : item))}
+                  placeholder="Ciudad"
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+                <input
+                  value={venue.mapUrl}
+                  onChange={(e) => setExtraVenues((prev) => prev.map((item, i) => i === idx ? { ...item, mapUrl: e.target.value } : item))}
+                  placeholder="URL de Google Maps"
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+                <button
+                  type="button"
+                  onClick={() => setExtraVenues((prev) => prev.filter((_, i) => i !== idx))}
+                  className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-xs text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <p className="mt-3 text-xs text-slate-500">{mt("oferente_sede_helper")}</p>
       </div>
 
@@ -2954,7 +3466,141 @@ export default function ModalOferente({
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[21rem]">
+      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)] space-y-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4 text-[#0B8FA3]" />
+          <label className="text-sm font-semibold text-[#273166]">Sobre tu marca y detalles clave (opcional)</label>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-600">Sobre el oferente / trayectoria o respaldo</label>
+          <textarea
+            value={providerDescription}
+            onChange={(e) => setProviderDescription(e.target.value.slice(0, 600))}
+            rows={3}
+            placeholder="Contá brevemente quiénes son, años de experiencia, acreditaciones o por qué elegirlos..."
+            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+          />
+          <p className="mt-1 text-right text-[11px] text-slate-400">{providerDescription.length}/600</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Duración y fechas de inicio</label>
+            <input
+              value={durationSchedule}
+              onChange={(e) => setDurationSchedule(e.target.value.slice(0, 200))}
+              placeholder="Ej: Todo el año · Duración 3 a 6 meses"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Beneficio o diferencial destacado</label>
+            <input
+              value={highlightBenefit}
+              onChange={(e) => setHighlightBenefit(e.target.value.slice(0, 200))}
+              placeholder="Ej: Primera asesoría bonificada / 15% comunidad TravelGrin"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ListChecks className="h-4 w-4 text-[#0B8FA3]" />
+            <label className="text-sm font-semibold text-[#273166]">Cómo empezar (hasta 3 pasos · opcional)</label>
+          </div>
+          {howToStartSteps.length < 3 ? (
+            <button
+              type="button"
+              onClick={() => setHowToStartSteps((prev) => [...prev, ""])}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#007D92] transition hover:bg-[#EAF9FB]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Agregar paso
+            </button>
+          ) : null}
+        </div>
+        {howToStartSteps.length > 0 ? (
+          <div className="mt-3 space-y-2">
+            {howToStartSteps.map((stepText, idx) => (
+              <div key={`how-step-${idx}`} className="flex items-center gap-2">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#EAF9FB] text-xs font-bold text-[#007D92]">
+                  {idx + 1}
+                </span>
+                <input
+                  value={stepText}
+                  onChange={(e) => setHowToStartSteps((prev) => prev.map((item, i) => i === idx ? e.target.value.slice(0, 220) : item))}
+                  placeholder={idx === 0 ? "Ej: Escribinos y contanos tu destino" : idx === 1 ? "Ej: Evaluamos tu perfil y requisitos" : "Ej: Confirmás tu vacante y comenzás"}
+                  className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+                <button
+                  type="button"
+                  onClick={() => setHowToStartSteps((prev) => prev.filter((_, i) => i !== idx))}
+                  className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 px-2.5 text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">Ayuda al viajero a entender rápidamente cuál es el proceso para contratarte o postularse.</p>
+        )}
+      </div>
+
+      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HelpCircle className="h-4 w-4 text-[#0B8FA3]" />
+            <label className="text-sm font-semibold text-[#273166]">Preguntas frecuentes (hasta 5 · opcional)</label>
+          </div>
+          {faqs.length < 5 ? (
+            <button
+              type="button"
+              onClick={() => setFaqs((prev) => [...prev, { question: "", answer: "" }])}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#007D92] transition hover:bg-[#EAF9FB]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Agregar pregunta
+            </button>
+          ) : null}
+        </div>
+        {faqs.length > 0 ? (
+          <div className="mt-3 space-y-2.5">
+            {faqs.map((faq, idx) => (
+              <div key={`faq-entry-${idx}`} className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    value={faq.question}
+                    onChange={(e) => setFaqs((prev) => prev.map((item, i) => i === idx ? { ...item, question: e.target.value.slice(0, 180) } : item))}
+                    placeholder={`Pregunta ${idx + 1} (ej: ¿Necesito visa previa?)`}
+                    className="h-10 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFaqs((prev) => prev.filter((_, i) => i !== idx))}
+                    className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <textarea
+                  value={faq.answer}
+                  onChange={(e) => setFaqs((prev) => prev.map((item, i) => i === idx ? { ...item, answer: e.target.value.slice(0, 450) } : item))}
+                  rows={2}
+                  placeholder="Respuesta clara y concisa..."
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">Se muestran en tu publicación destacada y ayudan al asistente IA a responder consultas de viajeros.</p>
+        )}
+      </div>
+
+      <div className="mx-auto w-full max-w-[23rem]">
         <PlanCard
           title={paidPlanTitle}
           tone="featured"
@@ -2963,20 +3609,8 @@ export default function ModalOferente({
           showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
           priceCaption={`Moneda: ${effectivePlanPricing.currency}`}
           items={featuredItems}
-          buttonLabel={
-            isLoading
-              ? t("guardando")
-              : isPublicationChangeRequestMode
-                ? mt("oferente_solicitar_cambios")
-                : resumeMode
-                  ? resumeSubmitLabel
-                  : ((promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0)
-                    ? mt("oferente_publicar_destacado_gratis")
-                    : selectedPlan === "monthly"
-                      ? monthlySubmitLabel
-                      : mt("oferente_publicar_destacado")
-          }
-          onClick={() => submit(selectedPlan === "monthly" ? "monthly" : "featured")}
+          buttonLabel="Ver vista previa antes de continuar"
+          onClick={() => { void goPreview(); }}
           disabled={isLoading || isPaymentBusy || !turnstileToken}
           showPromo
           promoCode={promoCode}
@@ -2993,6 +3627,323 @@ export default function ModalOferente({
     </>
   );
 
+  const previewPeriodLabel =
+    pricePeriod === "week"
+      ? mt("oferente_periodo_semana")
+      : pricePeriod === "day"
+        ? mt("oferente_periodo_dia")
+        : pricePeriod === "year"
+          ? mt("oferente_periodo_anio")
+          : pricePeriod === "once"
+            ? mt("oferente_periodo_unico")
+            : mt("oferente_periodo_mes");
+
+  const previewCleanPrices = priceNegotiable
+    ? []
+    : priceEntries.filter((entry) => entry.currency && entry.amount.trim());
+  const previewAllVenues = [
+    ...(primaryVenue.country.trim() || primaryVenue.city.trim() || primaryVenue.mapUrl.trim() ? [primaryVenue] : []),
+    ...extraVenues.filter((v) => v.country.trim() || v.city.trim() || v.mapUrl.trim()),
+  ];
+  const previewCleanLinks = contactLinks.filter((entry) => entry.url.trim());
+  const previewCleanSteps = howToStartSteps.map((s) => s.trim()).filter(Boolean);
+  const previewCleanFaqs = faqs.filter((f) => f.question.trim() || f.answer.trim());
+  const isZeroAmountPreview = (promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0;
+  const previewConfirmButtonLabel = isLoading
+    ? t("guardando")
+    : isPublicationChangeRequestMode
+      ? mt("oferente_solicitar_cambios")
+      : resumeMode
+        ? resumeSubmitLabel
+        : isZeroAmountPreview
+          ? mt("oferente_publicar_destacado_gratis")
+          : selectedPlan === "monthly"
+            ? `Confirmar y ${monthlySubmitLabel.toLowerCase()}`
+            : "Confirmar y pasar al pago";
+
+  const previewStep = (
+    <>
+      <div className="flex items-start gap-3 rounded-2xl border border-[#BFEAF3] bg-[#EAF9FB]/85 p-4 text-sm text-[#1D3B58]">
+        <Eye className="mt-0.5 h-5 w-5 shrink-0 text-[#0B8FA3]" />
+        <div>
+          <p className="font-bold text-[#273166]">Vista previa de tu publicación destacada</p>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Revisá toda la información que cargaste antes de confirmar y pasar al pago. Si querés ajustar algo, podés volver atrás sin perder ningún dato.
+          </p>
+        </div>
+      </div>
+
+      {/* Mini vista previa de la tarjeta en el buscador */}
+      <div className="overflow-hidden rounded-2xl border border-[#BFEAF3] bg-white shadow-[0_12px_36px_rgba(8,217,189,0.16)]">
+        <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-[#0B8FA3]">
+          Así se verá tu tarjeta en TravelGrin
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr]">
+          <div className="relative h-44 bg-gradient-to-br from-[#EAF9FB] to-[#D8F3F0] sm:h-full">
+            {serviceImages[0] ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={serviceImages[0]} alt={publicationTitle || "Portada"} className="h-full w-full object-cover" />
+            ) : (
+              <div className="grid h-full w-full place-items-center text-xs font-medium text-[#0B8FA3]">Sin imagen de portada</div>
+            )}
+            <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-amber-950 shadow-sm">
+              <Star className="h-3 w-3 fill-amber-950" /> Destacada
+            </span>
+          </div>
+          <div className="flex flex-col justify-between gap-3 p-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                {providerLogo ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={providerLogo} alt={profileName} className="h-7 w-7 rounded-full border border-slate-200 object-cover" />
+                ) : null}
+                <span className="text-xs font-semibold text-slate-500">{profileName || "Tu marca"}</span>
+                {providerType ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{providerType}</span>
+                ) : null}
+              </div>
+              <h3 className="text-base font-bold leading-snug text-[#273166]">{publicationTitle || "Título de tu publicación"}</h3>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF9FB] px-2.5 py-0.5 font-medium text-[#007D92]">
+                  <MapPin className="h-3 w-3" />
+                  {destinationCountry || primaryVenue.country || "Destino"}
+                  {primaryVenue.city ? `, ${primaryVenue.city}` : ""}
+                </span>
+                {proposalCategories.slice(0, 2).map((cat) => (
+                  <span key={cat} className="rounded-full bg-cyan-50 px-2.5 py-0.5 font-medium text-cyan-800">{cat}</span>
+                ))}
+              </div>
+              {selectedFilterSummary.flatLabels.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {selectedFilterSummary.flatLabels.slice(0, 5).map((label) => (
+                    <span key={label} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600">
+                      {label}
+                    </span>
+                  ))}
+                  {selectedFilterSummary.flatLabels.length > 5 ? (
+                    <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-500">
+                      +{selectedFilterSummary.flatLabels.length - 5} más
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+              <div className="text-sm font-bold text-[#273166]">
+                {priceNegotiable || !previewCleanPrices.length
+                  ? "A convenir"
+                  : `${previewCleanPrices[0].currency} ${previewCleanPrices[0].amount} · ${previewPeriodLabel}`}
+              </div>
+              {languages.length > 0 ? (
+                <span className="text-xs text-slate-500">Idiomas: {languages.join(", ")}</span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Resumen completo y ordenado */}
+      <div className="space-y-4 rounded-2xl bg-white p-5 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <h4 className="text-sm font-bold text-[#273166]">Resumen completo de lo que cargaste</h4>
+
+        <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50/80 p-3.5 text-xs sm:grid-cols-2">
+          <div><span className="font-semibold text-slate-500">Título:</span> <p className="mt-0.5 font-medium text-slate-900">{publicationTitle || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Marca / Oferente:</span> <p className="mt-0.5 font-medium text-slate-900">{profileName || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Categorías:</span> <p className="mt-0.5 font-medium text-slate-900">{proposalCategories.join(", ") || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Rol:</span> <p className="mt-0.5 font-medium text-slate-900">{isOfrezco ? t("ofrezco_directamente") : isIntermediario ? t("intermediario") : "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">País destino:</span> <p className="mt-0.5 font-medium text-slate-900">{destinationCountry || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Idiomas:</span> <p className="mt-0.5 font-medium text-slate-900">{languages.join(", ") || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Pasaportes admitidos:</span> <p className="mt-0.5 font-medium text-slate-900">{passportCountries.length ? passportCountries.join(", ") : "Todos los pasaportes"}</p></div>
+          <div><span className="font-semibold text-slate-500">Email de contacto:</span> <p className="mt-0.5 font-medium text-slate-900">{email || "-"}</p></div>
+          <div><span className="font-semibold text-slate-500">Web / Red principal:</span> <p className="mt-0.5 break-all font-medium text-slate-900">{website || "-"}</p></div>
+          {phone.trim() ? <div><span className="font-semibold text-slate-500">WhatsApp / Teléfono:</span> <p className="mt-0.5 font-medium text-slate-900">{phone}</p></div> : null}
+          {applicationDeadline ? <div><span className="font-semibold text-slate-500">Fecha límite:</span> <p className="mt-0.5 font-medium text-slate-900">{applicationDeadline}</p></div> : null}
+          {providerType ? <div><span className="font-semibold text-slate-500">Tipo de perfil:</span> <p className="mt-0.5 font-medium text-slate-900">{providerType}</p></div> : null}
+        </div>
+
+        {Object.keys(selectedFilterSummary.byGroup).length > 0 ? (
+          <div className="border-t border-slate-100 pt-3">
+            <p className="mb-2 text-xs font-bold text-[#273166]">Filtros seleccionados</p>
+            <div className="space-y-1.5 text-xs">
+              {Object.entries(selectedFilterSummary.byGroup).map(([groupName, labels]) => (
+                <div key={groupName} className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-slate-600">{groupName}:</span>
+                  {labels.map((label) => (
+                    <span key={label} className="rounded-full bg-[#EAF9FB] px-2.5 py-0.5 font-medium text-[#007D92]">{label}</span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {previewAllVenues.length > 0 ? (
+          <div className="border-t border-slate-100 pt-3 text-xs">
+            <p className="mb-1.5 font-bold text-[#273166]">Sedes ({previewAllVenues.length})</p>
+            <ul className="space-y-1 text-slate-700">
+              {previewAllVenues.map((v, idx) => (
+                <li key={`prev-venue-${idx}`} className="flex flex-wrap items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#0B8FA3]" />
+                  <span>{[v.country, v.city].filter(Boolean).join(" · ") || "Sede"}</span>
+                  {v.mapUrl ? <span className="truncate text-[11px] text-[#007D92]">({v.mapUrl})</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="space-y-2.5 border-t border-slate-100 pt-3 text-xs">
+          <div>
+            <p className="font-bold text-[#273166]">Descripción</p>
+            <p className="mt-1 whitespace-pre-line text-slate-700">{description || "-"}</p>
+          </div>
+          {included.trim() ? (
+            <div>
+              <p className="font-bold text-[#273166]">Qué incluye</p>
+              <p className="mt-1 whitespace-pre-line text-slate-700">{included}</p>
+            </div>
+          ) : null}
+          {notIncluded.trim() ? (
+            <div>
+              <p className="font-bold text-[#273166]">Qué no incluye / A tener en cuenta</p>
+              <p className="mt-1 whitespace-pre-line text-slate-700">{notIncluded}</p>
+            </div>
+          ) : null}
+          {providerDescription.trim() ? (
+            <div>
+              <p className="font-bold text-[#273166]">Sobre el oferente</p>
+              <p className="mt-1 whitespace-pre-line text-slate-700">{providerDescription}</p>
+            </div>
+          ) : null}
+          {durationSchedule.trim() ? (
+            <div>
+              <p className="font-bold text-[#273166]">Duración y fechas</p>
+              <p className="mt-0.5 text-slate-700">{durationSchedule}</p>
+            </div>
+          ) : null}
+          {highlightBenefit.trim() ? (
+            <div>
+              <p className="font-bold text-[#273166]">Beneficio diferencial</p>
+              <p className="mt-0.5 text-slate-700">{highlightBenefit}</p>
+            </div>
+          ) : null}
+        </div>
+
+        {previewCleanSteps.length > 0 ? (
+          <div className="border-t border-slate-100 pt-3 text-xs">
+            <p className="mb-1.5 font-bold text-[#273166]">Cómo empezar</p>
+            <ol className="space-y-1.5 text-slate-700">
+              {previewCleanSteps.map((st, idx) => (
+                <li key={`prev-step-${idx}`} className="flex items-start gap-2">
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#EAF9FB] text-[11px] font-bold text-[#007D92]">{idx + 1}</span>
+                  <span>{st}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+
+        {previewCleanFaqs.length > 0 ? (
+          <div className="border-t border-slate-100 pt-3 text-xs">
+            <p className="mb-1.5 font-bold text-[#273166]">Preguntas frecuentes ({previewCleanFaqs.length})</p>
+            <div className="space-y-2">
+              {previewCleanFaqs.map((f, idx) => (
+                <div key={`prev-faq-${idx}`} className="rounded-xl bg-slate-50 p-2.5">
+                  <p className="font-semibold text-[#273166]">{f.question || `Pregunta ${idx + 1}`}</p>
+                  {f.answer ? <p className="mt-0.5 text-slate-600">{f.answer}</p> : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
+          <div>
+            <p className="font-bold text-[#273166]">Precios</p>
+            {priceNegotiable || !previewCleanPrices.length ? (
+              <p className="mt-1 text-slate-700">A convenir ({previewPeriodLabel})</p>
+            ) : (
+              <ul className="mt-1 space-y-0.5 text-slate-700">
+                {previewCleanPrices.map((p, idx) => (
+                  <li key={`prev-price-${idx}`}>{p.currency} {p.amount} · {previewPeriodLabel}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div>
+            <p className="font-bold text-[#273166]">Links de contacto ({previewCleanLinks.length})</p>
+            {previewCleanLinks.length ? (
+              <ul className="mt-1 space-y-0.5 text-slate-700">
+                {previewCleanLinks.map((lnk, idx) => (
+                  <li key={`prev-link-${idx}`} className="truncate"><span className="font-semibold uppercase">{lnk.kind}:</span> {lnk.url}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-slate-500">Usará tu web/contacto principal.</p>
+            )}
+          </div>
+        </div>
+
+        {serviceImages.length > 0 || providerLogo ? (
+          <div className="border-t border-slate-100 pt-3 text-xs">
+            <p className="mb-2 font-bold text-[#273166]">Imágenes cargadas ({serviceImages.length}/5){providerLogo ? " + Logo" : ""}</p>
+            <div className="flex flex-wrap gap-2">
+              {providerLogo ? (
+                <div className="relative h-16 w-16 overflow-hidden rounded-xl border-2 border-[#00A9C6]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={providerLogo} alt="Logo" className="h-full w-full object-cover" />
+                  <span className="absolute bottom-0 inset-x-0 bg-[#00A9C6]/90 text-center text-[9px] font-bold text-white">Logo</span>
+                </div>
+              ) : null}
+              {serviceImages.map((img, idx) => (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img key={`prev-img-${idx}`} src={img} alt={`Imagen ${idx + 1}`} className="h-16 w-20 rounded-xl border border-slate-200 object-cover" />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Confirmación y botón al pago */}
+      <div className="mx-auto w-full max-w-[23rem] space-y-3">
+        <PlanCard
+          title={paidPlanTitle}
+          tone="featured"
+          price={featuredPriceBreakdown.finalLabel}
+          basePrice={featuredPriceBreakdown.baseLabel}
+          showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
+          priceCaption={`Moneda: ${effectivePlanPricing.currency}`}
+          items={featuredItems}
+          buttonLabel={previewConfirmButtonLabel}
+          onClick={() => submit(selectedPlan === "monthly" ? "monthly" : "featured")}
+          disabled={isLoading || isPaymentBusy || !turnstileToken}
+          showPromo
+          promoCode={promoCode}
+          onPromoCodeChange={setPromoCode}
+          onApplyPromo={() => { void applyPromoCode(); }}
+          promoPlaceholder={mt("oferente_codigo_promocional")}
+          promoApplyLabel={mt("oferente_promo_aplicar")}
+          promoDisabled={isLoading || isPaymentBusy}
+          promoStatusText={promoValidation.message}
+          promoStatusError={promoValidation.error}
+          compact
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setStep("featured");
+            window.requestAnimationFrame(() => modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" }));
+          }}
+          disabled={isPaymentBusy || isLoading}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-[#273166] shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Volver a editar información
+        </button>
+      </div>
+    </>
+  );
+
   const modalContent = (
     <>
       <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={isPaymentBusy ? undefined : onClose} />
@@ -3004,10 +3955,15 @@ export default function ModalOferente({
         >
           <div className="flex-shrink-0 p-6 pb-4 border-b border-gray-100 bg-white">
             <div className="flex flex-row items-start justify-between">
-              <Image src="/logo-degrade.png" width={200} height={200} className="object-cover w-[10rem] h-[5rem] mb-4" alt="logo degrade" />
+              <Image src="/logo-degrade.png" width={200} height={200} className="object-cover w-[10rem] h-[5rem] mb-2" alt="logo degrade" />
               <div className="flex items-center gap-2">
-                {step === "featured" ? (
-                  <button type="button" onClick={() => setStep("basic")} disabled={isPaymentBusy} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+                {step === "featured" || step === "preview" ? (
+                  <button
+                    type="button"
+                    onClick={() => setStep(step === "preview" ? "featured" : "basic")}
+                    disabled={isPaymentBusy}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
                     {mt("oferente_volver_atras")}
                   </button>
                 ) : null}
@@ -3016,12 +3972,31 @@ export default function ModalOferente({
                 </button>
               </div>
             </div>
+            {step === "featured" || step === "preview" ? (
+              <div className="mt-2 flex items-center justify-center gap-2 text-[11px] font-semibold">
+                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">1. Datos base ✓</span>
+                <span className="text-slate-300">→</span>
+                <span className={`rounded-full px-2.5 py-1 ${step === "featured" ? "bg-[#00A9C6] text-white" : "bg-emerald-50 text-emerald-700"}`}>
+                  2. Destacado {step === "preview" ? "✓" : ""}
+                </span>
+                <span className="text-slate-300">→</span>
+                <span className={`rounded-full px-2.5 py-1 ${step === "preview" ? "bg-[#00A9C6] text-white" : "bg-slate-100 text-slate-500"}`}>
+                  3. Vista previa y pago
+                </span>
+              </div>
+            ) : null}
           </div>
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 space-y-6">
             <div className="flex items-center justify-center flex-col text-center">
               <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h2>
-              <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
+              <h2 className="mt-2" style={{ color: "#323232" }}>
+                {step === "preview"
+                  ? "Revisá tu publicación destacada antes de confirmar"
+                  : step === "featured"
+                    ? mt("oferente_destacado_heading")
+                    : t("cambiamos_la_manera")}
+              </h2>
             </div>
             <PaymentStatusPanel
               state={paymentUi}
@@ -3040,14 +4015,14 @@ export default function ModalOferente({
                 ) : null}
               </div>
             ) : null}
-            {step === "basic" ? basicStep : featuredStep}
+            {step === "basic" ? basicStep : step === "featured" ? featuredStep : previewStep}
             <div className="flex items-center justify-center gap-2 text-xs text-slate-600">
               <Globe2 className="h-4 w-4" />
               {mt("oferente_datos_seguros")}
             </div>
           </div>
 
-          {step !== "featured" ? (
+          {step === "basic" ? (
             <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
               <div className="pointer-events-auto relative h-full w-full">
                 <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
