@@ -279,3 +279,19 @@ export async function optimizeImageUrlList(values: string[], options: UploadOpti
   const assets = await optimizeImageAssetList(values, options);
   return assets.map((asset) => asset.url);
 }
+
+export async function validatePublicationImages(values: (string | null | undefined)[]) {
+  const urls = new Set(values.map(value => value?.trim()).filter((value): value is string => Boolean(value)));
+  await Promise.all(Array.from(urls, url => new Promise<void>((resolve, reject) => {
+    if (url.startsWith("data:image/")) { resolve(); return; }
+    const image = new Image();
+    const fail = () => {
+      clearTimeout(timer);
+      reject(new Error("No se pudo cargar la imagen: " + url));
+    };
+    const timer = setTimeout(fail, 10000);
+    image.onload = () => { clearTimeout(timer); resolve(); };
+    image.onerror = fail;
+    image.src = url;
+  })));
+}

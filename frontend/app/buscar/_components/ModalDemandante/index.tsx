@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import CountrySelectionModalForm from "../CountrySelectionModalForm";
 import CategoriesSelect from "../CategoriesSelect";
-import DestinationSelect from "@/components/DestinationSelect";
+import DestinationSelect from "../DestinationSelect";
 import MaterialTextarea from "../MaterialTextarea";
 import MaterialInputs from "../MaterialInput";
 import Image from "next/image";

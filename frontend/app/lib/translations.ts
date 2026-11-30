@@ -12,15 +12,25 @@ export const translations = {
         publicarGratis: "Publicá gratis",
 
         // landing hero
-        heroTitle: `Viajemos por \n oportunidades \n reales y con propósito`,
-        tienes_una_idea: "¿Tienes una idea, una duda o una necesidad? Conectá en un solo lugar con personas y organizaciones que ayudan a hacer realidad tu viaje no vacacional con sentido.",
+        heroTitle: `Elegí el país.\nElegí tu propósito.\nViajá preparado.`,
+        tienes_una_idea: "¿Cómo empezar? Mirá qué ofertas aceptan tu pasaporte en estudios, trabajo, salud, negocios, deportes, o voluntariado, y armá tu viaje no vacacional con todo lo que necesitás.",
         mil_personas_son_parte: "+1000 personas ya son parte",
+        hero_counter_prefix: "Conectá entre",
+        hero_counter_opportunities: "oportunidades",
+        hero_counter_and: "y",
+        hero_counter_prestaciones: "prestaciones",
+        hero_counter_fallback: "Conectá con oportunidades reales y prestaciones para tu viaje",
         viajar_por_un_cambio: "Viajar por un cambio",
         ofrecer_mi_servicio: "Ofrecer mi servicio",
 
         // landing content
         aqui_comienza_tu_viaje: "Aquí comienza tu viaje",
+        ruta_pasaporte: "Pasaporte",
+        ruta_sin_pasaporte: "Sin país de pasaporte",
+        ruta_sin_destino: "Sin país de destino",
         lugar_de_destino: "País de destino",
+        todos_los_destinos: "Todos los destinos",
+        quitar_destino: "Quitar destino",
         buscar: "Buscar",
         categoria_que_te_interesa: "Categoría que te interesa",
         categoria_de_mi_propuesta: "Categoría de mi propuesta",
@@ -73,6 +83,7 @@ export const translations = {
         id_publicacion: "ID publicación",
         descripcion_oportunidad: "Descripción de esta oportunidad",
         publicacion_incluye_siguiente_recurso: "Esta publicación también incluye la siguiente prestación",
+    publicacion_incluye_siguientes_recursos: "Esta publicación también incluye las siguientes prestaciones",
         prestaciones_sumar: "Prestaciones que podés sumar a tu experiencia",
         otras_oportunidades: "Otras oportunidades que te pueden interesar",
         datos_contacto: "Datos de contacto",
@@ -269,7 +280,6 @@ export const translations = {
 
         // footer
         // navigation
-        inicio: "Inicio",
         categorias: "Categorías",
         sobre_travelgrin: "¿Quiénes somos?",
         registra_ong: "Registrá tu ONG, negocio o profesión",
@@ -462,15 +472,25 @@ export const translations = {
         publicarGratis: "Post for Free",
 
         // landing hero
-        heroTitle: "Travel for real \n opportunities, \n with purpose.",
-        tienes_una_idea: "Have an idea, a question, or a need? Connect in one place with people and organizations that help turn your purposeful journey into reality.",
+        heroTitle: "Choose the country.\nChoose your purpose.\nTravel prepared.",
+        tienes_una_idea: "How to get started? See which offers accept your passport in study, work, health, business, sports, or volunteering, and build your non-vacation trip with everything you need.",
         mil_personas_son_parte: "+1000 people are already part of it",
+        hero_counter_prefix: "Connect across",
+        hero_counter_opportunities: "opportunities",
+        hero_counter_and: "and",
+        hero_counter_prestaciones: "travel services",
+        hero_counter_fallback: "Connect with real opportunities and services for your trip",
         viajar_por_un_cambio: "Travel to change",
         ofrecer_mi_servicio: "Offer my service",
 
         // landing content
         aqui_comienza_tu_viaje: "Your journey starts here",
+        ruta_pasaporte: "Passport",
+        ruta_sin_pasaporte: "No passport country",
+        ruta_sin_destino: "No destination country",
         lugar_de_destino: "Destination country",
+        todos_los_destinos: "All destinations",
+        quitar_destino: "Clear destination",
         buscar: "Search",
         categoria_que_te_interesa: "Category of interest",
         categoria_de_mi_propuesta: "Category of my proposal",
@@ -523,6 +543,7 @@ export const translations = {
         id_publicacion: "Publication ID",
         descripcion_oportunidad: "Opportunity description",
         publicacion_incluye_siguiente_recurso: "This publication also includes the following service",
+    publicacion_incluye_siguientes_recursos: "This publication also includes the following services",
         prestaciones_sumar: "Services you can add to your experience",
         otras_oportunidades: "Other opportunities you might like",
         datos_contacto: "Contact details",
@@ -719,7 +740,6 @@ export const translations = {
 
         // footer
         // navigation
-        inicio: "Home",
         categorias: "Categories",
         sobre_travelgrin: "Who are we?",
         registra_ong: "Register your NGO, business, or profession",
@@ -910,15 +930,25 @@ export const translations = {
         publicarGratis: "Publique grátis",
 
         // landing hero
-        heroTitle: "Vamos viajar por \n oportunidades reais \n e com propósito.",
-        tienes_una_idea: "Você tem uma ideia, uma dúvida ou uma necessidade? Conecte-se em um só lugar com pessoas e organizações que ajudam a tornar realidade sua viajem não turística e com sentido.",
+        heroTitle: "Escolha o país.\nEscolha seu propósito.\nViaje preparado.",
+        tienes_una_idea: "Como começar? Veja quais ofertas aceitam seu passaporte em estudos, trabalho, saúde, negócios, esportes ou voluntariado, e monte sua viagem não turística com tudo o que você precisa.",
         mil_personas_son_parte: "+1000 pessoas já fazem parte",
+        hero_counter_prefix: "Conecte-se entre",
+        hero_counter_opportunities: "oportunidades",
+        hero_counter_and: "e",
+        hero_counter_prestaciones: "prestações",
+        hero_counter_fallback: "Conecte-se com oportunidades reais e prestações para sua viagem",
         viajar_por_un_cambio: "Viajar por uma mudança",
         ofrecer_mi_servicio: "Oferecer meu serviço",
 
         // landing content
         aqui_comienza_tu_viaje: "Aqui começa sua viagem",
+        ruta_pasaporte: "Passaporte",
+        ruta_sin_pasaporte: "Sem país do passaporte",
+        ruta_sin_destino: "Sem país de destino",
         lugar_de_destino: "País de destino",
+        todos_los_destinos: "Todos os destinos",
+        quitar_destino: "Remover destino",
         buscar: "Buscar",
         categoria_que_te_interesa: "Categoria de interesse",
         categoria_de_mi_propuesta: "Categoria da minha proposta",
@@ -972,6 +1002,7 @@ export const translations = {
         id_publicacion: "ID da publicação",
         descripcion_oportunidad: "Descrição desta oportunidade",
         publicacion_incluye_siguiente_recurso: "Esta publicação também inclui a seguinte prestação",
+    publicacion_incluye_siguientes_recursos: "Esta publicação também inclui as seguintes prestações",
         prestaciones_sumar: "Serviços que você pode somar à sua experiência",
         otras_oportunidades: "Outras oportunidades que podem interessar",
         datos_contacto: "Dados de contato",
@@ -1172,7 +1203,6 @@ export const translations = {
 
         // footer
         // navigation
-        inicio: "Início",
         categorias: "Categorias",
         registra_ong: "Registre sua ONG, negócio ou profissão",
         como_funciona_publicar: "Como funciona publicar na Travelgrin?",
@@ -1367,15 +1397,25 @@ export const translations = {
         publicarGratis: "Pubblica gratis",
 
         // landing hero
-        heroTitle: "Viaggiamo per \n opportunità reali, \n con uno scopo.",
-        tienes_una_idea: "Hai un’idea, un dubbio o un bisogno? Connettiti in un unico luogo con persone e organizzazioni che ti aiutano a realizzare viaggi significativi.",
+        heroTitle: "Scegli il paese.\nScegli il tuo scopo.\nViaggia preparato.",
+        tienes_una_idea: "Come iniziare? Scopri quali offerte accettano il tuo passaporto in studio, lavoro, salute, affari, sport o volontariato, e organizza il tuo viaggio non vacanziero con tutto ciò di cui hai bisogno.",
         mil_personas_son_parte: "Oltre 1000 persone fanno già parte",
+        hero_counter_prefix: "Connettiti tra",
+        hero_counter_opportunities: "opportunità",
+        hero_counter_and: "e",
+        hero_counter_prestaciones: "servizi",
+        hero_counter_fallback: "Connettiti con opportunità reali e servizi per il tuo viaggio",
         viajar_por_un_cambio: "Viaggia per cambiare",
         ofrecer_mi_servicio: "Offrire il mio servizio",
 
         // landing content
         aqui_comienza_tu_viaje: "Il tuo viaggio inizia qui",
+        ruta_pasaporte: "Passaporto",
+        ruta_sin_pasaporte: "Paese del passaporto non selezionato",
+        ruta_sin_destino: "Paese di destinazione non selezionato",
         lugar_de_destino: "Paese di destinazione",
+        todos_los_destinos: "Tutte le destinazioni",
+        quitar_destino: "Rimuovi destinazione",
         buscar: "Cerca",
         categoria_que_te_interesa: "Categoria di interesse",
         categoria_de_mi_propuesta: "Categoria della mia proposta",
@@ -1425,6 +1465,7 @@ export const translations = {
         id_publicacion: "ID pubblicazione",
         descripcion_oportunidad: "Descrizione di questa opportunità",
         publicacion_incluye_siguiente_recurso: "Questa pubblicazione include anche la seguente prestazione",
+    publicacion_incluye_siguientes_recursos: "Questa pubblicazione include anche le seguenti prestazioni",
         prestaciones_sumar: "Servizi che puoi aggiungere alla tua esperienza",
         otras_oportunidades: "Altre opportunità che potrebbero interessarti",
         datos_contacto: "Dati di contatto",
@@ -1621,7 +1662,6 @@ export const translations = {
 
         // footer
         // navigation
-        inicio: "Inizio",
         quienes_somos: "Chi siamo?",
         explorar_oportunidades: "Esplora opportunità",
         terminos_condiciones: "Termini e condizioni",

@@ -31,6 +31,20 @@ export default function HideOnScroll({
 
   useEffect(() => {
     let lastScrollY = window.scrollY;
+    let anchorY = window.scrollY;
+    let lastDir: "up" | "down" | null = null;
+    let ignoreHideUntil = 0;
+
+    const onLayoutShift = (event: Event) => {
+      const detail = event instanceof CustomEvent ? (event.detail as { forceVisible?: boolean } | null) : null;
+      ignoreHideUntil = Date.now() + 550;
+      lastScrollY = window.scrollY;
+      anchorY = window.scrollY;
+      lastDir = null;
+      if (detail?.forceVisible !== false) {
+        setIsVisible(true);
+      }
+    };
 
     const getActiveThreshold = () => {
       const isMobile = window.matchMedia("(max-width: 767px)").matches;
@@ -46,6 +60,13 @@ export default function HideOnScroll({
       if (disabled) {
         setIsVisible(true);
         lastScrollY = currentY;
+        anchorY = currentY;
+        return;
+      }
+
+      if (Date.now() < ignoreHideUntil) {
+        lastScrollY = currentY;
+        anchorY = currentY;
         return;
       }
 
@@ -58,18 +79,34 @@ export default function HideOnScroll({
       ) {
         setIsVisible(true);
         lastScrollY = currentY;
+        anchorY = currentY;
         return;
       }
 
-      const goingDown = currentY > lastScrollY;
       const isMobile = window.matchMedia("(max-width: 767px)").matches;
       const activeThreshold = getActiveThreshold();
 
       if (currentY <= activeThreshold) {
         setIsVisible(true);
-      } else if (goingDown) {
+        lastScrollY = currentY;
+        anchorY = currentY;
+        lastDir = null;
+        return;
+      }
+
+      const diff = currentY - lastScrollY;
+      if (Math.abs(diff) < 2) return;
+
+      const dir: "up" | "down" = diff > 0 ? "down" : "up";
+      if (dir !== lastDir) {
+        lastDir = dir;
+        anchorY = lastScrollY;
+      }
+
+      const travel = Math.abs(currentY - anchorY);
+      if (dir === "down" && travel >= 16) {
         setIsVisible(false);
-      } else {
+      } else if (dir === "up" && travel >= 20) {
         setIsVisible(!isMobile || mobileRevealOnScrollUp);
       }
 
@@ -78,18 +115,20 @@ export default function HideOnScroll({
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
+    window.addEventListener("tg:sticky-layout-shift", onLayoutShift);
     onScroll();
 
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
+      window.removeEventListener("tg:sticky-layout-shift", onLayoutShift);
     };
   }, [threshold, mobileThreshold, mobileThresholdVh, mobileRevealOnScrollUp, disabled]);
 
   return (
     <div
       ref={containerRef}
-      className={`${className} transition-all duration-300 ease-out ${isVisible ? visibleClassName : hiddenClassName}`}
+      className={`${className} transition-[top,transform,opacity] duration-300 ease-out ${isVisible ? visibleClassName : hiddenClassName}`}
     >
       {children}
     </div>

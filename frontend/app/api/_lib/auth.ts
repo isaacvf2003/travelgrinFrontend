@@ -2,7 +2,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { cookies, headers } from "next/headers";
-import { getAllowedAdminEmails } from "@/app/lib/adminSecurity";
+import { getAllowedAdminEmails, hasConfiguredAdminEmailAllowlist } from "@/app/lib/adminSecurity";
 
 const COOKIE_NAME = "tg_admin";
 
@@ -52,6 +52,7 @@ export async function ensureSameOriginRequest() {
 }
 
 export function isAllowedAdminEmail(email: string) {
+  if (!hasConfiguredAdminEmailAllowlist()) return true;
   return getAllowedAdminEmails().includes(email.trim().toLowerCase());
 }
 
@@ -76,8 +77,12 @@ export function hashResetCode(code: string) {
 }
 
 export function getJwtSecret() {
-  const secret = process.env.ADMIN_JWT_SECRET || "travelgrin-admin-dev-secret-2026";
-  return secret;
+  const secret = process.env.ADMIN_JWT_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ADMIN_JWT_SECRET is required in production environment.");
+  }
+  return "travelgrin-admin-dev-secret-2026";
 }
 
 function getAdminCookieOptions() {
@@ -94,7 +99,7 @@ function getAdminCookieOptions() {
 }
 
 export async function setAdminCookie(payload: AdminTokenPayload) {
-  const token = jwt.sign(payload, getJwtSecret(), { expiresIn: "7d" });
+  const token = jwt.sign({ ...payload, purpose: "admin-session" }, getJwtSecret(), { algorithm: "HS256", expiresIn: "7d" });
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
     ...getAdminCookieOptions(),
@@ -112,7 +117,16 @@ export async function getAdminFromCookie(): Promise<AdminTokenPayload | null> {
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return null;
   try {
-    return jwt.verify(token, getJwtSecret()) as AdminTokenPayload;
+    const payload = jwt.verify(token, getJwtSecret(), { algorithms: ["HS256"] });
+    if (typeof payload === "string" ||
+      payload.purpose !== "admin-session" ||
+      payload.kind !== undefined ||
+      typeof payload.adminId !== "string" || !payload.adminId.trim() ||
+      typeof payload.email !== "string" || !isAllowedAdminEmail(payload.email) ||
+      typeof payload.role !== "string" || !payload.role.trim()) {
+      return null;
+    }
+    return { adminId: payload.adminId, email: payload.email, role: payload.role };
   } catch {
     return null;
   }

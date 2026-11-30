@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { publicationPath } from "@/app/lib/publicationSlug";
 import { Compass, Share2 } from "lucide-react";
@@ -14,32 +14,10 @@ import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText, type I18nRecord } from "@/app/lib/i18nContent";
 import { getDisplayPrice, type PriceOverride } from "@/app/lib/currency";
 
-function getCandidateImages(p: Publication, prestationImage?: string | null): string[] {
-  const list: string[] = [];
-  if (prestationImage && String(prestationImage).trim()) {
-    list.push(String(prestationImage).trim());
-  }
-  const imgs = (p.images as any) ?? [];
-  if (Array.isArray(imgs)) {
-    for (const entry of imgs) {
-      const str = String(entry ?? "").trim();
-      if (str && !str.startsWith("data:image")) {
-        try {
-          const enc = encodeURI(decodeURI(str));
-          if (!list.includes(enc)) list.push(enc);
-        } catch {
-          const enc = str.replace(/\s+/g, "%20");
-          if (!list.includes(enc)) list.push(enc);
-        }
-      }
-    }
-  }
-  list.push("https://i.ibb.co/VmrmGrx/sin-foto.jpg");
-  return list;
-}
-
 function pickImage(p: Publication) {
-  return getCandidateImages(p)[0] || "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
+  const imgs = (p.images as any) ?? [];
+  if (Array.isArray(imgs) && imgs.length > 0) return String(imgs[0]);
+  return "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
 }
 
 
@@ -86,7 +64,16 @@ function normalizeTaxonomyType(value: unknown) {
   return finalizeVisibleCountryText(fallback);
 }
 
-function resolveLanguages(item: Publication) {
+function fixSpanishAccentCardText(value: string, locale: "es" | "en" | "pt" | "it" = "es") {
+  if (locale !== "es") return value;
+  const trimmed = String(value ?? "").trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "ingles") return "Inglés";
+  if (lower === "basica") return "Básica";
+  return value;
+}
+
+function resolveLanguages(item: Publication, locale: "es" | "en" | "pt" | "it" = "es") {
   const fromField = Array.isArray(item.languages)
     ? item.languages
     : item.languages
@@ -103,7 +90,13 @@ function resolveLanguages(item: Publication) {
 
   const preferred = fromIdiomaTaxonomyType.length ? fromIdiomaTaxonomyType : fromField;
 
-  return Array.from(new Set(preferred.map((lang) => String(lang).trim()).filter(Boolean)));
+  return Array.from(
+    new Set(
+      preferred
+        .map((lang) => fixSpanishAccentCardText(String(lang).trim(), locale))
+        .filter(Boolean)
+    )
+  );
 }
 
 function stripHtml(value: string) {
@@ -365,100 +358,114 @@ function getCountryCode(country: string) {
   return "";
 }
 
-function resolveCategoryTagText(
+function isBlockVisibleInCard(block: FilterGroup | undefined) {
+  if (!block) return false;
+  const blockMeta = (typeof block.labelI18n === "object" && block.labelI18n !== null ? block.labelI18n : {}) as Record<string, unknown>;
+  return block.visibleInCard === true || blockMeta.__visibleInCard === "true" || blockMeta.__visibleInCard === true;
+}
+
+function resolveCategoryBlockId(category: Category, categories: Category[]): string | null {
+  if (category.blockId) return category.blockId;
+  const seen = new Set<string>([category.id]);
+  let currentParentId = category.parentId ?? null;
+  while (currentParentId && !seen.has(currentParentId)) {
+    seen.add(currentParentId);
+    const parent = categories.find((c) => c.id === currentParentId);
+    if (!parent) break;
+    if (parent.blockId) return parent.blockId;
+    currentParentId = parent.parentId ?? null;
+  }
+  return null;
+}
+
+function getVisibleCategoryLabelForCard(
   tagText: string | null | undefined,
   categories: Category[] | undefined,
   filterGroups: FilterGroup[] | undefined,
   locale: "es" | "en" | "pt" | "it"
 ): string | null {
-  if (!tagText || typeof tagText !== "string" || !tagText.trim()) return null;
+  if (!tagText || typeof tagText !== "string" || !categories || !filterGroups) return null;
 
-  const raw = tagText.trim();
-  const normTag = raw.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-  if (normTag === "general" || normTag === "sin categoria") return null;
+  const normTag = tagText.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
 
-  let matchedCategory: Category | undefined;
-  if (categories && categories.length > 0) {
-    matchedCategory = categories.find((c) => {
-      if (c.id === raw) return true;
-      const desc = c.description ?? "";
-      const normDesc = desc.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-      if (normDesc === normTag) return true;
-      if (c.descriptionI18n) {
-        return Object.values(c.descriptionI18n).some((val) => {
-          const normVal = String(val ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-          return normVal === normTag;
-        });
-      }
-      return false;
-    });
-  }
-
-  if (matchedCategory?.blockId && filterGroups && filterGroups.length > 0) {
-    const block = filterGroups.find((g) => g.id === matchedCategory!.blockId);
-    if (block) {
-      const blockMeta = (typeof block.labelI18n === "object" && block.labelI18n !== null ? block.labelI18n : {}) as Record<string, unknown>;
-      const isVisible = (block as any).visibleInCard === true || blockMeta.__visibleInCard === "true" || blockMeta.__visibleInCard === true;
-      if (isVisible) {
-        return pickI18nText(block.labelI18n ?? null, locale, block.label);
-      }
+  const matchedCategory = categories.find((c) => {
+    if (c.id === tagText) return true;
+    const desc = c.description ?? "";
+    const normDesc = desc.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+    if (normDesc === normTag) return true;
+    if (c.descriptionI18n) {
+      return Object.values(c.descriptionI18n).some((val) => {
+        const normVal = String(val ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+        return normVal === normTag;
+      });
     }
-  }
+    return false;
+  });
 
-  if (matchedCategory) {
-    return pickI18nText(matchedCategory.descriptionI18n ?? null, locale, matchedCategory.description);
-  }
+  if (!matchedCategory) return null;
 
-  return raw;
+  const resolvedBlockId = resolveCategoryBlockId(matchedCategory, categories);
+  const block = resolvedBlockId
+    ? filterGroups.find((g) => g.id === resolvedBlockId)
+    : undefined;
+  const isVisible = isBlockVisibleInCard(block) || matchedCategory.isPrimaryCategory === true;
+  if (!isVisible) return null;
+
+  return fixSpanishAccentCardText(
+    pickI18nText(matchedCategory.descriptionI18n ?? null, locale, matchedCategory.description),
+    locale
+  );
 }
 
-function resolveSubcategoryText(
-  tagText: string | null | undefined,
-  categories: Category[] | undefined,
-  locale: "es" | "en" | "pt" | "it"
-): string | null {
-  if (!tagText || typeof tagText !== "string" || !tagText.trim()) return null;
-  const raw = tagText.trim();
-  const normTag = raw.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-  if (normTag === "general" || normTag === "sin categoria") return null;
-
-  if (categories && categories.length > 0) {
-    const matched = categories.find((c) => {
-      if (c.id === raw) return true;
-      const desc = c.description ?? "";
-      const normDesc = desc.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-      if (normDesc === normTag) return true;
-      if (c.descriptionI18n) {
-        return Object.values(c.descriptionI18n).some((val) => {
-          const normVal = String(val ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-          return normVal === normTag;
-        });
-      }
-      return false;
-    });
-
-    if (matched) {
-      return pickI18nText(matched.descriptionI18n ?? null, locale, matched.description);
-    }
-  }
-
-  return raw;
-}
-
-function getVisibleBlockLabelForOption(
+function getVisibleOptionLabelForCard(
   f: any,
+  categories: Category[] | undefined,
   filterGroups: FilterGroup[] | undefined,
   locale: "es" | "en" | "pt" | "it"
 ): string | null {
   if (!filterGroups || !f?.filterOption?.groupId) return null;
   const block = filterGroups.find((g) => g.id === f.filterOption.groupId);
-  if (block) {
-    const blockMeta = (typeof block.labelI18n === "object" && block.labelI18n !== null ? block.labelI18n : {}) as Record<string, unknown>;
-    const isVisible = (block as any).visibleInCard === true || blockMeta.__visibleInCard === "true" || blockMeta.__visibleInCard === true;
-    if (isVisible) {
-      return pickI18nText(block.labelI18n ?? null, locale, block.label);
+  const optionLabel = fixSpanishAccentCardText(
+    pickI18nText(
+      f.filterOption.labelI18n ?? null,
+      locale,
+      String(f.filterOption.label ?? "").trim()
+    ),
+    locale
+  );
+  if (!optionLabel) return null;
+
+  if (isBlockVisibleInCard(block)) {
+    return optionLabel;
+  }
+
+  if (categories) {
+    const normOption = String(f.filterOption.label ?? "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .trim();
+    const matchedPrimary = categories.find((c) => {
+      if (c.blockId !== f.filterOption.groupId || c.isPrimaryCategory !== true) return false;
+      const normDesc = String(c.description ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .trim();
+      if (normDesc === normOption) return true;
+      if (c.descriptionI18n) {
+        return Object.values(c.descriptionI18n).some((val) => {
+          const normVal = String(val ?? "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+          return normVal === normOption;
+        });
+      }
+      return false;
+    });
+    if (matchedPrimary) {
+      return optionLabel;
     }
   }
+
   return null;
 }
 
@@ -497,48 +504,22 @@ export function PublicationCard({
   };
 
   const prestationResource = useMemo(() => pickPrestacionResourceData(item, locale), [item, locale]);
-  const candidateImages = useMemo(
-    () => getCandidateImages(item, prestationResource?.image),
-    [item, prestationResource?.image]
-  );
-  const [imgIndex, setImgIndex] = useState(0);
-
-  useEffect(() => {
-    setImgIndex(0);
-  }, [item.id, candidateImages]);
-
-  const currentImg = candidateImages[imgIndex] || "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
-
-  const handleImageError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
-    if (imgIndex + 1 < candidateImages.length) {
-      setImgIndex((prev) => prev + 1);
-    } else {
-      const target = e.currentTarget;
-      if (!target.src.includes("sin-foto.jpg")) {
-        target.src = "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
-      }
-    }
-  };
+  const img = useMemo(() => prestationResource?.image || pickImage(item), [item, prestationResource]);
   const displayTitle = useMemo(() => prestationResource?.title || pickI18nText(item.titleI18n ?? null, locale, item.title), [item.titleI18n, item.title, locale, prestationResource]);
   const prestationSubtitle = useMemo(() => prestationResource?.subtitle?.trim() || "", [prestationResource]);
 
-  const languages = useMemo(() => resolveLanguages(item), [item]);
+  const languages = useMemo(() => resolveLanguages(item, locale), [item, locale]);
   const publisherLabel = useMemo(() => {
-    if (item.publisherName) {
-      const raw = String(item.publisherName).trim()
-        .replace(/^Informaci[oó]n\s+de\s+/i, "");
-      const clean = raw.split(/\s*[-–—|]\s*/)[0].trim();
-      return clean || raw;
-    }
+    if (item.publisherName) return item.publisherName;
     if (item.primaryGroupKey === "prestacion") return t("taxonomyType_prestacion");
-    return t("oferente_nombre_placeholder") || "Oferente";
+    return t("oferente_nombre_placeholder") || "Nombre completo del oferente";
   }, [item.publisherName, item.primaryGroupKey, t]);
   const isPrestacion = item.primaryGroupKey === "prestacion";
   const isPartner = Boolean((item as any)?.partner ?? (item as any)?.fields?.partner);
   const destinationCity = String(item.city ?? "").trim();
   const prestacionDestinations = Array.isArray((item as any)?.fields?.travelDestinations) ? (item as any).fields.travelDestinations : [];
   const prestacionDestinationCountry = String(prestacionDestinations[0]?.country ?? "").trim();
-  const destinationCountryRaw = (isPrestacion ? prestacionDestinationCountry : "") || item.country?.trim() || item.headquarterCountry?.trim() || "";
+  const destinationCountryRaw = (isPrestacion ? prestacionDestinationCountry : "") || item.country?.trim() || "";
   const destinationCountryKey = normalizeCountryKey(destinationCountryRaw);
   const destinationCountry =
     normalizeVisibleCountryText(COUNTRY_LABEL_MAP[destinationCountryKey] || "") ||
@@ -559,15 +540,6 @@ export function PublicationCard({
     const blocks = Array.isArray((item as any)?.fields?.extraDescriptions) ? (item as any).fields.extraDescriptions : [];
     return blocks
       .filter((block: any) => booleanLike(block?.visibleInCard))
-      .filter((block: any) => {
-        const title = String(block?.title ?? "").trim();
-        const titleEs = String(block?.titleI18n?.es ?? "").trim();
-        if (/score\s*scout/i.test(title) || /score\s*scout/i.test(titleEs)) return false;
-        if (block?.titleI18n && typeof block.titleI18n === "object") {
-          return !Object.values(block.titleI18n).some((val: any) => /score\s*scout/i.test(String(val ?? "")));
-        }
-        return true;
-      })
       .map((block: any) => {
         const title = pickI18nText(block?.titleI18n ?? null, locale, String(block?.title ?? "").trim());
         return normalizeTagKey(title) === "lo que incluye" ? t("observaciones_label") : title;
@@ -575,6 +547,35 @@ export function PublicationCard({
       .filter(Boolean)
       .slice(0, 2);
   }, [item, locale, t]);
+
+  const primaryCategoryLabel = useMemo(() => {
+    if (isPrestacion) return "";
+    const candidates = [
+      item.category ? pickI18nText(item.categoryI18n ?? null, locale, item.category) : "",
+      ...(Array.isArray((item as any)?.fields?.categorySelections)
+        ? (item as any).fields.categorySelections.map((value: any) => String(value ?? "").trim())
+        : []),
+    ].filter(Boolean);
+
+    if (categories && categories.length) {
+      for (const candidate of candidates) {
+        const normCand = normalizeTagKey(candidate);
+        const matched = categories.find((c) => {
+          if (c.isPrimaryCategory !== true) return false;
+          if (normalizeTagKey(c.description) === normCand) return true;
+          if (c.descriptionI18n) {
+            return Object.values(c.descriptionI18n).some((val) => normalizeTagKey(String(val ?? "")) === normCand);
+          }
+          return false;
+        });
+        if (matched) {
+          return pickI18nText(matched.descriptionI18n ?? null, locale, matched.description);
+        }
+      }
+    }
+
+    return item.category ? pickI18nText(item.categoryI18n ?? null, locale, item.category).trim() : "";
+  }, [isPrestacion, item.category, item.categoryI18n, item.fields, categories, locale]);
 
   const tags = useMemo(() => {
     const fieldCategoryTags = Array.isArray((item as any)?.fields?.categorySelections)
@@ -589,56 +590,46 @@ export function PublicationCard({
         const isPrestacion = taxonomyType === "prestacion" || taxonomyType === "prestaciones";
         return isPrestacion;
       })
-      .map((entry) => getVisibleBlockLabelForOption(entry, filterGroups, locale))
-      .filter(Boolean) as string[];
-
-    const subcategoryLabel = item.subcategory
-      ? resolveSubcategoryText(pickI18nText(item.subcategoryI18n ?? null, locale, item.subcategory), categories, locale)
-      : null;
-    const fieldSubcategoryLabels = fieldSubcategoryTags
-      .map((v: string) => resolveSubcategoryText(v, categories, locale))
+      .map((entry) => getVisibleOptionLabelForCard(entry, categories, filterGroups, locale))
       .filter(Boolean) as string[];
 
     const raw = (item.primaryGroupKey === "prestacion"
       ? [
           ...(Array.isArray((item as any)?.fields?.prestaciones)
-            ? (item as any).fields.prestaciones.map((value: any) => String(value ?? "").trim()).map((v: string) => resolveCategoryTagText(v, categories, filterGroups, locale))
+            ? (item as any).fields.prestaciones.map((value: any) => String(value ?? "").trim()).map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale))
             : []),
-          ...fieldSubcategoryLabels,
-          ...fieldCategoryTags.map((v: string) => resolveCategoryTagText(v, categories, filterGroups, locale)),
+          ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+          ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
           ...prestacionFilterTags,
         ]
       : [
-          item.category
-            ? resolveCategoryTagText(pickI18nText(item.categoryI18n ?? null, locale, item.category), categories, filterGroups, locale)
+          ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+          item.subcategory
+            ? getVisibleCategoryLabelForCard(pickI18nText(item.subcategoryI18n ?? null, locale, item.subcategory), categories, filterGroups, locale)
             : null,
-          ...fieldCategoryTags.map((v: string) => resolveCategoryTagText(v, categories, filterGroups, locale)),
-          subcategoryLabel,
-          ...fieldSubcategoryLabels,
-          ...(item.filterOptions ?? []).map((f: any) => getVisibleBlockLabelForOption(f, filterGroups, locale)),
+          ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+          ...(item.filterOptions ?? []).map((f) => getVisibleOptionLabelForCard(f, categories, filterGroups, locale)),
         ]).filter(Boolean) as string[];
 
+    const primaryNormKey = primaryCategoryLabel ? normalizeTagKey(primaryCategoryLabel) : "";
     const seen = new Set<string>();
+    if (primaryNormKey) seen.add(primaryNormKey);
     const out: string[] = [];
-    const destCountryNorm = destinationCountry ? normalizeTagKey(destinationCountry) : "";
-    const destCityNorm = destinationCity ? normalizeTagKey(destinationCity) : "";
 
     for (const tag of raw) {
-      const key = tag.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-      if (key === "general" || key === "sin categoria" || seen.has(key)) continue;
-      if (destCountryNorm && (key === destCountryNorm || key.includes(destCountryNorm))) continue;
-      if (destCityNorm && (key === destCityNorm || key.includes(destCityNorm))) continue;
+      const key = normalizeTagKey(tag);
+      if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push(tag);
     }
     return out.slice(0, 4);
-  }, [item.category, item.subcategory, item.filterOptions, item.fields, locale, categories, filterGroups, destinationCountry, destinationCity]);
+  }, [item.category, item.subcategory, item.filterOptions, item.fields, locale, categories, filterGroups, primaryCategoryLabel]);
 
   const friendlyPrice = useMemo(() => {
     if (!item.price) return t("precio_convenir");
     const overrides = (item as any).fields?.priceByCurrency as PriceOverride[] | undefined;
     const display = getDisplayPrice(item.price, item.currency ?? null, targetCurrency, "es-AR", overrides ?? []);
-    if (!display) return t("precio_convenir");
+    if (!display) return /\d/.test(item.price) ? t("precio_convenir") : item.price;
     return display.formatted;
   }, [item.price, item.currency, item.fields, targetCurrency, t]);
 
@@ -673,15 +664,13 @@ export function PublicationCard({
         <div className="absolute inset-y-0 left-0 z-10 w-1.5 bg-gradient-to-b from-[#2C7BE5] to-[#1A4B8C]" />
       ) : null}
       <div className="flex flex-col md:flex-row md:items-stretch">
-        <div className="relative h-[220px] w-full bg-gray-100 md:h-auto md:w-[280px] md:min-h-[220px] overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={currentImg}
+        <div className="relative h-[220px] w-full bg-gray-100 md:h-auto md:w-[280px] md:min-h-[220px]">
+          <Image
+            src={img}
             alt={item.title}
-            referrerPolicy="no-referrer"
-            onError={handleImageError}
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover object-center"
+            fill
+            className="object-cover object-center"
+            sizes="(max-width: 768px) 100vw, 400px"
           />
 
           <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
@@ -722,18 +711,25 @@ export function PublicationCard({
                 </p>
               ) : null}
 
-              <div className={`mt-2 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${isPrestacion ? "bg-[#E3F0FF] text-[#1A4B8C]" : "bg-black/5 text-[#0B2B30]"}`}>
-                {destinationCode ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={`https://flagcdn.com/20x15/${destinationCode.toLowerCase()}.png`}
-                    alt={destinationCode}
-                    className="h-[12px] w-[16px] rounded-[2px] object-cover"
-                  />
-                ) : (
-                  <span>{destinationFlag}</span>
-                )}
-                <span>{isPrestacion ? (destinationLabel || destinationFallback) : `${destinationPrefix}: ${(destinationLabel || destinationFallback)}`}</span>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${isPrestacion ? "bg-[#E3F0FF] text-[#1A4B8C]" : "bg-black/5 text-[#0B2B30]"}`}>
+                  {destinationCode ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`https://flagcdn.com/20x15/${destinationCode.toLowerCase()}.png`}
+                      alt={destinationCode}
+                      className="h-[12px] w-[16px] rounded-[2px] object-cover"
+                    />
+                  ) : (
+                    <span>{destinationFlag}</span>
+                  )}
+                  <span>{isPrestacion ? (destinationLabel || destinationFallback) : `${destinationPrefix}: ${(destinationLabel || destinationFallback)}`}</span>
+                </div>
+                {primaryCategoryLabel ? (
+                  <span className="inline-flex items-center rounded-full bg-[#0B8FA3]/10 px-2.5 py-1 text-xs font-semibold text-[#0B6B7A]">
+                    {primaryCategoryLabel}
+                  </span>
+                ) : null}
               </div>
 
               {languages.length ? (
@@ -786,7 +782,7 @@ export function PublicationCard({
                   toggle({
                     publicationId: item.id,
                     title: displayTitle,
-                    imageUrl: currentImg,
+                    imageUrl: img,
                     price: item.price,
                     currency: item.currency,
                     pricePeriod: (item as any).fields?.pricePeriod ?? null,
@@ -802,13 +798,15 @@ export function PublicationCard({
             </div>
           </div>
 
-          <div className={`mt-3 flex flex-wrap gap-2 ${isPrestacion ? "text-[12px]" : "text-[11px]"}`}>
-            {tags.map((tag) => (
-              <span key={tag} className="rounded-full bg-black/5 px-2 py-1">
-                {tag}
-              </span>
-            ))}
-          </div>
+          {tags.length > 0 ? (
+            <div className={`mt-3 flex flex-wrap gap-2 ${isPrestacion ? "text-[12px]" : "text-[11px]"}`}>
+              {tags.map((tag) => (
+                <span key={tag} className="rounded-full bg-black/5 px-2 py-1">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           <div className="mt-4 flex items-center justify-between">
             <div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { cleanAndRepairText } from "./encodingUtils";
+
 export type I18nLanguage = "es" | "en" | "pt" | "it";
 
 export interface TranslatableExtraDescription {
@@ -147,7 +149,11 @@ async function requestTranslation(
     if (res.ok) {
       const data = await res.json();
       if (data?.translations && typeof data.translations === "object") {
-        return data.translations;
+        const cleaned: Record<string, string> = {};
+        for (const [lang, val] of Object.entries(data.translations)) {
+          cleaned[lang] = cleanAndRepairText(String(val ?? ""));
+        }
+        return cleaned;
       }
     }
   } catch (err) {
@@ -160,6 +166,21 @@ async function requestTranslation(
  * Ensures that all missing multilingual translations (EN, PT, IT) are generated
  * via the translation endpoint in parallel, returning a clean updated copy.
  */
+function getValidCustomAiApiKey(candidate?: string | null): string | undefined {
+  const isValid = (val: string) =>
+    /^AIza[0-9A-Za-z_-]{20,}$/.test(val) || /^sk-(?:proj-)?[0-9A-Za-z_-]{20,}$/.test(val);
+  const direct = String(candidate ?? "").trim();
+  if (direct && isValid(direct)) return direct;
+  if (typeof window !== "undefined") {
+    const stored = String(window.localStorage.getItem("tgn_ai_custom_api_key") ?? "").trim();
+    if (stored) {
+      if (isValid(stored)) return stored;
+      window.localStorage.removeItem("tgn_ai_custom_api_key");
+    }
+  }
+  return undefined;
+}
+
 export async function ensurePublicationTranslations<T extends TranslatablePublicationFields>(
   fields: T,
   options?: {
@@ -170,10 +191,7 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
 ): Promise<T> {
   if (!fields) return fields;
 
-  const apiKey =
-    options?.apiKey ||
-    (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) ||
-    undefined;
+  const apiKey = getValidCustomAiApiKey(options?.apiKey);
 
   const titleEs = (fields.titleI18n?.es || fields.title || "").trim();
   const descEs = (fields.descriptionI18n?.es || fields.description || "").trim();

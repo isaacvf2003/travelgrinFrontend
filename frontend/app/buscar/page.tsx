@@ -1,13 +1,18 @@
+import { headers } from "next/headers";
+import { absoluteUrl, DEFAULT_OG_IMAGE, safeJsonLd } from "@/app/lib/siteUrl";
+import { publicationMediaUrls } from "@/app/lib/publicationMediaUrls";
+import { unpackPublicationList } from "@/app/lib/publicationListMedia";
 import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
 
 import { getBaseUrl } from "@/app/lib/baseUrl";
 import type { Category, FilterGroup, Publication } from "@/app/lib/types";
-import { convertAmount, formatCurrency, type CurrencyCode } from "@/app/lib/currency";
+import { convertAmount, formatCurrency, formatPriceRangeLabel, getDefaultCurrencyForCountry, parseAmount, type CurrencyCode } from "@/app/lib/currency";
 
 import Filters from "./_components/Filters";
 import ResultsGrid from "./_components/ResultsGrid";
 import { PlanProvider } from "./_components/PlanStore";
+import { OnlyAtTopSearchBar, CompactSearchWhenScrolled } from "./_components/ScrollSearchToggles";
 import SearchBar from "./_components/SearchBar";
 import ClientBottomCards from "./_components/ClientBottomCards";
 import MobileFiltersDrawer from "./_components/MobileFiltersDrawer";
@@ -19,8 +24,32 @@ import ServicesPromoPanel from "./_components/ServicesPromoPanel";
 import PrestacionesSectionHeader from "./_components/PrestacionesSectionHeader";
 import HideOnScroll from "./_components/HideOnScroll";
 import ScrollAwareFiltersAside from "./_components/ScrollAwareFiltersAside";
-import { OnlyAtTopSearchBar, CompactSearchWhenScrolled } from "./_components/ScrollSearchToggles";
 import TranslatedText from "@/components/TranslatedText";
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, unknown>> }) {
+  const filtered = Object.values(await searchParams).some(Boolean);
+  const title = "Buscar oportunidades para tu viaje | TravelGrin";
+  const description = "Encontrá publicaciones y servicios para estudiar, trabajar y preparar tu viaje. Filtrá por destino y tus necesidades.";
+  return {
+    title,
+    description,
+    alternates: { canonical: "/buscar" },
+    openGraph: {
+      title,
+      description,
+      url: absoluteUrl("/buscar"),
+      type: "website",
+      images: [{ url: DEFAULT_OG_IMAGE, width: 1200, height: 630, alt: title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [DEFAULT_OG_IMAGE],
+    },
+    ...(filtered ? { robots: { index: false, follow: true } } : {}),
+  };
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -44,6 +73,44 @@ function splitCsvValue(value: string) {
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+function splitCsvWithKnownValues(v: string | null, knownValues: string[]) {
+  const raw = String(v ?? "").trim();
+  if (!raw) return [];
+
+  const knownByKey = new Map(knownValues.map((value) => [normalizeFilterValue(value), value]));
+  const exact = knownByKey.get(normalizeFilterValue(raw));
+  if (exact) return [exact];
+
+  const chunks = raw.split(",").map((chunk) => chunk.trim()).filter(Boolean);
+  if (chunks.length <= 1 || !knownValues.length) return chunks;
+
+  const values: string[] = [];
+  for (let index = 0; index < chunks.length;) {
+    let matchedValue = "";
+    let matchedEnd = index;
+
+    for (let end = chunks.length - 1; end >= index; end -= 1) {
+      const candidate = chunks.slice(index, end + 1).join(", ");
+      const known = knownByKey.get(normalizeFilterValue(candidate));
+      if (known) {
+        matchedValue = known;
+        matchedEnd = end;
+        break;
+      }
+    }
+
+    if (matchedValue) {
+      values.push(matchedValue);
+      index = matchedEnd + 1;
+    } else {
+      values.push(chunks[index]);
+      index += 1;
+    }
+  }
+
+  return values.filter(Boolean);
 }
 
 function humanizeFilterValue(value: string) {
@@ -90,7 +157,7 @@ function buildQuery(sp: SearchParams, overrides: Record<string, string | undefin
 async function loadCategories() {
   const base = await getBaseUrl();
   const res = await fetch(`${base}/api/categories`, {
-    next: { tags: ["categories"] },
+    cache: "no-store",
   });
   if (!res.ok) return [] as Category[];
   const data = (await res.json()) as { items?: Category[]; tree?: Category[] };
@@ -108,12 +175,18 @@ type PublicationsResponse = {
 
 async function loadPublications(sp: SearchParams, overrides: Record<string, string | undefined> = {}): Promise<PublicationsResponse> {
   const base = await getBaseUrl();
-  const qs = buildQuery(sp, overrides);
-  const res = await fetch(`${base}/api/publications${qs ? `?${qs}` : ""}`, {
-    next: { tags: ["publications"] },
+  const qs = buildQuery(sp, { ...overrides, smartSearch: spGet(sp, "q")?.trim() ? "1" : undefined });
+  const reqHeaders = await headers().catch(() => null);
+  const forwardedFor = reqHeaders?.get("x-forwarded-for") || reqHeaders?.get("x-real-ip") || "";
+  const hasPriceFilterInQuery = Boolean(
+    spGet(sp, "priceMin") || spGet(sp, "priceMax") || spGet(sp, "pricePreset") || spGet(sp, "priceCurrency")
+  );
+  const res = await fetch(`${base}/api/publications?media=compact&${qs}`, {
+    cache: "no-store",
+    ...(forwardedFor ? { headers: { "x-forwarded-for": forwardedFor } } : {}),
   });
   if (!res.ok) return { items: [], total: 0, page: 1, perPage: Number(overrides.perPage ?? 12), totalPages: 1 };
-  const data = (await res.json()) as {
+  const data = unpackPublicationList(await res.json()) as {
     items?: Publication[];
     data?: Publication[];
     total?: number;
@@ -123,7 +196,7 @@ async function loadPublications(sp: SearchParams, overrides: Record<string, stri
   };
 
   return {
-    items: (data.items ?? data.data ?? []) as Publication[],
+    items: ((data.items ?? data.data ?? []) as Publication[]).map(item => publicationMediaUrls(item, base)),
     total: Number(data.total ?? 0),
     page: Number(data.page ?? 1),
     perPage: Number(data.perPage ?? 12),
@@ -133,7 +206,7 @@ async function loadPublications(sp: SearchParams, overrides: Record<string, stri
 
 async function loadFilterGroups() {
   const base = await getBaseUrl();
-  const res = await fetch(`${base}/api/filters`, { next: { tags: ["filters"] } });
+  const res = await fetch(`${base}/api/filters`, { cache: "no-store" });
   if (!res.ok) return [] as FilterGroup[];
   const data = (await res.json()) as { ok?: boolean; groups?: FilterGroup[] };
   return data.groups ?? [];
@@ -152,11 +225,7 @@ function hasSelectedPrestacionFilter(sp: SearchParams, filterGroups: FilterGroup
 }
 function priceToNumber(p: Publication) {
   if (!p?.price) return null;
-  const raw = String(p.price);
-  const digits = raw.replace(/[^\d]/g, "");
-  if (!digits) return null;
-  const n = Number(digits);
-  return Number.isFinite(n) ? n : null;
+  return parseAmount(p.price);
 }
 
 function normalizeText(value: unknown) {
@@ -198,20 +267,41 @@ function publicationTextSignals(item: Publication) {
   );
 }
 
-function publicationFilterValues(item: Publication) {
-  const fields = ((item as any)?.fields ?? {}) as Record<string, unknown>;
-  const categorySelections = Array.isArray(fields.categorySelections) ? fields.categorySelections : [];
-  const subcategorySelections = Array.isArray(fields.subcategorySelections) ? fields.subcategorySelections : [];
-  const filterOptionLabels = (item.filterOptions ?? []).flatMap((entry) => [
-    String((entry as any)?.filterOption?.label ?? ""),
-    String((entry as any)?.filterOption?.value ?? ""),
-  ]);
+function publicationFilterValues(item: Publication, knownLabels: string[] = []) {
+  const fields = ((item as any)?.fields && typeof (item as any).fields === "object" ? (item as any).fields : {}) as Record<string, unknown>;
+  const parseSelections = (val: unknown): string[] => {
+    if (Array.isArray(val)) return val.flatMap((v) => splitCsvWithKnownValues(String(v ?? ""), knownLabels));
+    if (typeof val === "string" && val.trim()) return splitCsvWithKnownValues(val, knownLabels);
+    return [];
+  };
+  const categorySelections = parseSelections(fields.categorySelections);
+  const subcategorySelections = parseSelections(fields.subcategorySelections);
+  const extraCategories = [
+    ...parseSelections(fields.category),
+    ...parseSelections(fields.categories),
+  ];
+  const extraSubcategories = [
+    ...parseSelections(fields.subcategory),
+    ...parseSelections(fields.subcategories),
+  ];
+  const NON_CATEGORY_TAX = new Set(["actividad", "actividades", "tipo", "tipos", "modalidad", "modalidades", "idioma", "idiomas"]);
+  const filterOptionLabels = (item.filterOptions ?? [])
+    .filter((entry) => {
+      const tf = normalizeFilterValue(String((entry as any)?.filterOption?.group?.taxonomyType ?? ""));
+      return !NON_CATEGORY_TAX.has(tf);
+    })
+    .flatMap((entry) => [
+      String((entry as any)?.filterOption?.label ?? ""),
+      String((entry as any)?.filterOption?.value ?? ""),
+    ]);
 
   return Array.from(
     new Set(
       [
-        item.category,
-        item.subcategory,
+        ...splitCsvWithKnownValues(String(item.category ?? ""), knownLabels),
+        ...splitCsvWithKnownValues(String(item.subcategory ?? ""), knownLabels),
+        ...extraCategories,
+        ...extraSubcategories,
         ...categorySelections,
         ...subcategorySelections,
         ...filterOptionLabels,
@@ -223,7 +313,8 @@ function publicationFilterValues(item: Publication) {
 }
 
 function filterItemsByAllSelectedCategories(items: Publication[], rawCategory: string, categories: Category[]) {
-  const selected = splitCsvValue(rawCategory).map(normalizeFilterValue).filter(Boolean);
+  const knownLabels = categories.map((c) => c.description).filter(Boolean);
+  const selected = splitCsvWithKnownValues(rawCategory, knownLabels).map(normalizeFilterValue).filter(Boolean);
   if (selected.length <= 1) return items;
 
   const categoryByLabel = new Map(categories.map((category) => [normalizeFilterValue(category.description), category]));
@@ -252,7 +343,7 @@ function filterItemsByAllSelectedCategories(items: Publication[], rawCategory: s
   };
 
   return items.filter((item) => {
-    const values = publicationFilterValues(item);
+    const values = publicationFilterValues(item, knownLabels);
     return selected.every((selectedLabel) => {
       const allowed = allowedLabelsFor(selectedLabel);
       return values.some((value) => allowed.has(value));
@@ -260,13 +351,53 @@ function filterItemsByAllSelectedCategories(items: Publication[], rawCategory: s
   });
 }
 
-import {
-  calculateSmartSearchScore,
-  parseContextualIntent,
-  expandQueryWithAI,
-  enrichPublicationsWithWebScraping,
-  type ContextualSearchIntent,
-} from "@/app/lib/aiSmartSearch";
+const SUPPORTED_PRICE_CURRENCIES = new Set<CurrencyCode>([
+  "ARS", "USD", "EUR", "BRL", "CLP", "COP", "MXN", "PEN", "UYU", "JPY", "RUB",
+]);
+
+function filterItemsByPriceRange(items: Publication[], sp: SearchParams, destinationCountry: string, passportCountry: string) {
+  const rawMin = spGet(sp, "priceMin")?.trim() ?? "";
+  const rawMax = spGet(sp, "priceMax")?.trim() ?? "";
+  const minVal = rawMin ? parseAmount(rawMin) : null;
+  const maxVal = rawMax ? parseAmount(rawMax) : null;
+  const hasMin = minVal != null && Number.isFinite(minVal);
+  const hasMax = maxVal != null && Number.isFinite(maxVal);
+  if (!hasMin && !hasMax) return items;
+
+  const rawCurr = String(spGet(sp, "priceCurrency") ?? "").trim().toUpperCase();
+  const isAll = rawCurr === "ALL";
+  const targetCurrency: CurrencyCode | null = isAll
+    ? null
+    : SUPPORTED_PRICE_CURRENCIES.has(rawCurr as CurrencyCode)
+      ? (rawCurr as CurrencyCode)
+      : getDefaultCurrencyForCountry(destinationCountry || passportCountry);
+
+  return items.filter((item) => {
+    const priceNum = parseAmount(item.price);
+    const mainCurrRaw = String(item.currency ?? "").trim().toUpperCase() as CurrencyCode;
+    const mainCurrency = SUPPORTED_PRICE_CURRENCIES.has(mainCurrRaw) ? mainCurrRaw : null;
+    const overrides = Array.isArray((item as any).fields?.priceByCurrency) ? (item as any).fields.priceByCurrency : [];
+    const overrideMatch = targetCurrency
+      ? overrides.find((entry: any) => String(entry?.currency ?? "").trim().toUpperCase() === targetCurrency)
+      : null;
+    const overrideAmt = overrideMatch ? parseAmount(String(overrideMatch.amount ?? "")) : null;
+
+    let comparable: number | null = null;
+    if (targetCurrency && overrideAmt != null && overrideAmt > 0) {
+      comparable = overrideAmt;
+    } else if (priceNum != null && priceNum > 0 && mainCurrency) {
+      comparable =
+        !targetCurrency || mainCurrency === targetCurrency
+          ? priceNum
+          : Math.round(convertAmount(priceNum, mainCurrency, targetCurrency) * 100) / 100;
+    }
+
+    if (comparable == null || !Number.isFinite(comparable) || comparable <= 0) return false;
+    if (hasMin && comparable < minVal!) return false;
+    if (hasMax && comparable > maxVal!) return false;
+    return true;
+  });
+}
 
 function isFeaturedPublication(item: Publication) {
   const fromRoot = Boolean((item as any)?.featured);
@@ -281,20 +412,11 @@ function publicationPriority(item: Publication) {
   return 0;
 }
 
-function sortPublications(
-  list: Publication[],
-  sort?: string,
-  priceCurrency?: string,
-  prioritizeCurrency = false,
-  shouldShuffle = false,
-  q?: string,
-  destinationCountry?: string,
-  preComputedIntent?: ContextualSearchIntent
-) {
+function sortPublications(list: Publication[], sort?: string, priceCurrency?: string, prioritizeCurrency = false, shouldShuffle = false) {
   const arr = [...list];
   const effectiveSort = sort === "featured" ? "relevance" : sort;
 
-  if (shouldShuffle && effectiveSort === "relevance" && !q) {
+  if (shouldShuffle && effectiveSort === "relevance") {
     const seed = new Date().getDate();
     let seedState = seed;
     const random = () => {
@@ -314,41 +436,6 @@ function sortPublications(
     });
 
     return itemsWithScores.map((x) => x.item);
-  }
-
-  // If query is present and sort is relevance, rank by smart search relevance
-  if (q && effectiveSort === "relevance") {
-    const preParsedIntent = preComputedIntent ?? parseContextualIntent(q);
-    const scoredList: Array<{ item: Publication; score: number }> = [];
-
-    for (const item of arr) {
-      const score = calculateSmartSearchScore(item, q, preParsedIntent, destinationCountry);
-      if (score > 0) {
-        scoredList.push({ item, score });
-      }
-    }
-
-    scoredList.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      const paPriority = publicationPriority(a.item);
-      const pbPriority = publicationPriority(b.item);
-      if (pbPriority !== paPriority) return pbPriority - paPriority;
-      const da = new Date(a.item?.createdAt ?? 0).getTime() || 0;
-      const db = new Date(b.item?.createdAt ?? 0).getTime() || 0;
-      return db - da;
-    });
-
-    const seenSignatures = new Set<string>();
-    const dedupedRanked: Publication[] = [];
-    for (const { item } of scoredList) {
-      const sig = `${normalizeText(item.title)}|${normalizeText((item as any).publisherName)}|${normalizeText(item.city)}`;
-      if (!seenSignatures.has(sig)) {
-        seenSignatures.add(sig);
-        dedupedRanked.push(item);
-      }
-    }
-
-    return dedupedRanked;
   }
 
   // precio: menor a mayor
@@ -373,6 +460,7 @@ function sortPublications(
     });
     return arr;
   }
+
 
   // precio: mayor a menor
   if (effectiveSort === "priceDesc") {
@@ -428,7 +516,7 @@ function sortPublications(
 export default async function BuscarPage({
   searchParams,
 }: {
-  searchParams: SearchParams | Promise<SearchParams>;
+  searchParams: Promise<SearchParams>;
 }) {
   const sp = await Promise.resolve(searchParams);
   const destinationCountry = spGet(sp, "destinationCountry") ?? "";
@@ -453,84 +541,16 @@ export default async function BuscarPage({
     loadCategories(),
     loadFilterGroups(),
   ]);
-  const q = spGet(sp, "q") ?? "";
-  const hasActiveSearchQuery = Boolean(q.trim());
   const hasPrestacionFilter = hasSelectedPrestacionFilter(sp, filterGroups);
   const normalPage = spGet(sp, "page") ?? "1";
   const prestacionesPage = spGet(sp, "prestacionesPage") ?? "1";
-  let publicationsPayload: PublicationsResponse;
-  let prestacionesPayload: PublicationsResponse | null = null;
-  let activeSearchIntent: ContextualSearchIntent | undefined = undefined;
-
-  if (hasActiveSearchQuery) {
-    activeSearchIntent = await expandQueryWithAI(q);
-    const hasExplicitLocInQuery = Boolean(
-      activeSearchIntent.targetCountry ||
-      (activeSearchIntent.targetCities && activeSearchIntent.targetCities.length > 0)
-    );
-    const [pubs, prests] = await Promise.all([
-      loadPublications(sp, {
-        page: "1",
-        perPage: "500",
-        prestacionesPage: undefined,
-        q: undefined,
-        ...(hasExplicitLocInQuery ? { destinationCountry: undefined, city: undefined } : {}),
-      }),
-      loadPublications(sp, {
-        page: "1",
-        perPage: "500",
-        primaryGroupKey: "prestacion",
-        q: undefined,
-        ...(hasExplicitLocInQuery ? { destinationCountry: undefined, city: undefined } : {}),
-      }),
-    ]);
-
-    const seenIds = new Set<string>();
-    const combinedItems: Publication[] = [];
-    for (const p of pubs.items) {
-      if (!seenIds.has(p.id)) {
-        seenIds.add(p.id);
-        combinedItems.push(p);
-      }
-    }
-    for (const p of prests.items) {
-      if (!seenIds.has(p.id)) {
-        seenIds.add(p.id);
-        combinedItems.push(p);
-      }
-    }
-
-    // Pre-rank matching candidates so official-web mini-scraping runs on the most relevant publications
-    const preRankedForScrape = [...combinedItems]
-      .map((item) => ({
-        item,
-        score: calculateSmartSearchScore(item, q, activeSearchIntent, destinationCountry),
-      }))
-      .filter((entry) => entry.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .map((entry) => entry.item);
-
-    // Mini-scrape & verify official websites (SSRF-safe, cached 24h)
-    await enrichPublicationsWithWebScraping(preRankedForScrape, 6, q, activeSearchIntent);
-
-    publicationsPayload = {
-      items: combinedItems,
-      total: combinedItems.length,
-      page: Math.max(1, Number(normalPage) || 1),
-      perPage: 15,
-      totalPages: Math.max(1, Math.ceil(combinedItems.length / 15)),
-    };
-  } else if (hasPrestacionFilter) {
-    publicationsPayload = await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined });
-  } else {
-    const [pubs, prests] = await Promise.all([
-      loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
-      loadPublications(sp, { page: prestacionesPage, perPage: "15", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
-    ]);
-    publicationsPayload = pubs;
-    prestacionesPayload = prests;
-  }
+  const q = spGet(sp, "q")?.trim() ?? "";
+  const [publicationsPayload, prestacionesPayload] = (hasPrestacionFilter || q)
+    ? [await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined }), null]
+    : await Promise.all([
+        loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
+        loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
+      ]);
   const visibleBlockIds = new Set(filterGroups.map((group) => group.id));
   const publicCategories = categories.filter(
     (category) => category.isPublicVisible !== false && (!category.blockId || visibleBlockIds.has(category.blockId))
@@ -544,51 +564,92 @@ export default async function BuscarPage({
     spGet(sp, "pricePreset") || spGet(sp, "priceMin") || spGet(sp, "priceMax")
   );
   const shouldShuffle = !hasDestinationSelected && !hasUsefulSearchFilters;
-  const sortedItems = sortPublications(
-    items,
-    sort,
-    priceCurrency,
-    hasActivePriceFilter,
-    shouldShuffle,
-    q,
+  const sortedItems = q && sort === "relevance" ? items : sortPublications(items, sort, priceCurrency, hasActivePriceFilter, shouldShuffle);
+  const passportCountry = spGet(sp, "country")?.trim() || "";
+  const hasRangePriceFilter = Boolean(spGet(sp, "priceMin")?.trim() || spGet(sp, "priceMax")?.trim());
+  const visibleSortedItems = filterItemsByPriceRange(
+    filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories),
+    sp,
     destinationCountry,
-    activeSearchIntent
+    passportCountry
   );
-  const allVisibleSortedItems = filterItemsByAllSelectedCategories(sortedItems, categoryId, publicCategories);
-  const isClientPaginated = Boolean((categoryId && splitCsvValue(categoryId).length > 1) || hasActiveSearchQuery);
-  const visibleTotal = isClientPaginated ? allVisibleSortedItems.length : total;
-  const visibleTotalPages = isClientPaginated
+  const prestacionesItems = prestacionesPayload ? sortPublications(prestacionesPayload.items, sort, priceCurrency, hasActivePriceFilter, shouldShuffle) : [];
+  const visiblePrestacionesItems = filterItemsByPriceRange(
+    filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories),
+    sp,
+    destinationCountry,
+    passportCountry
+  );
+  const selectedCategoryList = splitCsvWithKnownValues(
+    categoryId,
+    publicCategories.map((c) => c.description).filter(Boolean)
+  );
+  const locallyNarrowed = (!q && categoryId && selectedCategoryList.length > 1) || (hasRangePriceFilter && visibleSortedItems.length < sortedItems.length);
+  const visibleTotal = locallyNarrowed ? visibleSortedItems.length : total;
+  const visibleTotalPages = locallyNarrowed
     ? Math.max(1, Math.ceil(visibleTotal / perPage))
     : totalPages;
-  const activePage = isClientPaginated ? Math.min(Math.max(1, page), visibleTotalPages) : page;
-  const visibleSortedItems = isClientPaginated
-    ? allVisibleSortedItems.slice((activePage - 1) * perPage, activePage * perPage)
-    : allVisibleSortedItems;
-  const prestacionesItems = prestacionesPayload
-    ? sortPublications(
-      prestacionesPayload.items,
-      sort,
-      priceCurrency,
-      hasActivePriceFilter,
-      shouldShuffle,
-      q,
-      destinationCountry,
-      activeSearchIntent
-    )
-    : [];
-  const visiblePrestacionesItems = filterItemsByAllSelectedCategories(prestacionesItems, categoryId, publicCategories);
+
+  const subcategoryId = spGet(sp, "subcategory") ?? "";
+  const scopePublicationsPayload = await loadPublications(sp, { page: "1", perPage: "120", prestacionesPage: undefined });
+  const scopePublications = scopePublicationsPayload.items.length
+    ? filterItemsByPriceRange(filterItemsByAllSelectedCategories(scopePublicationsPayload.items, categoryId, publicCategories), sp, destinationCountry, passportCountry)
+    : (hasPrestacionFilter ? visibleSortedItems : [...visibleSortedItems, ...visiblePrestacionesItems]);
 
   const preservedEntries = Object.entries(sp).filter(([key]) => key !== "q");
-  const subcategoryId = spGet(sp, "subcategory") ?? "";
-  const shownCountry = destinationCountry;
-  const breadcrumbItems = [shownCountry, city].filter(Boolean);
+
+  const fixSpanishDisplayLabel = (label: string) => {
+    const trimmed = String(label ?? "").trim();
+    if (!trimmed) return trimmed;
+    const norm = trimmed
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .replace(/\s+/g, " ");
+    if (norm === "que incluye") return "Qué incluye";
+    if (norm === "basica") return "Básica";
+    if (norm === "ingles") return "Inglés";
+    return trimmed;
+  };
+
+  const groupQueryKeyFor = (group: { key: string; taxonomyType?: string | null }) => {
+    const t = String(group.taxonomyType ?? "").trim().toLowerCase();
+    if (t === "actividad") return "actividad";
+    if (t === "tipos") return "tipos";
+    if (t === "modalidad") return "modalidad";
+    if (t === "idiomas") return "idiomas";
+    if (t === "prestacion") return "prestacion";
+    return group.key;
+  };
 
   const optionLabelMap = new Map<string, string>();
+  const knownOptionLabelsByKey = new Map<string, string[]>();
   filterGroups.forEach((group) => {
+    const qKey = groupQueryKeyFor(group);
+    const registerLabel = (rawVal: string, rawLabel: string) => {
+      const display = fixSpanishDisplayLabel(rawLabel);
+      const normVal = normalizeFilterValue(rawVal);
+      const normLbl = normalizeFilterValue(rawLabel);
+      for (const k of new Set([group.key, qKey])) {
+        if (!k) continue;
+        if (rawVal) optionLabelMap.set(`${k}:${rawVal}`, display);
+        if (normVal) optionLabelMap.set(`${k}:${normVal}`, display);
+        if (normLbl) optionLabelMap.set(`${k}:${normLbl}`, display);
+        if (rawLabel) {
+          const list = knownOptionLabelsByKey.get(k) ?? [];
+          list.push(rawLabel);
+          knownOptionLabelsByKey.set(k, list);
+        }
+      }
+    };
     group.options?.forEach((opt) => {
-      optionLabelMap.set(`${group.key}:${opt.value}`, opt.label);
-      optionLabelMap.set(`${group.key}:${normalizeFilterValue(String(opt.value ?? ""))}`, opt.label);
+      registerLabel(String(opt.value ?? ""), String(opt.label ?? opt.value ?? ""));
     });
+    publicCategories
+      .filter((c) => c.blockId === group.id)
+      .forEach((cat) => {
+        registerLabel(cat.description, cat.description);
+      });
   });
 
   const selectedFilters: string[] = [];
@@ -597,13 +658,13 @@ export default async function BuscarPage({
     const matchedCategory = publicCategories.find(
       (category) => normalizeFilterValue(category.description) === normalizeFilterValue(categoryId)
     );
-    selectedFilters.push(matchedCategory?.description ?? humanizeFilterValue(categoryId));
+    selectedFilters.push(fixSpanishDisplayLabel(matchedCategory?.description ?? humanizeFilterValue(categoryId)));
   }
   if (subcategoryId) {
     const matchedSubcategory = publicCategories.find(
       (category) => normalizeFilterValue(category.description) === normalizeFilterValue(subcategoryId)
     );
-    selectedFilters.push(matchedSubcategory?.description ?? humanizeFilterValue(subcategoryId));
+    selectedFilters.push(fixSpanishDisplayLabel(matchedSubcategory?.description ?? humanizeFilterValue(subcategoryId)));
   }
 
   for (const [key, value] of Object.entries(sp)) {
@@ -611,14 +672,19 @@ export default async function BuscarPage({
       ["q", "country", "destinationCountry", "city", "category", "subcategory", "page", "prestacionesPage", "sort", "priceCurrency", "browse"].includes(key)
     )
       continue;
+    const knownForKey = knownOptionLabelsByKey.get(key) ?? [];
     const rawValues = Array.isArray(value)
-      ? value.filter(Boolean).flatMap((v) => splitCsvValue(String(v)))
+      ? value.filter(Boolean).flatMap((v) => splitCsvWithKnownValues(String(v), knownForKey))
       : typeof value === "string" && value
-        ? splitCsvValue(value)
+        ? splitCsvWithKnownValues(value, knownForKey)
         : [];
 
     if (key === "pricePreset") {
-      const selectedCurrency = (priceCurrency || "ARS") as CurrencyCode;
+      const selectedCurrency = (
+        priceCurrency && priceCurrency.toUpperCase() !== "ALL"
+          ? priceCurrency.toUpperCase()
+          : getDefaultCurrencyForCountry(destinationCountry || passportCountry)
+      ) as CurrencyCode;
       rawValues.forEach((v) => {
         const baseLabel =
           optionLabelMap.get(`${key}:${v}`) ??
@@ -629,13 +695,30 @@ export default async function BuscarPage({
       continue;
     }
 
+    if (key === "priceMin" || key === "priceMax") {
+      continue;
+    }
+
     rawValues.forEach((v) =>
       selectedFilters.push(
-        optionLabelMap.get(`${key}:${v}`) ??
-        optionLabelMap.get(`${key}:${normalizeFilterValue(String(v))}`) ??
-        humanizeFilterValue(String(v))
+        fixSpanishDisplayLabel(
+          optionLabelMap.get(`${key}:${v}`) ??
+            optionLabelMap.get(`${key}:${normalizeFilterValue(String(v))}`) ??
+            humanizeFilterValue(String(v))
+        )
       )
     );
+  }
+
+  const rawPriceMin = spGet(sp, "priceMin")?.trim() || null;
+  const rawPriceMax = spGet(sp, "priceMax")?.trim() || null;
+  if (rawPriceMin || rawPriceMax) {
+    const isAllCurrencies = priceCurrency.toUpperCase() === "ALL";
+    const effectivePriceCurrency: CurrencyCode | "" = isAllCurrencies
+      ? ""
+      : ((priceCurrency ? priceCurrency.toUpperCase() : getDefaultCurrencyForCountry(destinationCountry || passportCountry)) as CurrencyCode);
+    const combinedPriceLabel = formatPriceRangeLabel(rawPriceMin, rawPriceMax, effectivePriceCurrency);
+    if (combinedPriceLabel) selectedFilters.push(combinedPriceLabel);
   }
 
   const normalizedSeen = new Set<string>();
@@ -649,48 +732,68 @@ export default async function BuscarPage({
     return true;
   });
 
+  const buscarJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Inicio", item: absoluteUrl("/") },
+          { "@type": "ListItem", position: 2, name: "Buscar", item: absoluteUrl("/buscar") },
+        ],
+      },
+      {
+        "@type": "CollectionPage",
+        name: "Buscar oportunidades para tu viaje",
+        url: absoluteUrl("/buscar"),
+        inLanguage: "es",
+      },
+    ],
+  };
+
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(buscarJsonLd) }} />
       <main className="min-h-screen bg-white">
         <PlanProvider>
           <SearchNavigationProvider>
-            {/* Header full width */}
-            <div id="home">
-              <NavBar />
-            </div>
+          {/* Header full width */}
+          <div id="home">
+            <NavBar />
+          </div>
 
             <div className="mx-auto max-w-6xl px-4 pb-12 pt-5">
               {/* Título + Buscador Inteligente + Breadcrumbs/Ordenar */}
               <HideOnScroll
-                className="z-30 bg-white py-3 md:sticky md:top-[5rem]"
+                className="relative z-30 bg-white py-3 md:sticky md:top-[5rem]"
                 threshold={80}
                 mobileThreshold={80}
                 mobileRevealOnScrollUp={true}
               >
-                <SearchHeader breadcrumbItems={breadcrumbItems} dedupedFilters={dedupedFilters}>
+                <SearchHeader passport={passportCountry} destination={destinationCountry} city={city} dedupedFilters={dedupedFilters}>
                   <OnlyAtTopSearchBar>
                     <SearchBar />
                   </OnlyAtTopSearchBar>
                 </SearchHeader>
               </HideOnScroll>
 
-              <div className="grid gap-7 md:grid-cols-[320px_1fr] items-start">
+              <div className="grid grid-cols-1 gap-7 md:grid-cols-[320px_1fr] items-start">
                 {/* Desktop/Tablet: filtros visibles */}
                 <ScrollAwareFiltersAside>
-                  <Filters categories={publicCategories} filterGroups={filterGroups} />
+                  <Filters categories={publicCategories} filterGroups={filterGroups} scopePublications={scopePublications} />
                 </ScrollAwareFiltersAside>
 
-                <section id="resultados">
+                <section id="resultados" className="min-w-0">
                   {shouldActivateResults ? (
                     <HideOnScroll
-                      className="sticky top-[5.25rem] z-20 mb-6 bg-white pt-0 pb-3 md:top-[190px]"
+                      className="sticky top-[var(--tg-mobile-nav-offset,5rem)] z-20 -mx-2 mb-6 flow-root bg-white px-2 pt-2 pb-3 md:top-[var(--tg-search-sticky-top,186px)] [overflow-anchor:none] md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-28 md:before:bg-white md:before:content-['']"
                       hiddenClassName="-translate-y-full opacity-0 pointer-events-none md:-translate-y-8"
                       threshold={80}
                       mobileThresholdVh={0.65}
                       mobileRevealOnScrollUp={true}
                     >
-                      <div>
-                        <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? allVisibleSortedItems : [...allVisibleSortedItems, ...visiblePrestacionesItems]} />
+                      <div className="min-w-0 bg-white">
+                        <ServicesPromoPanel filterGroups={filterGroups} publications={hasPrestacionFilter ? visibleSortedItems : [...visibleSortedItems, ...visiblePrestacionesItems]} />
                       </div>
                       <CompactSearchWhenScrolled>
                         <SearchForm q={q} preservedEntries={preservedEntries} />
@@ -698,71 +801,62 @@ export default async function BuscarPage({
                     </HideOnScroll>
                   ) : null}
 
-                  <div>
-                    {shouldActivateResults ? (
-                      <>
-                        <div id="publicaciones-normales">
-                          <ResultsGrid items={visibleSortedItems} categories={publicCategories} filterGroups={filterGroups} />
+                <div>
+                  {shouldActivateResults ? (
+                  <>
+                  <div id="publicaciones-normales">
+                  <ResultsGrid items={visibleSortedItems} categories={publicCategories} filterGroups={filterGroups} />
 
-                          {visibleSortedItems.length > 0 ? (
-                            <PaginationControls
-                              currentPage={activePage}
-                              totalPages={visibleTotalPages}
-                              totalItems={visibleTotal}
-                              pageSize={perPage}
-                              searchParams={sp}
-                              pageParam="page"
-                              anchor="publicaciones-normales"
-                              label={hasPrestacionFilter || hasActiveSearchQuery ? "Paginación general de publicaciones" : "Paginación de publicaciones normales"}
-                              clearParams={hasPrestacionFilter || hasActiveSearchQuery ? ["prestacionesPage"] : []}
-                            />
-                          ) : null}
-                        </div>
+                  <PaginationControls
+                    currentPage={page}
+                    totalPages={visibleTotalPages}
+                    totalItems={visibleTotal}
+                    pageSize={perPage}
+                    searchParams={sp}
+                    pageParam="page"
+                    anchor="publicaciones-normales"
+                    label={hasPrestacionFilter ? "Paginación general de publicaciones" : "Paginación de publicaciones normales"}
+                    clearParams={hasPrestacionFilter ? ["prestacionesPage"] : []}
+                  />
+                </div>
 
-                        {!hasPrestacionFilter && prestacionesPayload && visiblePrestacionesItems.length > 0 ? (
-                          <section id="publicaciones-prestaciones" className={visibleSortedItems.length ? "mt-8" : "mb-8"}>
-                            <PrestacionesSectionHeader />
+                {/* These two cards are always shown below the results (Figma) */}
+                <ClientBottomCards emptyState={!visibleSortedItems.length && !visiblePrestacionesItems.length} />
 
-                            <ResultsGrid items={visiblePrestacionesItems} categories={publicCategories} filterGroups={filterGroups} />
+                {!hasPrestacionFilter && prestacionesPayload ? (
+                  <section id="publicaciones-prestaciones" className="mt-8">
+                    {visiblePrestacionesItems.length ? <PrestacionesSectionHeader /> : null}
 
-                            <PaginationControls
-                              currentPage={prestacionesPayload.page}
-                              totalPages={prestacionesPayload.totalPages}
-                              totalItems={prestacionesPayload.total}
-                              pageSize={prestacionesPayload.perPage}
-                              searchParams={sp}
-                              pageParam="prestacionesPage"
-                              anchor="publicaciones-prestaciones"
-                              label="Paginación de publicaciones de prestaciones"
-                            />
-                          </section>
-                        ) : null}
+                    <ResultsGrid items={visiblePrestacionesItems} categories={publicCategories} filterGroups={filterGroups} />
 
-                        {!visibleSortedItems.length && !visiblePrestacionesItems.length ? (
-                          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm my-6">
-                            <p className="text-base font-semibold text-slate-700">No se encontraron publicaciones que coincidan con tu búsqueda.</p>
-                            <p className="mt-1 text-sm text-slate-500">Prueba ajustando los términos o limpiando los filtros seleccionados.</p>
-                          </div>
-                        ) : null}
-
-                        {/* These two cards are always shown below the results (Figma) */}
-                        <ClientBottomCards emptyState={!visibleSortedItems.length && !visiblePrestacionesItems.length} />
-                      </>
-                    ) : (
-                      <div className="rounded-3xl border border-[#BDECF2] bg-[#EFFBFD] p-6 text-center text-[#0B6B7A] shadow-sm">
-                        <h2 className="text-lg font-semibold"><TranslatedText id="elegir_destino_para_oportunidades" /></h2>
-                        <p className="mt-2 text-sm text-slate-600">
-                          <TranslatedText id="destino_activa_publicaciones" />
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              </div>
+                    <PaginationControls
+                      currentPage={prestacionesPayload.page}
+                      totalPages={prestacionesPayload.totalPages}
+                      totalItems={prestacionesPayload.total}
+                      pageSize={prestacionesPayload.perPage}
+                      searchParams={sp}
+                      pageParam="prestacionesPage"
+                      anchor="publicaciones-prestaciones"
+                      label="Paginación de publicaciones de prestaciones"
+                    />
+                  </section>
+                ) : null}
+                  </>
+                  ) : (
+                    <div className="rounded-3xl border border-[#BDECF2] bg-[#EFFBFD] p-6 text-center text-[#0B6B7A] shadow-sm">
+                      <h2 className="text-lg font-semibold"><TranslatedText id="elegir_destino_para_oportunidades" /></h2>
+                      <p className="mt-2 text-sm text-slate-600">
+                        <TranslatedText id="destino_activa_publicaciones" />
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </section>
             </div>
+          </div>
 
-            {/* Mobile: botón flotante + drawer */}
-            <MobileFiltersDrawer categories={publicCategories} filterGroups={filterGroups} />
+          {/* Mobile: botón flotante + drawer */}
+            <MobileFiltersDrawer categories={publicCategories} filterGroups={filterGroups} scopePublications={scopePublications} />
 
           </SearchNavigationProvider>
         </PlanProvider>

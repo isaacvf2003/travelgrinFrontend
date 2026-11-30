@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Search, Tag } from "lucide-react";
 import ButtonSolid from "../ButtonSolid";
-import DestinationSelect from "@/components/DestinationSelect";
+import DestinationSelect from "../DestinationSelect";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText } from "@/app/lib/i18nContent";
 import { useCountry } from "@/app/context/CountryProvider";
@@ -128,7 +128,7 @@ export default function SearchDestination() {
   }, []);
 
   useEffect(() => {
-    if (destinationCountry.trim()) writeStoredDestination(destinationCountry);
+    writeStoredDestination(destinationCountry);
   }, [destinationCountry]);
 
   useEffect(() => {

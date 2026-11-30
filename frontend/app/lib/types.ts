@@ -37,6 +37,7 @@ export type FilterGroup = {
   type: "multi" | "range" | "single";
   order: number;
   isPublicVisible?: boolean | null;
+  visibleInCard?: boolean | null;
   min: number | null;
   max: number | null;
   options?: FilterOption[];
@@ -44,6 +45,7 @@ export type FilterGroup = {
 
 export type Publication = {
   id: string;
+  codeNumber?: number | null;
   createdAt: string;
   updatedAt: string;
 
@@ -75,6 +77,9 @@ export type Publication = {
   languages: any;
   fields: any;
   images: string[] | any;
+  imageAssets?: any;
+  providerLogo?: string | null;
+  providerLogoAsset?: any;
   website: string | null;
   socialLinks: any;
   expiration: string | null;

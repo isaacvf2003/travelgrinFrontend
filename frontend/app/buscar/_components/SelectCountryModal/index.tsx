@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import Image from "next/image";
 import { useIsClient } from "@/app/hooks/isClient";
@@ -27,6 +28,7 @@ const CountrySelectionModal = ({
   selectedCountry,
   setSelectedCountry,
 }: Props) => {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -199,11 +201,43 @@ const CountrySelectionModal = ({
 
   useEffect(() => {
     if (!isClient) return;
-    const hasCompletedSelection = localStorage.getItem(
-      "travelgrin_country_selected"
-    );
-    if (!hasCompletedSelection) openPassportModal();
-  }, [isClient]);
+
+    // Solo mostrar automáticamente cuando el usuario esté viendo búsquedas o detalles de publicaciones:
+    // - En /buscar (listado de publicaciones y filtros)
+    // - En /publicacion/... (detalles de una publicación seleccionada)
+    // - En /prestacion/... o /prestaciones (detalles de prestación)
+    const isTargetRoute =
+      pathname.startsWith("/buscar") ||
+      pathname.startsWith("/publicacion") ||
+      pathname.startsWith("/prestacion") ||
+      pathname.startsWith("/prestaciones");
+
+    if (!isTargetRoute) return;
+
+    let hasCompletedSelection = false;
+    let promptCount = 0;
+
+    try {
+      const savedLegacy = localStorage.getItem("travelgrin_country_selected");
+      const savedTg = localStorage.getItem("tg_country");
+      hasCompletedSelection = Boolean(savedLegacy || savedTg);
+      promptCount = Number(localStorage.getItem("tg_passport_prompt_count") || "0");
+    } catch {}
+
+    // Si ya seleccionó país (o ya existe selectedCountry en contexto), no mostrar
+    if (hasCompletedSelection || Boolean(selectedCountry)) return;
+
+    // Límite de 3 veces: si ya se mostró 3 veces y aún no eligió, no volver a molestar automáticamente
+    if (promptCount >= 3) return;
+
+    // Incrementar y registrar la visualización
+    try {
+      localStorage.setItem("tg_passport_prompt_count", String(promptCount + 1));
+    } catch {}
+
+    // Abrir el modal
+    openPassportModal();
+  }, [isClient, pathname, selectedCountry]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -247,7 +281,13 @@ const CountrySelectionModal = ({
       setTimeout(() => {
         const effectiveCountry = selectedCountry || "";
         if (effectiveCountry) {
-          localStorage.setItem("travelgrin_country_selected", JSON.stringify({ country: effectiveCountry, timestamp: Date.now() }));
+          try {
+            localStorage.setItem(
+              "travelgrin_country_selected",
+              JSON.stringify({ country: effectiveCountry, timestamp: Date.now() })
+            );
+            localStorage.setItem("tg_country", effectiveCountry);
+          } catch {}
         }
         setIsOpen(false);
       }, 300);
@@ -347,9 +387,7 @@ const CountrySelectionModal = ({
   return (
     <div
       onClick={(e) => { if (e.target === e.currentTarget) closeAndSave(); }}
-      className={`fixed inset-0 bg-black/60 flex ${
-        isKeyboardOpen ? "items-start pt-4" : "items-center"
-      } justify-center p-4 z-[9999] transition-opacity duration-300 ${
+      className={`fixed inset-0 bg-black/60 flex items-start justify-center pt-4 pb-4 px-4 z-[9999] transition-opacity duration-300 ${
         showModal ? "opacity-100" : "opacity-0"
       }`}
       style={{
@@ -361,9 +399,12 @@ const CountrySelectionModal = ({
         height: "100vh",
         width: "100vw",
         display: "flex",
-        alignItems: isKeyboardOpen ? "flex-start" : "center",
+        alignItems: "flex-start",
         justifyContent: "center",
-        padding: "16px",
+        paddingTop: "16px",
+        paddingBottom: "16px",
+        paddingLeft: "16px",
+        paddingRight: "16px",
       }}
     >
       {/* Modal Content */}

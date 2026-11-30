@@ -15,6 +15,9 @@ type CountryContextType = {
 
   isOpenModalDemandante: boolean;
   setIsOpenModalDemandante: (v: boolean) => void;
+
+  hideCountryOnOpenModal?: boolean;
+  setHideCountryOnOpenModal?: (v: boolean) => void;
 };
 
 const CountryContext = createContext<CountryContextType | null>(null);
@@ -25,6 +28,7 @@ export const CountryProvider = ({ children }: { children: React.ReactNode }) => 
   const [isOpenModal, setIsOpenModal] = useState(false);
   const [isOpenModalOferente, setIsOpenModalOferente] = useState(false);
   const [isOpenModalDemandante, setIsOpenModalDemandante] = useState(false);
+  const [hideCountryOnOpenModal, setHideCountryOnOpenModal] = useState(false);
 
   const trackPassportVisit = (country: string, source: string) => {
     const normalized = String(country || "").trim();
@@ -86,6 +90,7 @@ export const CountryProvider = ({ children }: { children: React.ReactNode }) => 
     _setSelectedCountry(normalized);
     try {
       window.localStorage.setItem("tg_country", normalized);
+      window.localStorage.setItem("travelgrin_country_selected", JSON.stringify({ country: normalized, timestamp: Date.now() }));
     } catch {}
     if (!normalized || normalized === selectedCountry) return;
     trackPassportVisit(normalized, "country-provider");
@@ -103,6 +108,8 @@ export const CountryProvider = ({ children }: { children: React.ReactNode }) => 
         setIsOpenModalOferente,
         isOpenModalDemandante,
         setIsOpenModalDemandante,
+        hideCountryOnOpenModal,
+        setHideCountryOnOpenModal,
       }}
     >
       {children}

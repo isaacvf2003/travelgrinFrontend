@@ -1,7 +1,10 @@
 "use client";
 
+import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
+import type { SanitizedSuggestionItem } from "@/app/lib/smartSearchClient";
+
 import Link from "next/link";
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import {
   ArrowUpRight,
@@ -15,248 +18,16 @@ import {
 } from "lucide-react";
 import { useSearchNavigation } from "./SearchNavigationContext";
 import { publicationPath } from "@/app/lib/publicationSlug";
-import {
-  toCasualConversationalSuggestion,
-  detectCategoryAndSubcategoriesFromQuery,
-  type LivePreviewResultItem,
-  type SanitizedSuggestionItem,
-} from "@/app/lib/smartSearchClient";
+
+import type { LivePreviewResultItem } from "@/app/lib/smartSearchScraping";
 
 type SearchEntry = [string, string | string[] | undefined];
 
-const SMART_SUGGESTIONS_BY_LOCALE: Record<string, {
-  general: string[];
-  telephony: string[];
-  health: string[];
-  education: string[];
-  migration: string[];
-  housing: string[];
-  automotive: string[];
-}> = {
-  es: {
-    general: [
-      "Estudiar medicina en Mendoza",
-      "Medicina en Mendoza",
-      "Medicina en Córdoba",
-      "Cobertura de celular e internet en Argentina",
-      "eSIM y chip prepago para Argentina",
-      "Obra social y centros médicos",
-      "Trámite de visa y residencia",
-      "Visa y residencia en Argentina",
-      "Universidad Siglo 21 en Córdoba",
-      "Universidad Nacional de Cuyo en Mendoza",
-      "Alquiler de autos en Argentina",
-      "Alojamiento y departamentos para estudiantes",
-      "Dar clases y voluntariado en escuelas",
-      "Pasantías profesionales en Buenos Aires",
-      "Negocios y red de emprendedores",
-    ],
-    telephony: [
-      "eSIM y chip con internet para Argentina",
-      "Cobertura y chip para celular",
-      "Planes de telefonía e internet para celular",
-      "Chip prepago y conectividad para viajar",
-    ],
-    health: [
-      "Medicina en Mendoza",
-      "Medicina en Córdoba",
-      "Obra social y cobertura médica en Mendoza",
-      "Hospital Italiano y atención de alta complejidad",
-      "Cobertura médica para extranjeros en Argentina",
-      "Asistencia médica y seguro de viaje",
-    ],
-    education: [
-      "Estudiar medicina en Mendoza",
-      "Estudiar medicina en Córdoba",
-      "Universidad Siglo 21 en Córdoba",
-      "Universidad Nacional de Cuyo en Mendoza",
-      "Estudiar medicina y cobertura médica en Argentina",
-      "Carreras de grado y posgrado universitario",
-    ],
-    migration: [
-      "Trámite de visa y radicación en Argentina",
-      "Visa y residencia en Argentina",
-      "Abogados migratorios en Córdoba y Buenos Aires",
-      "Gestión de residencia legal y ciudadanía",
-      "Asesoría migratoria para extranjeros",
-    ],
-    housing: [
-      "Alojamiento y residencia estudiantil",
-      "Hoteles y estadía temporal en Mendoza",
-      "Alquiler de departamentos amoblados",
-    ],
-    automotive: [
-      "Alquiler de autos en Argentina",
-      "Renta y alquiler de autos",
-      "Seguro automotor y traslados",
-    ],
-  },
-  en: {
-    general: [
-      "Study medicine in Mendoza",
-      "Medicine in Mendoza",
-      "Mobile data and eSIM in Argentina",
-      "eSIM and mobile data for Argentina",
-      "Health insurance and medical centers",
-      "Work visa and residence permit",
-      "Visa and residency in Argentina",
-      "Siglo 21 University in Cordoba",
-      "Car rental and vehicles",
-      "Student housing and accommodation",
-      "Teach and volunteering in schools",
-      "Professional internships in Buenos Aires",
-    ],
-    telephony: [
-      "eSIM and mobile data for Argentina",
-      "Mobile data coverage and SIM card",
-      "Mobile connectivity and roaming plans",
-    ],
-    health: [
-      "Health insurance and hospitals in Mendoza",
-      "Hospital Italiano medical assistance",
-      "Medical coverage for travelers in Argentina",
-    ],
-    education: [
-      "Study medicine in Mendoza",
-      "Siglo 21 University in Cordoba",
-      "National University of Cuyo in Mendoza",
-      "Undergraduate and master degree programs",
-    ],
-    migration: [
-      "Visa processing and Argentine residency",
-      "Immigration lawyers in Cordoba and Buenos Aires",
-      "Legal residence and citizenship guidance",
-    ],
-    housing: [
-      "Student accommodation and apartments",
-      "Hotels and temporary stays in Mendoza",
-    ],
-    automotive: [
-      "Car rental in Argentina",
-      "Vehicle rentals in Buenos Aires",
-    ],
-  },
-  pt: {
-    general: [
-      "Estudar medicina em Mendoza",
-      "Medicina em Mendoza",
-      "Cobertura móvel e eSIM na Argentina",
-      "eSIM e dados móveis para Argentina",
-      "Seguro de saúde e hospitais",
-      "Visto de residência e cidadania",
-      "Universidade Siglo 21 em Córdoba",
-      "Aluguel de carros na Argentina",
-      "Alojamento e moradia estudantil",
-      "Dar aulas e voluntariado docente",
-      "Estágios profissionais em Buenos Aires",
-    ],
-    telephony: [
-      "eSIM e dados móveis para Argentina",
-      "Cobertura celular e chip de internet",
-      "Planos de dados móveis para viagem",
-    ],
-    health: [
-      "Seguro saúde e centros médicos em Mendoza",
-      "Hospital Italiano atendimento médico",
-      "Assistência médica para estrangeiros",
-    ],
-    education: [
-      "Estudar medicina em Mendoza",
-      "Universidade Siglo 21 em Córdoba",
-      "Universidade Nacional de Cuyo em Mendoza",
-      "Cursos universitários e pós-graduação",
-    ],
-    migration: [
-      "Visto e residência legal na Argentina",
-      "Advogados de imigração em Córdoba",
-      "Trâmites de cidadania e residência",
-    ],
-    housing: [
-      "Alojamento e residência estudantil",
-      "Hotéis e hospedagem em Mendoza",
-    ],
-    automotive: [
-      "Aluguel de veículos e carros",
-      "Rent a car na Argentina",
-    ],
-  },
-  it: {
-    general: [
-      "Studiare medicina a Mendoza",
-      "Medicina a Mendoza",
-      "Dati mobili e scheda eSIM in Argentina",
-      "eSIM e dati mobili per Argentina",
-      "Assicurazione sanitaria e ospedali",
-      "Visto di soggiorno e residenza",
-      "Università Siglo 21 a Cordoba",
-      "Noleggio auto in Argentina",
-      "Alloggi e residenze universitarie",
-      "Insegnare e volontariato scolastico",
-      "Tirocini professionali a Buenos Aires",
-    ],
-    telephony: [
-      "eSIM e dati mobili per Argentina",
-      "Copertura mobile e scheda dati per cellulare",
-    ],
-    health: [
-      "Copertura sanitaria e ospedali a Mendoza",
-      "Assistenza medica per stranieri in Argentina",
-    ],
-    education: [
-      "Studiare medicina a Mendoza",
-      "Università Siglo 21 a Cordoba",
-      "Università Nazionale di Cuyo a Mendoza",
-    ],
-    migration: [
-      "Pratiche di visto e soggiorno in Argentina",
-      "Avvocati per immigrazione in Argentina",
-    ],
-    housing: [
-      "Alloggio per studenti e appartamenti",
-      "Hotel e soggiorno a Mendoza",
-    ],
-    automotive: [
-      "Noleggio auto in Argentina",
-    ],
-  },
-};
-
-const TYPEWRITER_PHRASES: Record<string, string[]> = {
-  es: [
-    "Búsqueda inteligente con IA...",
-    "Quiero estudiar medicina en Mendoza...",
-    "Necesito un chip o eSIM con internet para viajar...",
-    "Cómo tramitar la residencia en Argentina...",
-    "Busco pasantías profesionales en Buenos Aires...",
-    "Busco alquiler de departamento para estudiantes...",
-    "Quiero entrenar o jugar fútbol en Rosario...",
-    "Cómo contratar empleados en Argentina sin filial...",
-    "Busco apoyo y mentorías para emprender...",
-  ],
-  en: [
-    "Smart AI search...",
-    "I want to study medicine in Mendoza...",
-    "Need an eSIM or mobile data for travel...",
-    "How to get residency in Argentina...",
-    "Looking for internships in Buenos Aires...",
-    "Student apartments and housing...",
-    "I want to play football in Rosario...",
-  ],
-  pt: [
-    "Busca inteligente com IA...",
-    "Quero estudar medicina em Mendoza...",
-    "Preciso de chip ou eSIM com internet...",
-    "Como tirar residência na Argentina...",
-    "Procuro estágio em Buenos Aires...",
-    "Aluguel de apartamento para estudantes...",
-  ],
-  it: [
-    "Ricerca intelligente con IA...",
-    "Vorrei studiare medicina a Mendoza...",
-    "Ho bisogno di una eSIM con internet...",
-    "Come fare la residenza in Argentina...",
-    "Cerco tirocini a Buenos Aires...",
-  ],
+const NEUTRAL_PLACEHOLDER_BY_LOCALE: Record<string, string> = {
+  es: "Búsqueda inteligente con IA...",
+  en: "Smart AI search...",
+  pt: "Busca inteligente com IA...",
+  it: "Ricerca intelligente con IA...",
 };
 
 const COMMON_TYPOS: Array<[RegExp, string]> = [
@@ -274,7 +45,6 @@ const COMMON_TYPOS: Array<[RegExp, string]> = [
   [/\bobrasocial\b/gi, "obra social"],
 ];
 
-const SUGGESTION_POOL_TTL_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ROTATION_STEP = 4;
 const LOCAL_FILLER_WORDS = new Set([
   "de", "la", "el", "en", "y", "a", "o", "los", "las", "un", "una", "unos", "unas",
@@ -304,13 +74,14 @@ export default function SearchForm({
   const [inputValue, setInputValue] = useState(q || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [titlePool, setTitlePool] = useState<SanitizedSuggestionItem[]>([]);
   const [livePreviewItems, setLivePreviewItems] = useState<LivePreviewResultItem[]>([]);
   const [wantsAddressOrHq, setWantsAddressOrHq] = useState(false);
   const [userGoalSummary, setUserGoalSummary] = useState("");
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const ignoreScrollUntilRef = useRef<number>(0);
+  const scrollStartYRef = useRef<number>(0);
   const ghostContainerRef = useRef<HTMLDivElement>(null);
   const previewCacheRef = useRef<
     Map<
@@ -324,18 +95,42 @@ export default function SearchForm({
   >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
 
-  // Typewriter effect state for placeholder
-  const typewriterPhrases = useMemo(
-    () => TYPEWRITER_PHRASES[locale] ?? TYPEWRITER_PHRASES.es,
-    [locale]
-  );
+  // Typewriter effect state for placeholder: strictly driven by live active offers in titlePool
   const [typewriterText, setTypewriterText] = useState("");
+  const titlePool = useSmartSearchSuggestions(locale, destinationCountry);
+  const typewriterPhrases = useMemo(() => {
+    const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
+    const seen = new Set<string>();
+    const livePhrases: string[] = [];
+    for (const item of titlePool) {
+      const title = String(item.title || "").trim();
+      const key = normalizeTypoText(title);
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        livePhrases.push(title);
+        if (livePhrases.length >= 8) break;
+      }
+    }
+    return livePhrases.length > 0 ? [intro, ...livePhrases] : [intro];
+  }, [locale, titlePool]);
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [charIdx, setCharIdx] = useState(0);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
+    setPhraseIdx(0);
+    setCharIdx(0);
+    setIsDeleting(false);
+    setTypewriterText("");
+  }, [typewriterPhrases]);
+
+  useEffect(() => {
     if (inputValue.length > 0) return;
+
+    if (typewriterPhrases.length <= 1) {
+      setTypewriterText(typewriterPhrases[0] || "");
+      return;
+    }
 
     const currentPhrase = typewriterPhrases[phraseIdx % typewriterPhrases.length];
     let timer: NodeJS.Timeout;
@@ -367,104 +162,10 @@ export default function SearchForm({
     return () => clearTimeout(timer);
   }, [charIdx, isDeleting, phraseIdx, typewriterPhrases, inputValue]);
 
-  const humanizePool = useCallback(
-    (items: SanitizedSuggestionItem[]): SanitizedSuggestionItem[] => {
-      return items.map((item) => {
-        const casual = toCasualConversationalSuggestion(
-          item.originalTitle || item.title,
-          locale,
-          {
-            city: item.city,
-            country: item.country || destinationCountry || "Argentina",
-            category: item.category,
-            primaryGroupKey: item.primaryGroupKey,
-          }
-        );
-        return {
-          ...item,
-          title: casual,
-        };
-      });
-    },
-    [locale, destinationCountry]
-  );
-
   useEffect(() => {
     setInputValue(q || "");
     setIsSubmitting(false);
   }, [q, params]);
-
-  // Fetch the sanitized publication title pool ONCE per (locale, destinationCountry) and cache in sessionStorage
-  useEffect(() => {
-    const cacheKey = `tg_sug_pool_v7:${locale}:${destinationCountry || "all"}`;
-    // Prune legacy cache keys to guarantee fresh humanized titles
-    try {
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const k = sessionStorage.key(i);
-        if (k && k.startsWith("tg_sug_pool") && !k.startsWith("tg_sug_pool_v7:")) {
-          sessionStorage.removeItem(k);
-        }
-      }
-    } catch {
-      // Ignore sessionStorage errors
-    }
-
-    try {
-      const cachedRaw = sessionStorage.getItem(cacheKey);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw) as {
-          timestamp?: number;
-          items?: SanitizedSuggestionItem[];
-        };
-        if (
-          parsed &&
-          typeof parsed.timestamp === "number" &&
-          Date.now() - parsed.timestamp < SUGGESTION_POOL_TTL_MS &&
-          Array.isArray(parsed.items) &&
-          parsed.items.length > 0
-        ) {
-          setTitlePool(humanizePool(parsed.items));
-          return;
-        }
-      }
-    } catch {
-      // Ignore sessionStorage unavailable/corrupted state
-    }
-
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const qs = new URLSearchParams({
-          locale,
-          destinationCountry,
-          limit: "48",
-        });
-        const res = await fetch(`/api/smart-search/suggestions?${qs.toString()}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) return;
-        const json = await res.json().catch(() => null);
-        if (json && Array.isArray(json.items)) {
-          const humanized = humanizePool(json.items);
-          setTitlePool(humanized);
-          try {
-            sessionStorage.setItem(
-              cacheKey,
-              JSON.stringify({ timestamp: Date.now(), items: humanized })
-            );
-          } catch {
-            // Ignore quota errors
-          }
-        }
-      } catch {
-        // Silent fallback to built-in suggestions
-      }
-    })();
-
-    return () => {
-      controller.abort();
-    };
-  }, [locale, destinationCountry, humanizePool]);
 
   // Debounced live mini-scraping preview + deep intent summary (650ms debounce + in-memory cache to minimize Vercel usage)
   useEffect(() => {
@@ -540,23 +241,77 @@ export default function SearchForm({
     };
   }, [inputValue, isFocused, locale, destinationCountry]);
 
-  // Handle clicking outside to close suggestions dropdown
+  // Handle clicking/tapping outside to close suggestions dropdown
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
+    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsFocused(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("touchstart", handleClickOutside, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("touchstart", handleClickOutside);
+    };
   }, []);
 
-  const placeholderByLocale: Record<string, string> = {
-    es: "Búsqueda inteligente con IA (ej: estudiar medicina en Mendoza y cobertura móvil)",
-    en: "Smart AI search (e.g. study medicine in Mendoza and mobile data)",
-    pt: "Busca inteligente com IA (ex: estudar medicina em Mendoza e cobertura móvel)",
-    it: "Ricerca intelligente con IA (es: studiare medicina a Mendoza e dati mobili)",
+  // Coordinate mobile floating buttons, collapse promo header on mobile focus, and close on page scroll
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (isFocused) {
+      document.documentElement.dataset.tgMobileSearchOpen = "true";
+      document.documentElement.dataset.tgCompactSearchOpen = "true";
+    } else {
+      delete document.documentElement.dataset.tgMobileSearchOpen;
+      delete document.documentElement.dataset.tgCompactSearchOpen;
+    }
+    window.dispatchEvent(new Event("tg:mobile-search-ui"));
+    window.dispatchEvent(new Event("tg:compact-search-ui"));
+
+    if (!isFocused || window.innerWidth >= 768) return;
+
+    const settleTimer = window.setTimeout(() => {
+      scrollStartYRef.current = window.scrollY;
+    }, 520);
+
+    const onWindowScroll = () => {
+      if (Date.now() < ignoreScrollUntilRef.current) {
+        scrollStartYRef.current = window.scrollY;
+        return;
+      }
+      if (Math.abs(window.scrollY - scrollStartYRef.current) >= 24) {
+        setIsFocused(false);
+        inputRef.current?.blur();
+      }
+    };
+
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
+    return () => {
+      window.clearTimeout(settleTimer);
+      window.removeEventListener("scroll", onWindowScroll);
+    };
+  }, [isFocused]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset.tgMobileSearchOpen;
+        delete document.documentElement.dataset.tgCompactSearchOpen;
+        window.dispatchEvent(new Event("tg:mobile-search-ui"));
+        window.dispatchEvent(new Event("tg:compact-search-ui"));
+      }
+    };
+  }, []);
+
+  const handleMobileFocusPosition = () => {
+    setIsFocused(true);
+    if (typeof window === "undefined" || window.innerWidth >= 768) return;
+    ignoreScrollUntilRef.current = Date.now() + 650;
+    scrollStartYRef.current = window.scrollY;
   };
+
+  const placeholderByLocale: Record<string, string> = NEUTRAL_PLACEHOLDER_BY_LOCALE;
 
   const searchingLabelByLocale: Record<string, string> = {
     es: "Buscando...",
@@ -569,27 +324,16 @@ export default function SearchForm({
     ? (searchingLabelByLocale[locale] ?? searchingLabelByLocale.es)
     : typewriterText || typewriterPhrases[0] || (placeholderByLocale[locale] ?? placeholderByLocale.es);
 
-  // Compute inline ghost completion text (Google AI Studio style)
-  // Dynamic slice ensures manual typing cleanly eats letters with zero duplication or overlap
+  // Compute inline ghost completion text strictly from live active publications in titlePool
   const ghostSuffix = useMemo(() => {
     if (!inputValue || inputValue.length < 2) return "";
 
     const raw = inputValue;
     const normInput = normalizeTypoText(raw);
-    const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
-    const poolTitles = titlePool.map((s) => s.title).filter(Boolean);
     const allSuggestions = Array.from(
-      new Set([
-        ...poolTitles,
-        ...suggestionsForLocale.general,
-        ...suggestionsForLocale.telephony,
-        ...suggestionsForLocale.health,
-        ...suggestionsForLocale.education,
-        ...suggestionsForLocale.migration,
-        ...suggestionsForLocale.housing,
-        ...suggestionsForLocale.automotive,
-      ])
+      new Set(titlePool.map((s) => s.title).filter(Boolean))
     );
+    if (!allSuggestions.length) return "";
 
     // 1. Direct prefix match
     for (const candidate of allSuggestions) {
@@ -712,73 +456,17 @@ export default function SearchForm({
       return uniquePool.slice(0, count).map((item) => item.title);
     }
 
-    const suggestionsForLocale = SMART_SUGGESTIONS_BY_LOCALE[locale] ?? SMART_SUGGESTIONS_BY_LOCALE.es;
-
-    if (!raw) {
-      const list = suggestionsForLocale.general;
-      const count = Math.min(8, list.length);
-      return list.slice(0, count);
-    }
-
-    // Detect primary topic from user typing
-    const isHealth = /(salud|obra\s*social|prepaga|medica|hospital|clinica|sanatorio|osep|doctor)/.test(normInput);
-    const isTelephony = /(movil|celular|telefonia|esim|chip|sim|datos|internet|conectividad)/.test(normInput) ||
-      (/(cobertura|plan)/.test(normInput) && /(movil|celular|datos|chip|esim|sim)/.test(normInput));
-    const isEducation = /(estudiar|estudio|universidad|carrera|facultad|medicina|abogacia|grado)/.test(normInput);
-    const isMigration = /(visa|residencia|radicacion|ciudadania|migratorio|pasaporte|abogado)/.test(normInput);
-    const isHousing = /(alojamiento|hospedaje|hotel|habitacion|estadia|departamento|residencia\s*estudiantil)/.test(normInput);
-    const isAutomotive = /(auto|autos|automotor|rent\s*a\s*car|vehiculo|coche)/.test(normInput);
-
-    let prioritizedPool: string[] = [];
-    if (isHealth) prioritizedPool.push(...suggestionsForLocale.health);
-    if (isTelephony) prioritizedPool.push(...suggestionsForLocale.telephony);
-    if (isEducation) prioritizedPool.push(...suggestionsForLocale.education);
-    if (isMigration) prioritizedPool.push(...suggestionsForLocale.migration);
-    if (isHousing) prioritizedPool.push(...suggestionsForLocale.housing);
-    if (isAutomotive) prioritizedPool.push(...suggestionsForLocale.automotive);
-
-    if (prioritizedPool.length === 0) {
-      prioritizedPool = suggestionsForLocale.general;
-    }
-
-    // Filter by matching input tokens or prefix
-    const tokens = normInput.split(/\s+/).filter((t) => t.length >= 2);
-    const matched = prioritizedPool.filter((item) => {
-      const normItem = normalizeTypoText(item);
-      return tokens.some((token) => normItem.includes(token));
-    });
-
-    const result = matched.length > 0 ? matched : prioritizedPool;
-    return Array.from(new Set(result)).slice(0, 8);
-  }, [inputValue, locale, titlePool]);
-
-  const [availableCategories, setAvailableCategories] = useState<Array<{ id: string; description: string; parentId?: string | null; blockId?: string | null }>>([]);
-
-  useEffect(() => {
-    fetch("/api/categories")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const items = Array.isArray(data?.items) ? data.items : [];
-        if (items.length > 0) setAvailableCategories(items);
-      })
-      .catch(() => {});
-  }, []);
+    return [];
+  }, [inputValue, titlePool]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
     setIsSubmitting(true);
     setIsFocused(false);
-    const { matchedCategories, matchedSubcategories } = detectCategoryAndSubcategoriesFromQuery(rawQ, availableCategories);
     applySearchParams((next) => {
       if (rawQ) next.set("q", rawQ);
       else next.delete("q");
 
-      if (matchedCategories.length > 0) {
-        next.set("category", matchedCategories.join(","));
-      }
-      if (matchedSubcategories.length > 0) {
-        next.set("subcategory", matchedSubcategories.join(","));
-      }
       next.delete("page");
       next.delete("prestacionesPage");
     });
@@ -816,7 +504,7 @@ export default function SearchForm({
     <div
       ref={containerRef}
       data-search-popover-open={isFocused ? "true" : "false"}
-      className="relative w-full"
+      className={`relative w-full ${isFocused ? "z-[250]" : ""}`}
     >
       <form
         onSubmit={onSubmit}
@@ -877,7 +565,7 @@ export default function SearchForm({
             <div
               ref={ghostContainerRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[14px] md:text-[15px] font-normal leading-normal tracking-normal select-none"
+              className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[16px] md:text-[15px] font-normal leading-normal tracking-normal select-none"
             >
               <span className="invisible whitespace-pre">{inputValue}</span>
               <span className="text-slate-400 whitespace-pre">{ghostSuffix}</span>
@@ -889,14 +577,13 @@ export default function SearchForm({
 
           <input
             ref={inputRef}
+              aria-label={t("buscar")}
             name="q"
             value={inputValue}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setInputValue(e.target.value)}
-            onFocus={() => {
-              setIsFocused(true);
-            }}
+            onFocus={handleMobileFocusPosition}
             onKeyDown={handleKeyDown}
             onScroll={() => {
               if (ghostContainerRef.current && inputRef.current) {
@@ -904,7 +591,7 @@ export default function SearchForm({
               }
             }}
             placeholder={placeholderText}
-            className="relative z-10 w-full bg-transparent text-[14px] md:text-[15px] font-normal leading-normal tracking-normal text-slate-800 outline-none placeholder:text-slate-400 p-0 m-0 border-0"
+            className="relative z-10 w-full bg-transparent text-[16px] md:text-[15px] font-normal leading-normal tracking-normal text-slate-800 outline-none placeholder:text-slate-400 p-0 m-0 border-0"
           />
         </div>
 
@@ -923,41 +610,44 @@ export default function SearchForm({
           type="submit"
           className="relative z-10 hidden sm:inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#14A7B8] to-[#128B99] px-4 py-1.5 text-xs font-semibold text-white shadow-md hover:from-[#128B99] hover:to-[#0F7582] transition-all transform hover:scale-[1.02] active:scale-[0.98]"
         >
+          <Sparkles aria-hidden="true" className="mr-1.5 size-3.5" />
           {t("buscar")}
         </button>
       </form>
 
       {/* Contextual Suggestions & Live Scraping Verification Popover */}
-      {isFocused && (
+      {isFocused && (filteredSuggestions.length > 0 || (inputValue.trim().length >= 4 && (isLoadingPreview || livePreviewItems.length > 0 || userGoalSummary))) && (
         <div
           data-search-popover="true"
-          className="absolute left-0 right-0 top-full z-50 mt-2 max-h-[min(72vh,460px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200"
+          className="absolute left-0 right-0 top-full z-[260] mt-2 max-h-[44svh] md:max-h-[min(72vh,460px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200"
           style={{ overscrollBehavior: "contain" }}
         >
-          <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
-              {t("sugerencias_necesidades") || "Sugerencias basadas en tus necesidades"}
-            </span>
-            <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
-          </div>
+          {filteredSuggestions.length > 0 ? (
+            <>
+              <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
+                  {t("sugerencias_necesidades") || "Sugerencias basadas en tus necesidades"}
+                </span>
+                <span className="text-[10px] text-slate-400 font-normal">Travelgrin AI</span>
+              </div>
 
-          <div className="flex flex-wrap gap-2">
-            {filteredSuggestions.map((item, idx) => (
-              <button
-                key={`sug-${idx}-${item}`}
-                type="button"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  handleSelectSuggestion(item);
-                }}
-                className="group inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#14A7B8] hover:bg-[#EAF9FB] hover:text-[#128B99] shadow-xs text-left"
-              >
-                <span className="line-clamp-1">{item}</span>
-                <ArrowUpRight className="h-3 w-3 shrink-0 text-slate-400 opacity-60 transition group-hover:opacity-100 group-hover:text-[#14A7B8]" />
-              </button>
-            ))}
-          </div>
+              <div className="flex flex-wrap gap-2">
+                {filteredSuggestions.map((item, idx) => (
+                  <button
+                    key={`sug-${idx}-${item}`}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleSelectSuggestion(item)}
+                    className="group inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-[#14A7B8] hover:bg-[#EAF9FB] hover:text-[#128B99] shadow-xs text-left"
+                  >
+                    <span className="line-clamp-1">{item}</span>
+                    <ArrowUpRight className="h-3 w-3 shrink-0 text-slate-400 opacity-60 transition group-hover:opacity-100 group-hover:text-[#14A7B8]" />
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
 
           {inputValue.trim().length >= 4 && (isLoadingPreview || livePreviewItems.length > 0 || userGoalSummary) ? (
             <div className="mt-3 border-t border-slate-100 pt-3">

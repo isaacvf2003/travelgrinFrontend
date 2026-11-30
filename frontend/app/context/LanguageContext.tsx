@@ -54,13 +54,14 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>('es')
 
   useEffect(() => {
-    const savedLocale = localStorage.getItem('locale') as Locale
     let initialLocale: Locale = 'es'
+    const savedLocale = localStorage.getItem('locale') as Locale
     if (savedLocale && translations[savedLocale]) {
       initialLocale = savedLocale
     } else {
       const browserLang = navigator.language.split('-')[0] as Locale
       const supportedLocales = ['es', 'en', 'pt', 'it']
+
       if (supportedLocales.includes(browserLang)) {
         initialLocale = browserLang
       }
@@ -70,6 +71,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       document.cookie = `NEXT_LOCALE=${initialLocale}; path=/; max-age=31536000; SameSite=Lax`
     } catch {}
   }, [])
+
+  useEffect(() => { document.documentElement.lang = locale }, [locale])
 
   const setLocale = (newLocale: Locale) => {
     setLocaleState(newLocale)

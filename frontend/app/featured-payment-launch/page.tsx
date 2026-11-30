@@ -148,6 +148,7 @@ export default function FeaturedPaymentLaunchPage() {
           planType: "featured_120d",
           paymentType: "one_time",
           locale,
+          isRenewal: true,
         }),
       })
         .then((res) => res.json().catch(() => ({})))

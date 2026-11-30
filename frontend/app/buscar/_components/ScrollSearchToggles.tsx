@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 export function OnlyAtTopSearchBar({ children }: { children: ReactNode }) {
   const [isAtTop, setIsAtTop] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
+  const lockUntilRef = useRef<number>(0);
 
   useEffect(() => {
     let ticking = false;
@@ -23,11 +24,26 @@ export function OnlyAtTopSearchBar({ children }: { children: ReactNode }) {
             return;
           }
 
+          if (Date.now() < lockUntilRef.current) {
+            ticking = false;
+            return;
+          }
+
           const currentY = window.scrollY;
-          // Hysteresis: collapses past 40px when scrolling down, reactivates at the top (<= 20px)
+          const scrollableHeadroom =
+            document.documentElement.scrollHeight - window.innerHeight;
+          // Hysteresis + headroom check: prevents layout-height toggle loops on short pages
           setIsAtTop((prev) => {
-            if (prev && currentY > 40) return false;
-            if (!prev && currentY <= 20) return true;
+            if (prev && currentY > 56 && scrollableHeadroom >= 180) {
+              lockUntilRef.current = Date.now() + 400;
+              window.dispatchEvent(new CustomEvent("tg:sticky-layout-shift", { detail: { forceVisible: false } }));
+              return false;
+            }
+            if (!prev && currentY <= 16) {
+              lockUntilRef.current = Date.now() + 400;
+              window.dispatchEvent(new CustomEvent("tg:sticky-layout-shift", { detail: { forceVisible: true } }));
+              return true;
+            }
             return prev;
           });
           ticking = false;
@@ -58,6 +74,7 @@ export function OnlyAtTopSearchBar({ children }: { children: ReactNode }) {
 export function CompactSearchWhenScrolled({ children }: { children: ReactNode }) {
   const [isScrolled, setIsScrolled] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const lockUntilRef = useRef<number>(0);
 
   useEffect(() => {
     let ticking = false;
@@ -76,10 +93,23 @@ export function CompactSearchWhenScrolled({ children }: { children: ReactNode })
             return;
           }
 
+          if (Date.now() < lockUntilRef.current) {
+            ticking = false;
+            return;
+          }
+
           const currentY = window.scrollY;
+          const scrollableHeadroom =
+            document.documentElement.scrollHeight - window.innerHeight;
           setIsScrolled((prev) => {
-            if (!prev && currentY > 40) return true;
-            if (prev && currentY <= 20) return false;
+            if (!prev && currentY > 56 && scrollableHeadroom >= 180) {
+              lockUntilRef.current = Date.now() + 400;
+              return true;
+            }
+            if (prev && currentY <= 16) {
+              lockUntilRef.current = Date.now() + 400;
+              return false;
+            }
             return prev;
           });
           ticking = false;
@@ -96,10 +126,10 @@ export function CompactSearchWhenScrolled({ children }: { children: ReactNode })
   return (
     <div
       ref={containerRef}
-      className={`transition-all duration-300 ease-out ${
+      className={`bg-white transition-all duration-300 ease-out ${
         isScrolled
-          ? "opacity-100 max-h-[350px] mt-4 pointer-events-auto translate-y-0"
-          : "opacity-0 max-h-0 overflow-hidden mt-0 pointer-events-none -translate-y-2"
+          ? "opacity-100 max-h-[350px] pt-3 pointer-events-auto translate-y-0"
+          : "opacity-0 max-h-0 overflow-hidden pt-0 pointer-events-none -translate-y-2"
       }`}
     >
       {children}

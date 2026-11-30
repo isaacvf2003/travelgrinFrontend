@@ -93,50 +93,141 @@ function normKey(value: string) {
     .trim();
 }
 
-function extractPublicationFilterKeys(item: Publication, knownCategoryLabels: string[] = []): string[] {
+function slugifyOptionValue(value: string) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function fixSpanishFilterAccents(text: string, locale: string) {
+  if (locale && locale !== "es") return text;
+  const trimmed = String(text ?? "").trim();
+  const key = normKey(trimmed);
+  if (key === "que incluye") return "Qué incluye";
+  if (key === "basica") return "Básica";
+  if (key === "ingles") return "Inglés";
+  return text;
+}
+
+const HIDDEN_PUBLIC_PUBLICATION_TYPES = new Set(["partner", "recurso complementario"]);
+
+function isHiddenPublicFilterOption(group: FilterGroup, valueOrLabel: string) {
+  const gKey = normKey(group.key);
+  const gLabel = normKey(group.label);
+  if (gKey !== "tipo de publicacion" && gLabel !== "tipo de publicacion") return false;
+  return HIDDEN_PUBLIC_PUBLICATION_TYPES.has(normKey(valueOrLabel));
+}
+
+function normalizeTaxonomyBucket(raw: unknown): "actividad" | "tipos" | "modalidad" | "idiomas" | "prestacion" | "category" {
+  const tf = normKey(String(raw ?? ""));
+  if (tf === "actividad" || tf === "actividades") return "actividad";
+  if (tf === "tipo" || tf === "tipos") return "tipos";
+  if (tf === "modalidad" || tf === "modalidades") return "modalidad";
+  if (tf === "idioma" || tf === "idiomas") return "idiomas";
+  if (tf === "prestacion" || tf === "prestaciones" || tf === "service" || tf === "services") return "prestacion";
+  return "category";
+}
+
+type TaxonomyBuckets = {
+  category: Set<string>;
+  actividad: Set<string>;
+  tipos: Set<string>;
+  modalidad: Set<string>;
+  idiomas: Set<string>;
+  prestacion: Set<string>;
+};
+
+function addPublicationToTaxonomyBuckets(
+  item: Publication,
+  buckets: TaxonomyBuckets,
+  knownCategoryLabels: string[],
+  categoryByNormKey: Map<string, Category>,
+  categoryById: Map<string, Category>
+) {
   const fields = ((item as any)?.fields && typeof (item as any).fields === "object" ? (item as any).fields : {}) as Record<string, unknown>;
   const parseSelections = (val: unknown): string[] => {
     if (Array.isArray(val)) return val.flatMap((v) => splitCsvWithKnownValues(String(v ?? ""), knownCategoryLabels));
     if (typeof val === "string" && val.trim()) return splitCsvWithKnownValues(val, knownCategoryLabels);
     return [];
   };
-  const categorySelections = parseSelections(fields.categorySelections);
-  const subcategorySelections = parseSelections(fields.subcategorySelections);
-  const extraCategories = [
-    ...parseSelections(fields.category),
-    ...parseSelections(fields.categories),
-  ];
-  const extraSubcategories = [
-    ...parseSelections(fields.subcategory),
-    ...parseSelections(fields.subcategories),
-  ];
-  const filterOptionEntries = (item.filterOptions ?? []).flatMap((entry: any) => [
-    String(entry?.filterOption?.label ?? ""),
-    String(entry?.filterOption?.value ?? ""),
-    String(entry?.filterOptionId ?? ""),
-  ]);
 
-  const rawList = [
+  const addWithCategoryAncestors = (target: Set<string>, rawValues: string[], includeAncestors = false) => {
+    for (const raw of rawValues) {
+      const k = normKey(raw);
+      if (!k) continue;
+      target.add(k);
+      const cat = categoryByNormKey.get(k);
+      if (cat) {
+        target.add(normKey(cat.description));
+        target.add(normKey(cat.id));
+        if (includeAncestors && cat.parentId) {
+          const parent = categoryById.get(cat.parentId);
+          if (parent) {
+            target.add(normKey(parent.description));
+            target.add(normKey(parent.id));
+          }
+        }
+      }
+    }
+  };
+
+  // Strict per-taxonomy extraction so e.g. providerActivities ("Comercio y atención al público")
+  // never cross-matches category subcategories ("Empleos temporales")
+  const catRaw = [
     ...splitCsvWithKnownValues(item.category, knownCategoryLabels),
     ...splitCsvWithKnownValues(item.subcategory, knownCategoryLabels),
-    ...extraCategories,
-    ...extraSubcategories,
-    ...categorySelections,
-    ...subcategorySelections,
-    ...filterOptionEntries,
-    ...parseSelections(fields.providerActivities),
-    ...parseSelections(fields.providerActivity),
-    ...parseSelections(fields.providerTypes),
-    ...parseSelections(fields.providerType),
-    ...parseSelections(fields.providerModalities),
-    ...parseSelections(fields.providerModality),
-    ...parseSelections(fields.languages),
-    ...parseSelections(item.languages),
-    ...parseSelections(fields.prestaciones),
-    String((item as any)?.primaryGroupKey ?? ""),
+    ...parseSelections(fields.category),
+    ...parseSelections(fields.categories),
+    ...parseSelections(fields.subcategory),
+    ...parseSelections(fields.subcategories),
+    ...parseSelections(fields.categorySelections),
+    ...parseSelections(fields.subcategorySelections),
   ];
+  addWithCategoryAncestors(buckets.category, catRaw, true);
 
-  return rawList.map(normKey).filter(Boolean);
+  addWithCategoryAncestors(
+    buckets.actividad,
+    [...parseSelections(fields.providerActivities), ...parseSelections(fields.providerActivity)],
+    false
+  );
+  addWithCategoryAncestors(
+    buckets.tipos,
+    [...parseSelections(fields.providerTypes), ...parseSelections(fields.providerType)],
+    false
+  );
+  addWithCategoryAncestors(
+    buckets.modalidad,
+    [...parseSelections(fields.providerModalities), ...parseSelections(fields.providerModality)],
+    false
+  );
+  addWithCategoryAncestors(
+    buckets.idiomas,
+    [...parseSelections(fields.languages), ...parseSelections(item.languages)],
+    false
+  );
+  addWithCategoryAncestors(
+    buckets.prestacion,
+    [
+      ...parseSelections(fields.prestaciones),
+      ...(String((item as any)?.primaryGroupKey ?? "") === "prestacion"
+        ? [...splitCsvWithKnownValues(item.category, knownCategoryLabels), ...splitCsvWithKnownValues(item.subcategory, knownCategoryLabels)]
+        : []),
+    ],
+    false
+  );
+
+  for (const entry of (item.filterOptions ?? []) as any[]) {
+    const bucketKey = normalizeTaxonomyBucket(entry?.filterOption?.group?.taxonomyType);
+    const vals = [
+      String(entry?.filterOption?.label ?? ""),
+      String(entry?.filterOption?.value ?? ""),
+      String(entry?.filterOptionId ?? ""),
+    ].filter(Boolean);
+    addWithCategoryAncestors(buckets[bucketKey], vals, bucketKey === "category");
+  }
 }
 
 function formatPricePresetLabel(rawValue: string, baseLabel: string, selectedCurrency: CurrencyCode) {
@@ -473,9 +564,16 @@ export default function Filters({
     return false;
   }, [optimisticParams]);
 
-  const availableTaxonomyValues = useMemo(() => {
-    if (!hasActiveFacetFilter || !scopePublications) return null;
-    const set = new Set<string>();
+  const availableBuckets = useMemo((): TaxonomyBuckets | null => {
+    if (!scopePublications || scopePublications.length === 0) return null;
+    const buckets: TaxonomyBuckets = {
+      category: new Set<string>(),
+      actividad: new Set<string>(),
+      tipos: new Set<string>(),
+      modalidad: new Set<string>(),
+      idiomas: new Set<string>(),
+      prestacion: new Set<string>(),
+    };
     const categoryById = new Map<string, Category>(categories.map((c) => [c.id, c]));
     const categoryByNormKey = new Map<string, Category>();
     for (const c of categories) {
@@ -489,25 +587,27 @@ export default function Filters({
     }
 
     for (const pub of scopePublications) {
-      const keys = extractPublicationFilterKeys(pub, categoryLabels);
-      for (const k of keys) {
-        set.add(k);
-        const cat = categoryByNormKey.get(k);
-        if (cat) {
-          set.add(normKey(cat.description));
-          set.add(normKey(cat.id));
-          if (cat.parentId) {
-            const parent = categoryById.get(cat.parentId);
-            if (parent) {
-              set.add(normKey(parent.description));
-              set.add(normKey(parent.id));
-            }
-          }
-        }
-      }
+      addPublicationToTaxonomyBuckets(pub, buckets, categoryLabels, categoryByNormKey, categoryById);
     }
-    return set;
-  }, [hasActiveFacetFilter, scopePublications, categories, categoryLabels]);
+    return buckets;
+  }, [scopePublications, categories, categoryLabels]);
+
+  const getAvailableSetForGroup = (group: FilterGroup): Set<string> | null => {
+    if (!availableBuckets) return null;
+    const bucketKey = normalizeTaxonomyBucket(group.taxonomyType);
+    const gKey = normKey(group.key);
+    const gLabel = normKey(group.label);
+    // "Qué incluye" (recursos-complementarios-incluidos) holds prestaciones-type categories even if block taxonomy is categoria
+    if (
+      bucketKey === "prestacion" ||
+      gKey.includes("recurso") ||
+      gKey.includes("incluy") ||
+      gLabel.includes("incluy")
+    ) {
+      return new Set<string>([...availableBuckets.prestacion, ...availableBuckets.category]);
+    }
+    return availableBuckets[bucketKey];
+  };
 
   const autoDetectedIntent = useMemo(() => {
     const q = optimisticParams.get("q");
@@ -683,16 +783,71 @@ export default function Filters({
     return map;
   }, [categories]);
 
+  const buildMergedOptionsForGroup = (group: FilterGroup): FilterOption[] => {
+    const rawOptions = group.options ?? [];
+    const catTree = categoryTreeByBlock.get(group.id);
+    if (!catTree?.roots.length) return rawOptions;
+
+    const existingByNorm = new Map<string, FilterOption>();
+    rawOptions.forEach((opt) => {
+      const kVal = normKey(opt.value);
+      const kLbl = normKey(opt.label);
+      if (kVal) existingByNorm.set(kVal, opt);
+      if (kLbl) existingByNorm.set(kLbl, opt);
+    });
+
+    const merged: FilterOption[] = [];
+    const seenKeys = new Set<string>();
+    const pushUnique = (opt: FilterOption) => {
+      const k = normKey(opt.label || opt.value);
+      if (!k || seenKeys.has(k)) return;
+      seenKeys.add(k);
+      merged.push(opt);
+    };
+
+    catTree.roots.forEach((root, rIdx) => {
+      const matchedOpt = existingByNorm.get(normKey(root.description));
+      const safeValue = matchedOpt?.value || slugifyOptionValue(root.description) || root.description;
+      const rootId = matchedOpt?.id || root.id;
+      pushUnique({
+        id: rootId,
+        groupId: group.id,
+        label: root.description,
+        labelI18n: root.descriptionI18n ?? matchedOpt?.labelI18n ?? null,
+        value: safeValue,
+        order: root.order ?? matchedOpt?.order ?? rIdx,
+        parentId: null,
+      });
+
+      const children = catTree.childrenBy.get(root.id) ?? [];
+      children.forEach((child, cIdx) => {
+        const matchedChild = existingByNorm.get(normKey(child.description));
+        pushUnique({
+          id: matchedChild?.id || child.id,
+          groupId: group.id,
+          label: child.description,
+          labelI18n: child.descriptionI18n ?? matchedChild?.labelI18n ?? null,
+          value: matchedChild?.value || slugifyOptionValue(child.description) || child.description,
+          order: child.order ?? matchedChild?.order ?? cIdx,
+          parentId: rootId,
+        });
+      });
+    });
+
+    rawOptions.forEach((opt) => pushUnique(opt));
+    return merged;
+  };
+
   const selectedChips = useMemo(() => {
     const chips: { label: string; key: string; value?: string }[] = [];
     activeCategoryList.forEach((value) => {
       const match = categories.find((c) => normKey(c.description) === normKey(value));
-      const label = match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value;
+      const label = fixSpanishFilterAccents(match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value, locale);
       chips.push({ label, key: "category", value });
     });
     activeSubcategoryList.forEach((value) => {
       const match = categories.find((c) => normKey(c.description) === normKey(value));
-      const label = match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value;
+      const label = fixSpanishFilterAccents(match ? pickI18nText(match.descriptionI18n ?? null, locale, value) : value, locale);
       chips.push({ label, key: "subcategory", value });
     });
 
@@ -743,10 +898,14 @@ export default function Filters({
       }
 
       const queryKey = taxonomyTypeQueryKey(group);
-      const values = splitCsv(optimisticParams.get(queryKey));
+      const mergedOpts = buildMergedOptionsForGroup(group);
+      const values = splitCsvWithKnownValues(optimisticParams.get(queryKey), mergedOpts.map((o) => o.label));
       values.forEach((value) => {
-        const matched = group.options?.find((opt) => opt.value === value);
-        const label = matched ? pickI18nText(matched.labelI18n ?? null, locale, matched.label) : value;
+        const matched = mergedOpts.find((opt) => normKey(opt.value) === normKey(value) || normKey(opt.label) === normKey(value));
+        const label = fixSpanishFilterAccents(
+          matched ? pickI18nText(matched.labelI18n ?? null, locale, matched.label) : value,
+          locale
+        );
         chips.push({ label, key: queryKey, value });
       });
     });
@@ -761,7 +920,7 @@ export default function Filters({
       seen.add(key);
       return true;
     });
-  }, [optimisticParams, filterGroups, categories, locale, t, activeCategoryList, activeSubcategoryList]);
+  }, [optimisticParams, filterGroups, categories, categoryTreeByBlock, locale, t, activeCategoryList, activeSubcategoryList]);
 
   const orderedGroups = useMemo(() => {
     return [...filterGroups].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -769,36 +928,52 @@ export default function Filters({
 
   const groupsForSidebar = useMemo(() => {
     return orderedGroups
-      .filter((group) => !isPrestacionesGroup(group))
       .filter((group) => {
+        const groupAvail = getAvailableSetForGroup(group);
         if (isCategoryGroup(group)) {
           const tree = categoryTreeByBlock.get(group.id);
           if (!tree?.roots.length) return false;
-          if (!hasActiveFacetFilter || !availableTaxonomyValues) return true;
           const selectedRootDescriptions = activeCategoryList.map(normKey);
-          return tree.roots.some(
+          const visibleRoots = tree.roots.filter(
+            (r) =>
+              selectedRootDescriptions.includes(normKey(r.description)) ||
+              !isHiddenPublicFilterOption(group, r.description)
+          );
+          if (!visibleRoots.length) return false;
+          if (!groupAvail) return true;
+          return visibleRoots.some(
             (r) =>
               selectedRootDescriptions.includes(normKey(r.description)) ||
               selectedRootDescriptions.includes(normKey(r.id)) ||
-              availableTaxonomyValues.has(normKey(r.description)) ||
-              availableTaxonomyValues.has(normKey(r.id))
+              groupAvail.has(normKey(r.description)) ||
+              groupAvail.has(normKey(r.id))
           );
         }
         if (group.type === "range" || group.key === "price") return true;
-        const options = group.options ?? [];
-        if (!options.length) return false;
-        if (!hasActiveFacetFilter || !availableTaxonomyValues) return true;
+        const mergedOptions = buildMergedOptionsForGroup(group);
+        if (!mergedOptions.length) return false;
         const queryKey = taxonomyTypeQueryKey(group);
-        const selectedValues = splitCsv(optimisticParams.get(queryKey)).map(normKey);
-        if (selectedValues.length) return true;
-        return options.some(
+        const selectedValues = splitCsvWithKnownValues(
+          optimisticParams.get(queryKey),
+          mergedOptions.map((o) => o.label)
+        ).map(normKey);
+        const visibleOpts = mergedOptions.filter(
           (o) =>
-            availableTaxonomyValues.has(normKey(o.value)) ||
-            availableTaxonomyValues.has(normKey(o.label)) ||
-            availableTaxonomyValues.has(normKey(o.id))
+            selectedValues.includes(normKey(o.value)) ||
+            selectedValues.includes(normKey(o.label)) ||
+            (!isHiddenPublicFilterOption(group, o.value) && !isHiddenPublicFilterOption(group, o.label))
+        );
+        if (!visibleOpts.length) return false;
+        if (!groupAvail) return true;
+        if (selectedValues.length) return true;
+        return visibleOpts.some(
+          (o) =>
+            groupAvail.has(normKey(o.value)) ||
+            groupAvail.has(normKey(o.label)) ||
+            groupAvail.has(normKey(o.id))
         );
       });
-  }, [orderedGroups, categoryTreeByBlock, hasActiveFacetFilter, availableTaxonomyValues, optimisticParams, activeCategoryList]);
+  }, [orderedGroups, categoryTreeByBlock, availableBuckets, optimisticParams, activeCategoryList]);
 
   const visibleSidebarGroups = useMemo(() => {
     if (showAllFilterBlocks) return groupsForSidebar;
@@ -922,18 +1097,23 @@ export default function Filters({
         if (isCategoryGroup(group)) {
           const tree = categoryTreeByBlock.get(group.id);
           if (!tree?.roots.length) return null;
+          const groupAvail = getAvailableSetForGroup(group);
 
           const selectedRootDescriptions = activeCategoryList.map(normKey);
-          let availableRoots = tree.roots;
+          let availableRoots = tree.roots.filter(
+            (r) =>
+              selectedRootDescriptions.includes(normKey(r.description)) ||
+              !isHiddenPublicFilterOption(group, r.description)
+          );
 
-          if (hasActiveFacetFilter && availableTaxonomyValues) {
-            const selectedRoots = tree.roots.filter((r) =>
+          if (groupAvail) {
+            const selectedRoots = availableRoots.filter((r) =>
               selectedRootDescriptions.includes(normKey(r.description)) || selectedRootDescriptions.includes(normKey(r.id))
             );
-            const matchingRoots = tree.roots.filter((r) => {
+            const matchingRoots = availableRoots.filter((r) => {
               const isSel = selectedRootDescriptions.includes(normKey(r.description)) || selectedRootDescriptions.includes(normKey(r.id));
               if (isSel) return false;
-              return availableTaxonomyValues.has(normKey(r.description)) || availableTaxonomyValues.has(normKey(r.id));
+              return groupAvail.has(normKey(r.description)) || groupAvail.has(normKey(r.id));
             });
             availableRoots = [...selectedRoots, ...matchingRoots];
           }
@@ -945,16 +1125,16 @@ export default function Filters({
           return (
             <Section
               key={group.id}
-              title={toSentenceCase(pickI18nText(group.labelI18n ?? null, locale, group.label))}
+              title={toSentenceCase(fixSpanishFilterAccents(pickI18nText(group.labelI18n ?? null, locale, group.label), locale))}
               defaultOpen
             >
               {visibleRoots.map((root) => {
                 const rootSelected = hasCsvValue(activeCategoryList, root.description);
                 const childOptions = tree.childrenBy.get(root.id) ?? [];
-                const filteredChildOptions = hasActiveFacetFilter && availableTaxonomyValues
+                const filteredChildOptions = groupAvail
                   ? childOptions.filter((child) => {
                       const childSelected = hasCsvValue(activeSubcategoryList, child.description);
-                      return childSelected || availableTaxonomyValues.has(normKey(child.description)) || availableTaxonomyValues.has(normKey(child.id));
+                      return childSelected || groupAvail.has(normKey(child.description)) || groupAvail.has(normKey(child.id));
                     })
                   : childOptions;
                 const rootHasChildren = filteredChildOptions.length > 0;
@@ -969,7 +1149,7 @@ export default function Filters({
                   <div key={root.id} className="space-y-2">
                     <OptionRow
                       checked={rootSelected}
-                      label={pickI18nText(root.descriptionI18n ?? null, locale, root.description)}
+                      label={fixSpanishFilterAccents(pickI18nText(root.descriptionI18n ?? null, locale, root.description), locale)}
                       hasChildren={rootHasChildren}
                       childrenOpen={showChildren}
                       onToggleChildren={() => setExpandedSubcategoryRows((prev) => ({ ...prev, [subRowKey]: !isSubExpanded }))}
@@ -983,7 +1163,7 @@ export default function Filters({
                               key={child.id}
                               indent
                               checked={childSelected}
-                              label={pickI18nText(child.descriptionI18n ?? null, locale, child.description)}
+                              label={fixSpanishFilterAccents(pickI18nText(child.descriptionI18n ?? null, locale, child.description), locale)}
                               onChange={(ck) => setParamCsv("subcategory", child.description, ck)}
                             />
                           );
@@ -1215,19 +1395,29 @@ export default function Filters({
           );
         }
 
-        const tree = buildTree(options);
+        const effectiveOptions: FilterOption[] = buildMergedOptionsForGroup(group);
+        const tree = buildTree(effectiveOptions);
         const roots = tree.get(null) ?? [];
+        const groupAvail = getAvailableSetForGroup(group);
+        const rawSelectedList = splitCsvWithKnownValues(
+          optimisticParams.get(queryKey),
+          effectiveOptions.map((o) => o.label)
+        );
+        const selectedValues = rawSelectedList.map(normKey);
 
-        let availableRoots = roots;
-        if (hasActiveFacetFilter && availableTaxonomyValues) {
-          const selectedValues = splitCsv(optimisticParams.get(queryKey)).map(normKey);
-          availableRoots = roots.filter((o) => {
+        let availableRoots = roots.filter((o) => {
+          const isSel = selectedValues.includes(normKey(o.value)) || selectedValues.includes(normKey(o.label));
+          if (isSel) return true;
+          return !isHiddenPublicFilterOption(group, o.value) && !isHiddenPublicFilterOption(group, o.label);
+        });
+        if (groupAvail) {
+          availableRoots = availableRoots.filter((o) => {
             const isSel = selectedValues.includes(normKey(o.value)) || selectedValues.includes(normKey(o.label));
             if (isSel) return true;
             return (
-              availableTaxonomyValues.has(normKey(o.value)) ||
-              availableTaxonomyValues.has(normKey(o.label)) ||
-              availableTaxonomyValues.has(normKey(o.id))
+              groupAvail.has(normKey(o.value)) ||
+              groupAvail.has(normKey(o.label)) ||
+              groupAvail.has(normKey(o.id))
             );
           });
         }
@@ -1239,47 +1429,47 @@ export default function Filters({
         return (
           <Section
             key={group.id}
-            title={pickI18nText(group.labelI18n ?? null, locale, group.label)}
+            title={fixSpanishFilterAccents(pickI18nText(group.labelI18n ?? null, locale, group.label), locale)}
             defaultOpen
           >
             {visibleRoots.map((o) => {
-              const selected = hasCsvValue(splitCsv(optimisticParams.get(queryKey)), o.value);
+              const selected = hasCsvValue(rawSelectedList, o.value) || hasCsvValue(rawSelectedList, o.label);
               const childRowKey = `${group.id}:${o.id}`;
               const children = tree.get(o.id) ?? [];
-              const availableChildren = hasActiveFacetFilter && availableTaxonomyValues
+              const availableChildren = groupAvail
                 ? children.filter((child) => {
-                    const childSelected = hasCsvValue(splitCsv(optimisticParams.get(queryKey)), child.value);
+                    const childSelected = hasCsvValue(rawSelectedList, child.value) || hasCsvValue(rawSelectedList, child.label);
                     return (
                       childSelected ||
-                      availableTaxonomyValues.has(normKey(child.value)) ||
-                      availableTaxonomyValues.has(normKey(child.label)) ||
-                      availableTaxonomyValues.has(normKey(child.id))
+                      groupAvail.has(normKey(child.value)) ||
+                      groupAvail.has(normKey(child.label)) ||
+                      groupAvail.has(normKey(child.id))
                     );
                   })
                 : children;
               const hasChildren = availableChildren.length > 0;
               const isChildExpanded = expandedFilterChildrenRows[childRowKey] === true;
-              const childSelections = availableChildren.filter((child) => hasCsvValue(splitCsv(optimisticParams.get(queryKey)), child.value));
+              const childSelections = availableChildren.filter((child) => hasCsvValue(rawSelectedList, child.value) || hasCsvValue(rawSelectedList, child.label));
               const showChildren = selected || childSelections.length > 0 || isChildExpanded;
               const visibleChildren = isChildExpanded ? availableChildren : availableChildren.slice(0, 2);
               return (
                 <div key={o.id} className="space-y-2">
                   <OptionRow
                     checked={selected}
-                    label={pickI18nText(o.labelI18n ?? null, locale, o.label)}
+                    label={fixSpanishFilterAccents(pickI18nText(o.labelI18n ?? null, locale, o.label), locale)}
                     hasChildren={hasChildren}
                     childrenOpen={showChildren}
                     onToggleChildren={() => setExpandedFilterChildrenRows((prev) => ({ ...prev, [childRowKey]: !isChildExpanded }))}
                     onChange={(ck) => setParamCsv(queryKey, o.value, ck)}
                   />
                   {showChildren ? visibleChildren.map((child) => {
-                    const childSelected = hasCsvValue(splitCsv(optimisticParams.get(queryKey)), child.value);
+                    const childSelected = hasCsvValue(rawSelectedList, child.value) || hasCsvValue(rawSelectedList, child.label);
                     return (
                       <OptionRow
                         key={child.id}
                         indent
                         checked={childSelected}
-                        label={pickI18nText(child.labelI18n ?? null, locale, child.label)}
+                        label={fixSpanishFilterAccents(pickI18nText(child.labelI18n ?? null, locale, child.label), locale)}
                         onChange={(ck) => setParamCsv(queryKey, child.value, ck)}
                       />
                     );
