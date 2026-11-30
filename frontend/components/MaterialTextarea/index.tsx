@@ -48,7 +48,7 @@ const MaterialTextarea = ({
 
   // Determinar si hay icono para ajustar el padding
   const hasIcon = isSearching || isStop || isContanos || isWeb;
-  const truncateText = (text, maxLength) => {
+  const truncateText = (text: string, maxLength: number) => {
     if (text.length <= maxLength) return text;
     return text.substring(0, maxLength - 3) + "...";
   };

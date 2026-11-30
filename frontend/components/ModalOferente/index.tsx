@@ -75,7 +75,8 @@ type FeaturedPlanPricing = {
 const FEATURED_PLAN_AMOUNT = Number(process.env.NEXT_PUBLIC_FEATURED_MONTHLY_PRICE ?? 0);
 
 function formatMoneyLabel(amount: number | null, currency: "ARS" | "USD" = "USD") {
-  if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return "$ XX";
+  if (amount === 0) return currency === "ARS" ? "$ 0,00" : "US$ 0,00";
+  if (!Number.isFinite(Number(amount)) || Number(amount) < 0) return "$ XX";
   return new Intl.NumberFormat("es-AR", { style: "currency", currency, maximumFractionDigits: 2 }).format(Number(amount));
 }
 
@@ -185,9 +186,12 @@ const OFERENTE_MODAL_TEXT = {
     oferente_pago_redirigiendo: "Te estamos llevando al checkout seguro.",
     oferente_pago_completado: "Pago completado correctamente.",
     oferente_pago_no_completado: "El pago no fue completado.",
+    oferente_pago_cancelado: "Pago cancelado o no completado. Tus datos siguen guardados para que puedas reintentar.",
     oferente_pago_error: "No se pudo iniciar el pago. Intentá nuevamente.",
     oferente_pago_popup_error: "No se pudo abrir el checkout. Habilitá ventanas emergentes e intentá nuevamente.",
     oferente_pago_verificando: "Verificando el estado del pago...",
+    oferente_pago_cancelar_intento: "¿Cerraste o cancelaste el pago? Cancelar intento y volver a editar",
+    oferente_pago_continuar_editando: "Continuar editando",
     oferente_opcional: "opcional",
     oferente_sede_helper: "La ciudad y el link de Google Maps son opcionales. Podés completarlos si querés sumar más contexto.",
   },
@@ -296,9 +300,12 @@ const OFERENTE_MODAL_TEXT = {
     oferente_pago_redirigiendo: "Taking you to the secure checkout.",
     oferente_pago_completado: "Payment completed successfully.",
     oferente_pago_no_completado: "The payment was not completed.",
+    oferente_pago_cancelado: "Payment cancelled or not completed. Your data remains saved so you can try again.",
     oferente_pago_error: "The payment could not be started. Please try again.",
     oferente_pago_popup_error: "The checkout could not be opened. Enable pop-ups and try again.",
     oferente_pago_verificando: "Checking payment status...",
+    oferente_pago_cancelar_intento: "Did you close or cancel the payment? Cancel attempt and continue editing",
+    oferente_pago_continuar_editando: "Continue editing",
     oferente_opcional: "optional",
     oferente_sede_helper: "The city and Google Maps link are optional. You can add them if you want to provide more context.",
   },
@@ -407,9 +414,12 @@ const OFERENTE_MODAL_TEXT = {
     oferente_pago_redirigiendo: "Levando você ao checkout seguro.",
     oferente_pago_completado: "Pagamento concluído corretamente.",
     oferente_pago_no_completado: "O pagamento não foi concluído.",
+    oferente_pago_cancelado: "Pagamento cancelado ou não concluído. Seus dados continuam salvos para você tentar novamente.",
     oferente_pago_error: "Não foi possível iniciar o pagamento. Tente novamente.",
     oferente_pago_popup_error: "Não foi possível abrir o checkout. Ative pop-ups e tente novamente.",
     oferente_pago_verificando: "Verificando o estado do pagamento...",
+    oferente_pago_cancelar_intento: "Fechou ou cancelou o pagamento? Cancelar tentativa e continuar editando",
+    oferente_pago_continuar_editando: "Continuar editando",
     oferente_opcional: "opcional",
     oferente_sede_helper: "A cidade e o link do Google Maps são opcionais. Você pode preenchê-los se quiser adicionar mais contexto.",
   },
@@ -518,9 +528,12 @@ const OFERENTE_MODAL_TEXT = {
     oferente_pago_redirigiendo: "Ti stiamo portando al checkout sicuro.",
     oferente_pago_completado: "Pagamento completato correttamente.",
     oferente_pago_no_completado: "Il pagamento non è stato completato.",
+    oferente_pago_cancelado: "Pagamento annullato o non completato. I tuoi dati restano salvati per riprovare quando vuoi.",
     oferente_pago_error: "Non è stato possibile avviare il pagamento. Riprova.",
     oferente_pago_popup_error: "Non è stato possibile aprire il checkout. Abilita i pop-up e riprova.",
     oferente_pago_verificando: "Verifica dello stato del pagamento...",
+    oferente_pago_cancelar_intento: "Hai chiuso o annullato il pagamento? Annulla tentativo e continua a modificare",
+    oferente_pago_continuar_editando: "Continua a modificare",
     oferente_opcional: "opzionale",
     oferente_sede_helper: "La città e il link di Google Maps sono opzionali. Puoi aggiungerli se vuoi fornire più contesto.",
   },
@@ -931,9 +944,13 @@ function PlanCard({
 function PaymentStatusPanel({
   state,
   text,
+  onCancelAttempt,
+  onDismiss,
 }: {
   state: PaymentUiState;
   text: (key: OferenteModalTextKey) => string;
+  onCancelAttempt?: () => void;
+  onDismiss?: () => void;
 }) {
   if (state.status === "idle") return null;
 
@@ -950,7 +967,7 @@ function PaymentStatusPanel({
 
   return (
     <div
-      className={`rounded-2xl border px-4 py-5 text-center shadow-sm ${
+      className={`rounded-2xl border px-4 py-5 text-center shadow-sm transition-all ${
         isLoadingState
           ? "border-cyan-200 bg-cyan-50 text-[#0B7187]"
           : isSuccess
@@ -963,6 +980,28 @@ function PaymentStatusPanel({
       <Icon className={`mx-auto h-10 w-10 ${isLoadingState ? "animate-spin" : ""}`} />
       <p className="mt-3 text-sm font-bold">{text(messageKey)}</p>
       {state.detail ? <p className="mt-1 text-xs opacity-80">{state.detail}</p> : null}
+      {isLoadingState && onCancelAttempt ? (
+        <div className="mt-3.5">
+          <button
+            type="button"
+            onClick={onCancelAttempt}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-cyan-900 shadow-sm transition hover:bg-cyan-100/60"
+          >
+            <span>{text("oferente_pago_cancelar_intento")}</span>
+          </button>
+        </div>
+      ) : null}
+      {state.status === "cancel" && onDismiss ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-medium text-rose-800 shadow-sm transition hover:bg-rose-100/60"
+          >
+            <span>{text("oferente_pago_continuar_editando")}</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1035,7 +1074,6 @@ export default function ModalOferente({
   const paymentResultReceivedRef = useRef(false);
   const submittedServiceIdRef = useRef<string | null>(null);
   const [isOpenModalAI, setIsOpenModalAI] = useState(false);
-  const [aiFieldTarget, setAiFieldTarget] = useState<AiFieldTarget>("included");
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const draftLoadedRef = useRef(false);
   const [hasHydratedInitialData, setHasHydratedInitialData] = useState(false);
@@ -1122,52 +1160,54 @@ export default function ModalOferente({
   const effectiveCountry = String(fixedCountry || selectedCountry || "").trim();
   const effectivePlanPricing = selectedPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
 
-  const featuredPriceBreakdown = useMemo<PriceBreakdown>(() => {
-    const baseAmount = effectivePlanPricing.amount > 0 ? effectivePlanPricing.amount : null;
-    if (promoValidation.applied && !promoValidation.error && baseAmount !== null && promoValidation.discountedAmount !== null) {
+  const calculatePromoBreakdown = (
+    basePlanAmount: number,
+    currency: "ARS" | "USD",
+    promo: PromoValidationState,
+  ): PriceBreakdown => {
+    const isPromoApplied = promo.applied && !promo.error;
+    const baseAmount = isPromoApplied && promo.customPrice !== null && promo.customPrice !== undefined && Number(promo.customPrice) > 0
+      ? Number(promo.customPrice)
+      : (basePlanAmount > 0 ? basePlanAmount : null);
+
+    if (isPromoApplied && baseAmount !== null) {
+      const discount = Number(promo.discountPercent || 0);
+      let finalAmount: number;
+      if (discount === 100) {
+        finalAmount = 0;
+      } else if (discount > 0) {
+        finalAmount = Number((baseAmount * (1 - discount / 100)).toFixed(2));
+      } else if (promo.discountedAmount !== null && Number.isFinite(promo.discountedAmount)) {
+        finalAmount = Number(promo.discountedAmount);
+      } else {
+        finalAmount = baseAmount;
+      }
+
+      const showStrikethrough = finalAmount < baseAmount;
       return {
-        baseLabel: formatMoneyLabel(baseAmount, effectivePlanPricing.currency),
-        finalLabel: formatMoneyLabel(promoValidation.discountedAmount, effectivePlanPricing.currency),
-        showStrikethrough: true,
+        baseLabel: formatMoneyLabel(baseAmount, currency),
+        finalLabel: formatMoneyLabel(finalAmount, currency),
+        showStrikethrough,
       };
     }
+
     return {
-      baseLabel: formatMoneyLabel(baseAmount, effectivePlanPricing.currency),
-      finalLabel: formatMoneyLabel(baseAmount, effectivePlanPricing.currency),
+      baseLabel: formatMoneyLabel(baseAmount, currency),
+      finalLabel: formatMoneyLabel(baseAmount, currency),
       showStrikethrough: false,
     };
+  };
+
+  const featuredPriceBreakdown = useMemo<PriceBreakdown>(() => {
+    return calculatePromoBreakdown(effectivePlanPricing.amount, effectivePlanPricing.currency, promoValidation);
   }, [effectivePlanPricing.amount, effectivePlanPricing.currency, promoValidation]);
 
   const featured120PriceBreakdown = useMemo<PriceBreakdown>(() => {
-    const baseAmount = featured120PlanPricing.amount > 0 ? featured120PlanPricing.amount : null;
-    if (promoValidation.applied && !promoValidation.error && baseAmount !== null && promoValidation.discountedAmount !== null) {
-      return {
-        baseLabel: formatMoneyLabel(baseAmount, featured120PlanPricing.currency),
-        finalLabel: formatMoneyLabel(promoValidation.discountedAmount, featured120PlanPricing.currency),
-        showStrikethrough: promoValidation.discountedAmount !== baseAmount,
-      };
-    }
-    return {
-      baseLabel: formatMoneyLabel(baseAmount, featured120PlanPricing.currency),
-      finalLabel: formatMoneyLabel(baseAmount, featured120PlanPricing.currency),
-      showStrikethrough: false,
-    };
+    return calculatePromoBreakdown(featured120PlanPricing.amount, featured120PlanPricing.currency, promoValidation);
   }, [featured120PlanPricing.amount, featured120PlanPricing.currency, promoValidation]);
 
   const monthlyPriceBreakdown = useMemo<PriceBreakdown>(() => {
-    const baseAmount = monthlyPlanPricing.amount > 0 ? monthlyPlanPricing.amount : null;
-    if (promoValidation.applied && !promoValidation.error && baseAmount !== null && promoValidation.discountedAmount !== null) {
-      return {
-        baseLabel: formatMoneyLabel(baseAmount, monthlyPlanPricing.currency),
-        finalLabel: formatMoneyLabel(promoValidation.discountedAmount, monthlyPlanPricing.currency),
-        showStrikethrough: promoValidation.discountedAmount !== baseAmount,
-      };
-    }
-    return {
-      baseLabel: formatMoneyLabel(baseAmount, monthlyPlanPricing.currency),
-      finalLabel: formatMoneyLabel(baseAmount, monthlyPlanPricing.currency),
-      showStrikethrough: false,
-    };
+    return calculatePromoBreakdown(monthlyPlanPricing.amount, monthlyPlanPricing.currency, promoValidation);
   }, [monthlyPlanPricing.amount, monthlyPlanPricing.currency, promoValidation]);
 
   const effectiveFeaturedDurationDays = promoValidation.applied && promoValidation.durationDays
@@ -1606,15 +1646,29 @@ export default function ModalOferente({
         setFeatured120PlanPricing(nextFeatured120);
         setMonthlyPlanPricing(nextMonthly);
         const currentPlanPricing = selectedPlan === "monthly" ? nextMonthly : nextFeatured120;
-        setPromoValidation((prev) => ({
-          ...prev,
-          originalAmount: currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null,
-          discountedAmount: prev.applied && !prev.error
-            ? (prev.customPrice !== null && prev.customPrice !== undefined
-                ? prev.customPrice
-                : Number((currentPlanPricing.amount * (1 - Number(prev.discountPercent || 0) / 100)).toFixed(2)))
-            : (currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null),
-        }));
+        setPromoValidation((prev) => {
+          const hasCustomPrice = prev.customPrice !== null && prev.customPrice !== undefined && Number(prev.customPrice) > 0;
+          const original = hasCustomPrice
+            ? Number(prev.customPrice)
+            : (currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null);
+          let discounted: number | null = null;
+          if (prev.applied && !prev.error) {
+            if (hasCustomPrice) {
+              discounted = Number(prev.discountPercent || 0) > 0
+                ? Number((Number(prev.customPrice) * (1 - Number(prev.discountPercent || 0) / 100)).toFixed(2))
+                : Number(prev.customPrice);
+            } else {
+              discounted = Number((currentPlanPricing.amount * (1 - Number(prev.discountPercent || 0) / 100)).toFixed(2));
+            }
+          } else {
+            discounted = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null;
+          }
+          return {
+            ...prev,
+            originalAmount: original,
+            discountedAmount: discounted,
+          };
+        });
       })
       .catch(() => null);
   }, [destinationCountry, effectiveCountry, selectedPlan]);
@@ -1741,8 +1795,12 @@ export default function ModalOferente({
     if (result === "success") {
       setPaymentUi({ status: "success", messageKey: "oferente_pago_completado" });
       clearDraft();
+      toast.success(mt("oferente_toast_pago_exitoso") || "Pago exitoso. Pronto verás la publicación en la web.", { duration: 7000 });
       onSubmitted?.({ serviceId, plan: paidPlan });
       submittedServiceIdRef.current = null;
+      window.setTimeout(() => {
+        onClose();
+      }, 1500);
       return;
     }
     if (result === "pending") {
@@ -1750,10 +1808,37 @@ export default function ModalOferente({
       keepCheckingPendingPayment(serviceId, paidPlan);
       return;
     }
-    setPaymentUi({ status: "cancel", messageKey: "oferente_pago_no_completado" });
+    setPaymentUi({ status: "cancel", messageKey: "oferente_pago_cancelado" });
+    toast.error(mt("oferente_toast_pago_cancelado") || "Pago no completado o cancelado. Podés intentarlo nuevamente.");
     onPaymentResolved?.({ serviceId, plan: paidPlan, status: "cancel" });
     submittedServiceIdRef.current = null;
-  }, [clearDraft, clearPaymentWatcher, keepCheckingPendingPayment, onPaymentResolved, onSubmitted]);
+  }, [clearDraft, clearPaymentWatcher, keepCheckingPendingPayment, mt, onClose, onPaymentResolved, onSubmitted]);
+
+  const cancelActivePaymentAttempt = useCallback(async () => {
+    const activeServiceId = submittedServiceIdRef.current;
+    const paidPlan = selectedPlan === "monthly" ? "monthly" : "featured";
+    if (paymentTabRef.current && !paymentTabRef.current.closed) {
+      try {
+        paymentTabRef.current.close();
+      } catch {}
+    }
+    paymentTabRef.current = null;
+    paymentResultReceivedRef.current = true;
+    clearPaymentWatcher();
+    setIsLoading(false);
+    setPaymentUi({ status: "cancel", messageKey: "oferente_pago_cancelado" });
+
+    if (activeServiceId) {
+      try {
+        await fetch("/api/payments/featured/return", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serviceId: activeServiceId, status: "cancel" }),
+        });
+      } catch {}
+      onPaymentResolved?.({ serviceId: activeServiceId, plan: paidPlan, status: "cancel" });
+    }
+  }, [clearPaymentWatcher, onPaymentResolved, selectedPlan]);
 
   useEffect(() => {
     const handlePaymentResult = async (rawStatus: string, payloadServiceId?: string) => {
@@ -1761,7 +1846,7 @@ export default function ModalOferente({
       const currentServiceId = String(payloadServiceId || submittedServiceIdRef.current || "").trim();
       if (!currentServiceId) {
         setIsLoading(false);
-        setPaymentUi({ status: "cancel", messageKey: "oferente_pago_no_completado" });
+        setPaymentUi({ status: "cancel", messageKey: "oferente_pago_cancelado" });
         return;
       }
       paymentResultReceivedRef.current = true;
@@ -1771,6 +1856,39 @@ export default function ModalOferente({
         ? await verifyPaymentWithRetries(currentServiceId, "check")
         : await verifyPaymentWithRetries(currentServiceId, rawStatus);
       handleResolvedPaymentResult(result, currentServiceId, paidPlan);
+    };
+
+    const checkTabState = async () => {
+      const isBusy = paymentUi.status === "preparing" || paymentUi.status === "redirected";
+      if (!isBusy) return;
+
+      const targetTab = paymentTabRef.current;
+      if (targetTab && targetTab.closed && !paymentResultReceivedRef.current) {
+        paymentTabRef.current = null;
+        const currentServiceId = submittedServiceIdRef.current;
+        const paidPlan = selectedPlan === "monthly" ? "monthly" : "featured";
+        if (!currentServiceId) {
+          setIsLoading(false);
+          setPaymentUi({ status: "cancel", messageKey: "oferente_pago_cancelado" });
+          return;
+        }
+
+        try {
+          const checkResult = await verifyPaymentStatus(currentServiceId, "check");
+          if (checkResult === "success") {
+            handleResolvedPaymentResult("success", currentServiceId, paidPlan);
+            return;
+          }
+          await fetch("/api/payments/featured/return", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ serviceId: currentServiceId, status: "cancel" }),
+          }).catch(() => null);
+          handleResolvedPaymentResult("cancel", currentServiceId, paidPlan);
+        } catch {
+          handleResolvedPaymentResult("cancel", currentServiceId, paidPlan);
+        }
+      }
     };
 
     const onStorage = (event: StorageEvent) => {
@@ -1788,14 +1906,32 @@ export default function ModalOferente({
       void handlePaymentResult(String(data.status ?? ""), String(data.serviceId ?? ""));
     };
 
+    const intervalId = window.setInterval(() => {
+      void checkTabState();
+    }, 800);
+    const onFocus = () => {
+      void checkTabState();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void checkTabState();
+      }
+    };
+
     window.addEventListener("storage", onStorage);
     window.addEventListener("message", onMessage);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     return () => {
       clearPaymentWatcher();
+      window.clearInterval(intervalId);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("message", onMessage);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [clearPaymentWatcher, handleResolvedPaymentResult, normalizePaymentResult, selectedPlan, verifyPaymentWithRetries]);
+  }, [clearPaymentWatcher, handleResolvedPaymentResult, normalizePaymentResult, paymentUi.status, selectedPlan, verifyPaymentStatus, verifyPaymentWithRetries]);
 
   const taxonomyFor = (category: Category, byId: Map<string, Category>): string => {
     let current: Category | undefined = category;
@@ -1985,11 +2121,11 @@ export default function ModalOferente({
     return true;
   };
 
-  const applyPromoCode = async () => {
+  const applyPromoCode = async (): Promise<{ valid: boolean; promoInfo?: typeof promoValidation; isFree?: boolean; data?: Record<string, unknown> }> => {
     const code = promoCode.trim();
     if (!code) {
       setPromoValidation((prev) => ({ ...prev, applied: false, message: mt("oferente_promo_empty_code"), error: true }));
-      return false;
+      return { valid: false };
     }
     try {
       const applicantEmail = initialEmail.trim() || email.trim();
@@ -2009,41 +2145,83 @@ export default function ModalOferente({
           message: mt(promoMessageKey(data)),
           error: true,
         }));
-        return false;
+        return { valid: false, data };
       }
       const promoScope = String(data?.promo?.scope ?? "").toLowerCase();
-      const customPrice = data?.promo?.customPrice !== null && data?.promo?.customPrice !== undefined ? Number(data.promo.customPrice) : null;
-      const durationDays = data?.promo?.durationDays !== null && data?.promo?.durationDays !== undefined ? Number(data.promo.durationDays) : null;
+      if (promoScope === "partners") {
+        setIsIntermediario(true);
+      }
+      const customPrice = data?.promo?.customPrice !== null && data?.promo?.customPrice !== undefined && Number.isFinite(Number(data.promo.customPrice)) && Number(data.promo.customPrice) > 0
+        ? Number(data.promo.customPrice)
+        : null;
+      const durationDays = data?.promo?.durationDays !== null && data?.promo?.durationDays !== undefined && Number.isFinite(Number(data.promo.durationDays)) && Number(data.promo.durationDays) > 0
+        ? Number(data.promo.durationDays)
+        : null;
       const discountPercent = Number(data?.promo?.discountPercent ?? 0);
-      const discountedAmount = data?.pricing?.discountedAmount === null || data?.pricing?.discountedAmount === undefined
-        ? effectivePlanPricing.amount
-        : Number(data.pricing.discountedAmount);
 
-      const appliedMessage = customPrice !== null
-        ? (locale === "en" ? `Promo code applied! Fixed price: ${effectivePlanPricing.currency} ${customPrice}` : `¡Código promocional aplicado! Precio fijo: ${effectivePlanPricing.currency} ${customPrice}`)
-        : fillText("oferente_promo_applied", { discount: String(discountPercent) });
+      const hasCustomPrice = customPrice !== null && customPrice > 0;
+      const baseAmountForPromo = hasCustomPrice ? customPrice : effectivePlanPricing.amount;
+      let calculatedDiscountedAmount: number;
+      if (discountPercent === 100) {
+        calculatedDiscountedAmount = 0;
+      } else if (discountPercent > 0 && baseAmountForPromo > 0) {
+        calculatedDiscountedAmount = Number((baseAmountForPromo * (1 - discountPercent / 100)).toFixed(2));
+      } else if (hasCustomPrice) {
+        calculatedDiscountedAmount = customPrice;
+      } else if (data?.pricing?.discountedAmount !== null && data?.pricing?.discountedAmount !== undefined && Number.isFinite(Number(data.pricing.discountedAmount))) {
+        calculatedDiscountedAmount = Number(data.pricing.discountedAmount);
+      } else {
+        calculatedDiscountedAmount = effectivePlanPricing.amount;
+      }
 
-      setPromoValidation({
+      let appliedMessage = "";
+      if (hasCustomPrice) {
+        if (discountPercent > 0) {
+          appliedMessage = locale === "en"
+            ? `Promo code applied! ${discountPercent}% discount on fixed price: ${effectivePlanPricing.currency} ${customPrice}`
+            : `¡Código promocional aplicado! ${discountPercent}% de descuento sobre precio fijo: ${effectivePlanPricing.currency} ${customPrice}`;
+        } else {
+          appliedMessage = locale === "en"
+            ? `Promo code applied! Fixed price: ${effectivePlanPricing.currency} ${customPrice}`
+            : `¡Código promocional aplicado! Precio fijo: ${effectivePlanPricing.currency} ${customPrice}`;
+        }
+      } else {
+        appliedMessage = locale === "en"
+          ? `Promo code applied! ${discountPercent}% discount`
+          : `¡Código promocional aplicado! ${discountPercent}% de descuento`;
+      }
+
+      const originalAmount = hasCustomPrice
+        ? customPrice
+        : (effectivePlanPricing.amount > 0 ? effectivePlanPricing.amount : null);
+
+      const promoInfo = {
         applied: true,
         code: String(data?.promo?.code ?? code).toUpperCase(),
         discountPercent,
         customPrice,
         durationDays,
         scope: promoScope,
-        originalAmount: effectivePlanPricing.amount > 0 ? effectivePlanPricing.amount : null,
-        discountedAmount: Number.isFinite(discountedAmount) ? discountedAmount : effectivePlanPricing.amount,
+        originalAmount,
+        discountedAmount: calculatedDiscountedAmount,
         message: appliedMessage,
         error: false,
-      });
+      };
+
+      setPromoValidation(promoInfo);
       setPromoCode(String(data?.promo?.code ?? code).toUpperCase());
-      return true;
+      const isFree = promoInfo.discountedAmount === 0 || discountPercent === 100 || (hasCustomPrice && calculatedDiscountedAmount === 0);
+      return { valid: true, promoInfo, isFree, data };
     } catch {
       setPromoValidation((prev) => ({ ...prev, applied: false, message: mt("oferente_promo_validate_error"), error: true }));
-      return false;
+      return { valid: false };
     }
   };
 
-  const buildPayload = (publicationPlan: "basic_free" | "featured" | "monthly") => {
+  const buildPayload = (
+    publicationPlan: "basic_free" | "featured" | "monthly",
+    activePromo = promoValidation,
+  ) => {
     const cleanVenue = {
       country: primaryVenue.country.trim(),
       city: primaryVenue.city.trim(),
@@ -2066,12 +2244,14 @@ export default function ModalOferente({
     const primaryPrice = cleanPrices[0] ?? { currency: "", amount: "" };
     const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
     const effectivePlanAmount = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : 0;
-    const discountedPlanAmount = promoValidation.applied && !promoValidation.error && promoValidation.discountedAmount !== null
-      ? Number(promoValidation.discountedAmount)
-      : effectivePlanAmount;
+    const isPromoValid = activePromo.applied && !activePromo.error;
+    const isPromoFree = isPromoValid && (activePromo.discountPercent === 100 || (activePromo.customPrice !== null && activePromo.customPrice === 0) || activePromo.discountedAmount === 0);
+    const discountedPlanAmount = isPromoValid && activePromo.discountedAmount !== null
+      ? Number(activePromo.discountedAmount)
+      : (isPromoFree ? 0 : effectivePlanAmount);
     const isPaidPlan = publicationPlan === "featured" || publicationPlan === "monthly";
-    const effectivePlanDurationDays = promoValidation.applied && promoValidation.durationDays
-      ? promoValidation.durationDays
+    const effectivePlanDurationDays = isPromoValid && activePromo.durationDays
+      ? activePromo.durationDays
       : (featured120PlanPricing.durationDays || 120);
 
     return {
@@ -2089,7 +2269,7 @@ export default function ModalOferente({
       languages,
       isOfrezco,
       isIntermediario,
-      isPartnerPromoApplicant: promoValidation.applied && promoValidation.scope === "partners",
+      isPartnerPromoApplicant: isPromoValid && activePromo.scope === "partners",
       destinationCountry,
       city: cleanVenue.city,
       destinationMapUrl: cleanVenue.mapUrl,
@@ -2114,8 +2294,8 @@ export default function ModalOferente({
       priceByCurrency: cleanPrices,
       priceNegotiable,
       pricePeriod,
-      promoCode,
-      planAmount: isPaidPlan ? effectivePlanAmount : 0,
+      promoCode: activePromo.code || promoCode,
+      planAmount: isPaidPlan ? (isPromoValid && typeof activePromo.customPrice === "number" && activePromo.customPrice > 0 ? activePromo.customPrice : effectivePlanAmount) : 0,
       planCurrency: isPaidPlan ? currentPlanPricing.currency : "USD",
       discountedPlanAmount: isPaidPlan ? discountedPlanAmount : 0,
       planDurationDays: effectivePlanDurationDays,
@@ -2123,7 +2303,7 @@ export default function ModalOferente({
       planType: publicationPlan === "monthly" ? "featured_monthly" : publicationPlan === "featured" ? "featured_120d" : "",
       requestKind,
       previousPlan: previousPlan ?? "",
-      requestedPlan: publicationPlan === "monthly" ? "featured_monthly" : publicationPlan === "featured" ? "featured_120d" : "basic_free",
+      requestedPlan: publicationPlan === "monthly" ? "featured_monthly" : publicationPlan === "featured" ? `Destacado ${effectivePlanDurationDays} días` : "basic_free",
       sourceServiceId: sourceServiceId.trim(),
       sourcePublicationId: sourcePublicationId.trim(),
       country: destinationCountry.trim() || effectiveCountry,
@@ -2146,10 +2326,26 @@ export default function ModalOferente({
     }
     const isPublicationChangeRequest = publicationChangeMode || requestKind === "edit_publication";
     const isResumePaidWithoutNewCharge = isPaidPlan && (canReuseCompletedPayment || isPublicationChangeRequest);
-    const effectivePlanAmount = promoValidation.applied && promoValidation.discountedAmount !== null
-      ? promoValidation.discountedAmount
-      : (effectivePlanPricing.amount > 0 ? effectivePlanPricing.amount : 0);
-    const isZeroAmountPlan = isPaidPlan && effectivePlanAmount === 0;
+
+    let activePromo = promoValidation;
+    if (isPaidPlan && !isResumePaidWithoutNewCharge && promoCode.trim()) {
+      const result = await applyPromoCode();
+      if (!result.valid) {
+        setIsLoading(false);
+        return;
+      }
+      if (result.promoInfo) {
+        activePromo = result.promoInfo;
+      }
+    }
+
+    const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
+    const basePlanAmount = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : 0;
+    const isPromoFree = activePromo.applied && (activePromo.discountPercent === 100 || (activePromo.customPrice !== null && activePromo.customPrice === 0) || activePromo.discountedAmount === 0);
+    const effectivePlanAmount = activePromo.applied && activePromo.discountedAmount !== null
+      ? activePromo.discountedAmount
+      : (isPromoFree ? 0 : basePlanAmount);
+    const isZeroAmountPlan = isPaidPlan && (effectivePlanAmount === 0 || isPromoFree);
 
     let preparedPaymentTab: Window | null = null;
     let keepPaymentLoading = false;
@@ -2162,6 +2358,8 @@ export default function ModalOferente({
         setPaymentUi({ status: "error", messageKey: "oferente_pago_popup_error" });
         return;
       }
+      paymentTabRef.current = preparedPaymentTab;
+      paymentResultReceivedRef.current = false;
       setIsLoading(true);
     } else if (isZeroAmountPlan) {
       setPaymentUi({ status: "preparing", messageKey: "oferente_destacado_gratis_procesando" });
@@ -2169,17 +2367,6 @@ export default function ModalOferente({
       setPaymentUi({ status: "idle" });
     }
 
-    if (isPaidPlan && !isResumePaidWithoutNewCharge && promoCode.trim()) {
-      const valid = await applyPromoCode();
-      if (!valid) {
-        try {
-          preparedPaymentTab?.close();
-        } catch {}
-        setPaymentUi({ status: "idle" });
-        setIsLoading(false);
-        return;
-      }
-    }
     setIsLoading(true);
     try {
       if (resumeMode && !String(resumeSubmissionId || "").trim()) {
@@ -2194,7 +2381,7 @@ export default function ModalOferente({
         method: resumeMode ? "PUT" : "POST",
         credentials: resumeMode || isPublicationChangeRequest ? "include" : undefined,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildPayload(publicationPlan)),
+        body: JSON.stringify(buildPayload(publicationPlan, activePromo)),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -2218,14 +2405,18 @@ export default function ModalOferente({
       }
       const serviceId = String(data?.item?.id ?? data?.id ?? resumeSubmissionId ?? "").trim();
       submittedServiceIdRef.current = serviceId;
-      if (publicationPlan === "basic_free" || isResumePaidWithoutNewCharge) {
+      const isReallyFree = publicationPlan === "basic_free" || isResumePaidWithoutNewCharge || isZeroAmountPlan || data?.isFreePromo === true;
+      if (isReallyFree) {
+        try {
+          preparedPaymentTab?.close();
+        } catch {}
         clearDraft();
         toast.success(
           isPublicationChangeRequest
             ? mt("oferente_toast_cambios_enviados")
             : resumeMode
               ? t("solicitud_reenviada")
-              : mt("oferente_toast_nueva_publicacion"),
+              : (isZeroAmountPlan ? (mt("oferente_destacado_gratis_exito") || "¡Tu publicación destacada fue enviada y está en revisión!") : mt("oferente_toast_nueva_publicacion")),
           { duration: 7000 },
         );
         onSubmitted?.({ serviceId, plan: publicationPlan });
@@ -2233,11 +2424,12 @@ export default function ModalOferente({
         setTurnstileToken("");
         setTurnstileResetKey((value) => value + 1);
         setIsLoading(false);
+        onClose();
         return;
       }
 
       if (isPaidPlan) {
-        const paidPayload = buildPayload(publicationPlan);
+        const paidPayload = buildPayload(publicationPlan, activePromo);
         const checkoutResponse = await fetch("/api/payments/featured/checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2246,7 +2438,7 @@ export default function ModalOferente({
             country: destinationCountry.trim() || effectiveCountry,
             amount: paidPayload.discountedPlanAmount,
             currency: paidPayload.planCurrency,
-            promoCode,
+            promoCode: activePromo.code || promoCode,
             email,
             paymentType: publicationPlan === "monthly" ? "monthly" : "one_time",
             planType: publicationPlan === "monthly" ? "featured_monthly" : "featured_120d",
@@ -2258,8 +2450,11 @@ export default function ModalOferente({
           throw new Error(String(checkoutData?.error ?? "payment_checkout_failed"));
         }
         if (isZeroAmountPlan || checkoutData?.providerMode === "free_promo") {
+          try {
+            preparedPaymentTab?.close();
+          } catch {}
           clearDraft();
-          toast.success(mt("oferente_destacado_gratis_exito"), { duration: 6000 });
+          toast.success(mt("oferente_destacado_gratis_exito") || "¡Tu publicación destacada fue enviada y está en revisión!", { duration: 6000 });
           onSubmitted?.({ serviceId, plan: publicationPlan });
           onClose();
           return;
@@ -2279,9 +2474,12 @@ export default function ModalOferente({
           setPaymentUi({ status: "error", messageKey: "oferente_pago_popup_error" });
           return;
         }
+        paymentTabRef.current = paymentTab;
+        paymentResultReceivedRef.current = false;
         try {
           paymentTab.location.replace(launchUrl);
         } catch {
+          paymentTabRef.current = null;
           if (submittedServiceIdRef.current) {
             void fetch("/api/payments/featured/return", {
               method: "POST",
@@ -2296,9 +2494,11 @@ export default function ModalOferente({
           setPaymentUi({ status: "error", messageKey: "oferente_pago_popup_error" });
           return;
         }
-        clearDraft();
+        submittedServiceIdRef.current = serviceId;
+        keepPaymentLoading = false;
+        setIsLoading(false);
+        setPaymentUi({ status: "preparing", messageKey: "oferente_pago_redirigiendo" });
         toast.success(mt("oferente_pago_redirigiendo") || "Te estamos llevando al checkout seguro para completar tu pago.", { duration: 6000 });
-        onClose();
         return;
       }
       clearDraft();
@@ -2332,8 +2532,8 @@ export default function ModalOferente({
     setSelectedPlan(plan);
     setSelectedPaidPlanType(planType);
     if (promoCode.trim()) {
-      const valid = await applyPromoCode();
-      if (!valid) return;
+      const result = await applyPromoCode();
+      if (!result.valid) return;
     }
     setStep("featured");
     setFeaturedTypeFocusKey((prev) => prev + 1);
@@ -2350,6 +2550,7 @@ export default function ModalOferente({
   const paidPlanTitle = selectedPlan === "monthly"
     ? (locale === "en" ? "Monthly plan" : locale === "pt" ? "Plano mensal" : locale === "it" ? "Piano mensile" : "Plan mensual")
     : mt("oferente_publicacion_destacada");
+  const aiFieldTarget: AiFieldTarget = step === "featured" ? "included" : "description";
   const isPublicationChangeRequestMode = publicationChangeMode || requestKind === "edit_publication";
   const resumeSubmitLabel = locale === "en"
     ? "Update publication"
@@ -2702,35 +2903,8 @@ export default function ModalOferente({
       </div>
 
       <div className="space-y-4">
-        <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-          <div className="mb-2 flex items-center justify-between">
-            <label className="text-sm font-semibold text-[#273166]">
-              {locale === "en"
-                ? "* What does your proposal include?"
-                : locale === "pt"
-                  ? "* O que sua proposta inclui?"
-                  : locale === "it"
-                    ? "* Cosa include la tua proposta?"
-                    : "* ¿Qué incluye tu propuesta?"}
-            </label>
-          </div>
-          <MaterialTextarea value={included} setValue={setIncluded} placeholder={mt("oferente_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        </div>
-
-        <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-          <div className="mb-2 flex items-center justify-between">
-            <label className="text-sm font-semibold text-[#273166]">
-              {locale === "en"
-                ? "What is NOT included?"
-                : locale === "pt"
-                  ? "O que NÃO está incluído?"
-                  : locale === "it"
-                    ? "Cosa NON è incluso?"
-                    : "¿Qué NO incluye?"}
-            </label>
-          </div>
-          <MaterialTextarea value={notIncluded} setValue={setNotIncluded} placeholder={mt("oferente_no_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        </div>
+        <MaterialTextarea value={included} setValue={setIncluded} placeholder={mt("oferente_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        <MaterialTextarea value={notIncluded} setValue={setNotIncluded} placeholder={mt("oferente_no_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
@@ -2846,10 +3020,15 @@ export default function ModalOferente({
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 space-y-6">
             <div className="flex items-center justify-center flex-col text-center">
-              <h1 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h1>
+              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h2>
               <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
             </div>
-            <PaymentStatusPanel state={paymentUi} text={mt} />
+            <PaymentStatusPanel
+              state={paymentUi}
+              text={mt}
+              onCancelAttempt={cancelActivePaymentAttempt}
+              onDismiss={() => setPaymentUi({ status: "idle" })}
+            />
             {resumeMode ? (
               <div className="rounded-2xl border border-cyan-200 bg-cyan-50 p-4 text-sm text-cyan-950">
                 <div className="font-semibold">{t("reanudar_solicitud")}</div>
@@ -2868,26 +3047,21 @@ export default function ModalOferente({
             </div>
           </div>
 
-          <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
-            <div className="pointer-events-auto relative h-full w-full">
-              <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
+          {step !== "featured" ? (
+            <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
+              <div className="pointer-events-auto relative h-full w-full">
+                <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       </div>
 
       {isOpenModalAI ? (
         <ModalAI
           onClose={() => setIsOpenModalAI(false)}
-          step={step}
-          description={description}
-          setDescription={setDescription}
-          included={included}
-          setIncluded={setIncluded}
-          notIncluded={notIncluded}
-          setNotIncluded={setNotIncluded}
-          publicationTitle={publicationTitle}
-          setPublicationTitle={setPublicationTitle}
+          description={step === "featured" ? included : description}
+          setDescription={step === "featured" ? setIncluded : setDescription}
           typeProfile={providerType}
           selectedCategory={proposalCategories.join(", ")}
           isOfrezco={isOfrezco}

@@ -7,7 +7,14 @@ export default function Steps() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const {t} = useTranslation()
 
-  const steps = [
+  const steps: Array<{
+    id: number;
+    title: string;
+    description: string;
+    iconSrc: string;
+    cardBg: string;
+    extraIcon?: { src: string } | null;
+  }> = [
     {
       id: 1,
       title: t("publica_tu_propuesta"),
@@ -59,9 +66,9 @@ export default function Steps() {
   return (
     <div className="min-h-screen py-12 px-4">
       <div className="max-w-6xl mx-auto lg:pl-[5rem] sm:pl-0">
-        <h1 className="text-white text-center text-[25.76px] font-bold  mb-[0rem] lg:mb-[7rem] relative sm:right-0">
+        <h2 className="text-white text-center text-[25.76px] font-bold  mb-[0rem] lg:mb-[7rem] relative sm:right-0">
           {t("como_funciona_publicar_en_travelgrin")}
-        </h1>
+        </h2>
 
         {/* Desktop Layout - Keep original code unchanged */}
         <div className="hidden lg:block">
@@ -81,9 +88,9 @@ export default function Steps() {
 
             {/* Content Card */}
             <div className="bg-white rounded-lg p-6 lg:p-8 lg:max-w-md w-[15rem] md:w-[25rem] shadow-2xl">
-              <h1 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
+              <h3 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
               {t("publica_tu_propuesta")}
-              </h1>
+              </h3>
               <p className="text-gray-600 text-[16px] leading-relaxed text-center">
                 {t("completa_tu_informacion")}
               </p>
@@ -113,9 +120,9 @@ export default function Steps() {
 
             {/* Content Card */}
             <div className="bg-white rounded-lg p-6 lg:p-8 lg:max-w-md w-[15rem] md:w-[25rem] shadow-2xl">
-              <h1 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
+              <h3 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
               {t("mostrate_al_publico_indicado")}
-              </h1>
+              </h3>
               <p className="text-gray-600 text-[16px] leading-relaxed text-center">
               {t("tu_oferta_llegara")}
               </p>
@@ -141,9 +148,9 @@ export default function Steps() {
           <div className="w-[13rem] sm:w-auto flex flex-row lg:items-center justify-center lg:justify-start gap-8 lg:gap-4 relative lg:px-[10rem] mt-16 md:mt-22">
             {/* Content Card */}
             <div className="bg-white rounded-lg p-6 lg:p-8 lg:max-w-md w-[15rem] md:w-[25rem] shadow-2xl">
-              <h1 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
+              <h3 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
               {t("hace_match_sin_vueltas")}
-              </h1>
+              </h3>
               <p className="text-gray-600 text-[16px] leading-relaxed text-center">
               {t("sin_intermediarios_vos")}
               </p>
@@ -215,9 +222,9 @@ export default function Steps() {
                       className="rounded-lg p-6 max-w-sm shadow-2xl relative z-10 w-[14rem] md:w-[24rem]"
                       style={{ backgroundColor: step.cardBg === "bg-white" ? "white" : step.cardBg }}
                     >
-                      <h1 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
+                      <h3 className="text-[25.76px] font-bold text-gray-800 mb-4 text-center">
                         {step.title}
-                      </h1>
+                      </h3>
                       <p className="text-gray-600 text-[16px] leading-relaxed text-center">
                         {step.description}
                       </p>

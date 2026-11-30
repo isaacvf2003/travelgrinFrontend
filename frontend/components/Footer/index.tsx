@@ -57,6 +57,7 @@ export default function Footer() {
       if (!response.ok) {
         throw new Error("Error al guardar email");
       }
+      window.dispatchEvent(new CustomEvent("tg-conversion", { detail: { name: "newsletter_signup" } }));
 
       toast.success(t("success_form"));
 
@@ -115,7 +116,7 @@ export default function Footer() {
           </div>
           <div className="flex flex-col items-start justify-center ">
             <div className="flex flex-col text-[#F9F9F9] mb-4">
-              <h1 className="text-[22px] md:text-[25.76px]">{t("querer_conectar_viajar")}</h1>
+              <p className="text-[22px] md:text-[25.76px]">{t("querer_conectar_viajar")}</p>
               <p className="text-[15px] md:text-[18px] mt-2">
                 {t("sentirse_ciudadano_del_mundo")}
               </p>
@@ -220,7 +221,7 @@ export default function Footer() {
           </div>
           <div className="flex flex-col items-start justify-center ">
             <div className="flex flex-col text-[#F9F9F9] mb-4">
-              <h1 className="text-[22px] md:text-[25.76px]">{t("querer_conectar_viajar")}</h1>
+              <p className="text-[22px] md:text-[25.76px]">{t("querer_conectar_viajar")}</p>
               <p className="text-[15px] md:text-[18px] mt-2">
                 {t("sentirse_ciudadano_del_mundo")}
               </p>

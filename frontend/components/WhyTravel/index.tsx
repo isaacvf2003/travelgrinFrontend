@@ -3,7 +3,7 @@ import React from "react";
 import Image from "next/image";
 import { useTranslation } from "@/app/hooks/useTranslation";
 
-const FeatureCard = ({ icon, title, description }) => {
+const FeatureCard = ({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) => {
   return (
     <div
       style={{
@@ -98,14 +98,14 @@ export default function FeaturesCards() {
 
   return (
     <>
-      <h1
+      <h2
         style={{
           color: "#273166",
         }}
         className="text-[25.76px] mb-[3rem] mt-[3rem] text-center font-bold"
       >
         {t("por_que_elegir_travelgrin")}
-      </h1>
+      </h2>
       <div className="px-4 pb-4 flex items-center justify-center">
         <div className="max-w-5xl w-full">
           {/* Grid centrado para acomodar el tamaño fijo */}

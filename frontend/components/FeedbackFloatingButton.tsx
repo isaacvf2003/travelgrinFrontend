@@ -18,6 +18,68 @@ export default function FeedbackFloatingButton() {
   const [error, setError] = useState("");
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [mobileKeyboardActive, setMobileKeyboardActive] = useState(false);
+  const isHomePage = pathname === "/";
+  const [passedHomeHero, setPassedHomeHero] = useState(!isHomePage);
+
+  useEffect(() => {
+    if (!isHomePage) {
+      setPassedHomeHero(true);
+      return;
+    }
+
+    const syncHeroVisibility = () => {
+      if (typeof window === "undefined") return;
+      const heroEl = document.querySelector<HTMLElement>('[data-home-hero="true"]');
+      if (heroEl) {
+        const rect = heroEl.getBoundingClientRect();
+        setPassedHomeHero(rect.bottom <= 120);
+      } else {
+        setPassedHomeHero(window.scrollY > window.innerHeight * 0.75);
+      }
+    };
+
+    syncHeroVisibility();
+    window.addEventListener("scroll", syncHeroVisibility, { passive: true });
+    window.addEventListener("resize", syncHeroVisibility);
+    return () => {
+      window.removeEventListener("scroll", syncHeroVisibility);
+      window.removeEventListener("resize", syncHeroVisibility);
+    };
+  }, [isHomePage]);
+
+  useEffect(() => {
+    const syncKeyboardVisibility = () => {
+      if (typeof window === "undefined") return;
+      const isMobile = window.innerWidth < 768;
+      if (!isMobile) {
+        setMobileKeyboardActive(false);
+        return;
+      }
+      const el = document.activeElement as HTMLElement | null;
+      const isEditable =
+        Boolean(el) &&
+        (el!.tagName === "INPUT" || el!.tagName === "TEXTAREA" || el!.isContentEditable);
+      const hasOpenSearch = document.documentElement.dataset.tgMobileSearchOpen === "true";
+      setMobileKeyboardActive(isEditable || hasOpenSearch);
+    };
+
+    const onFocusOut = () => {
+      window.setTimeout(syncKeyboardVisibility, 80);
+    };
+
+    syncKeyboardVisibility();
+    document.addEventListener("focusin", syncKeyboardVisibility);
+    document.addEventListener("focusout", onFocusOut);
+    window.addEventListener("resize", syncKeyboardVisibility);
+    window.addEventListener("tg:mobile-search-ui", syncKeyboardVisibility);
+    return () => {
+      document.removeEventListener("focusin", syncKeyboardVisibility);
+      document.removeEventListener("focusout", onFocusOut);
+      window.removeEventListener("resize", syncKeyboardVisibility);
+      window.removeEventListener("tg:mobile-search-ui", syncKeyboardVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     if (!successMessage) return;
@@ -160,7 +222,7 @@ export default function FeedbackFloatingButton() {
     }
   }
 
-  if (pathname?.startsWith("/tgn-panel-control") || pathname?.startsWith("/admin")) return null;
+  if (pathname?.startsWith("/tgn-panel-control")) return null;
 
   return (
     <>
@@ -172,7 +234,13 @@ export default function FeedbackFloatingButton() {
           setTurnstileResetKey((value) => value + 1);
           setOpen(true);
         }}
-        className="fixed bottom-6 left-6 z-[401] inline-flex items-center gap-2 rounded-full bg-[#0D9488] px-4 py-2 text-sm font-semibold text-white shadow-lg transition hover:bg-[#0f766e]"
+        className={`fixed bottom-6 left-6 inline-flex items-center gap-2 rounded-full bg-[#0D9488] px-4 py-2 text-sm font-semibold text-white shadow-lg transition-all duration-300 hover:bg-[#0f766e] ${
+          !passedHomeHero && !open
+            ? "z-[1] pointer-events-none opacity-0 translate-y-4"
+            : mobileKeyboardActive
+              ? "z-[1] pointer-events-none opacity-0 translate-y-4 md:z-[401] md:pointer-events-auto md:opacity-100 md:translate-y-0"
+              : "z-[401] opacity-100 translate-y-0"
+        }`}
       >
         <MessageSquareMore size={16} />
         <span>{labels.floating}</span>

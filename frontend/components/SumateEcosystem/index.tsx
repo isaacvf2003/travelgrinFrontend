@@ -21,7 +21,7 @@ export default function SumateEcosystem() {
       }}
     >
       <div className="text-center text-white max-w-[25rem] mx-auto">
-        <h1 className="text-[25.76px] font-bold">{t("sumate_sin_importar")}</h1>
+        <h2 className="text-[25.76px] font-bold">{t("sumate_sin_importar")}</h2>
         <p className="text-center text-[16px]">{t("actuas_de_manera")}</p>
       </div>
       <div className="max-w-2xl mx-auto mt-[3rem]">
@@ -56,12 +56,12 @@ export default function SumateEcosystem() {
               alt="regalo icono"
             />
           </div>
-          <h1 className="md:flex hidden  text-[16px] text-white whitespace-pre-line">
+          <p className="md:flex hidden  text-[16px] text-white whitespace-pre-line">
             {t("se_uno_de_los_100")}
-          </h1>
-          <h1 className="flex md:hidden lg:hidden text-[16px] text-white whitespace-pre-line">
+          </p>
+          <p className="flex md:hidden lg:hidden text-[16px] text-white whitespace-pre-line">
             {t("se_uno_de_los_100")}
-          </h1>
+          </p>
         </div>
         <div>
           <ButtonSolid

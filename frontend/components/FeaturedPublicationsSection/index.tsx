@@ -57,13 +57,7 @@ function firstImage(item: PublicationLite) {
   const raw = item.images;
   const arr = Array.isArray(raw) ? raw : [];
   const first = arr.find((entry) => String(entry ?? "").trim());
-  if (!first) return "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
-  const str = String(first).trim();
-  try {
-    return encodeURI(decodeURI(str));
-  } catch {
-    return str.replace(/\s+/g, "%20");
-  }
+  return String(first ?? "https://i.ibb.co/VmrmGrx/sin-foto.jpg");
 }
 
 function normalizeKey(value: unknown) {
@@ -319,7 +313,6 @@ export default function FeaturedPublicationsSection() {
         status: "active",
         page: "1",
         perPage: String(MAX_ITEMS),
-        excludePrimaryGroupKey: "prestacion",
       });
       if (selectedCountry) params.set("country", selectedCountry);
 
@@ -354,7 +347,7 @@ export default function FeaturedPublicationsSection() {
         fetch("/api/categories", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : { items: [] }))
           .catch(() => ({ items: [] })),
-        fetch(`/api/publications?status=active&primaryGroupKey=prestacion&page=1&perPage=50`, {
+        fetch(`/api/publications?primaryGroupKey=prestacion&status=active&page=1&perPage=48`, {
           cache: "no-store",
         })
           .then((r) => (r.ok ? r.json() : { items: [] }))
@@ -363,29 +356,58 @@ export default function FeaturedPublicationsSection() {
       const categoryItems = (
         Array.isArray(catsPayload?.items) ? catsPayload.items : []
       ) as CategoryApiLite[];
-      const categories = categoryItems
+      const prestationsList = (
+        Array.isArray(prestacionesPayload?.items)
+          ? prestacionesPayload.items
+          : []
+      ).filter((pub: PublicationLite) => pub?.primaryGroupKey === "prestacion");
+
+      const categoryByNorm = new Map<string, CategoryApiLite>();
+      categoryItems.forEach((c) => {
+        const k = normalizeKey(c?.description);
+        if (k && !categoryByNorm.has(k)) categoryByNorm.set(k, c);
+      });
+
+      const mergedCategories: PrestCategoryLite[] = [];
+      const seenCatKeys = new Set<string>();
+      const pushCategory = (label: string, idOverride?: string) => {
+        const clean = String(label ?? "").trim();
+        const k = normalizeKey(clean);
+        if (!k || seenCatKeys.has(k)) return;
+        seenCatKeys.add(k);
+        const catalogMatch = categoryByNorm.get(k);
+        mergedCategories.push({
+          id: idOverride || (catalogMatch ? String(catalogMatch.id) : `prest-cat-${k}`),
+          description: catalogMatch ? String(catalogMatch.description ?? clean).trim() : clean,
+        });
+      };
+
+      categoryItems
         .filter((c) =>
           String(c?.taxonomyType ?? "")
             .toLowerCase()
             .includes("prestacion"),
         )
-        .map((c) => ({
-          id: String(c.id),
-          description: String(c.description ?? "").trim(),
-        }))
-        .filter((c: PrestCategoryLite) => c.description);
-      const prestationsList = (
-        Array.isArray(prestacionesPayload?.items)
-          ? prestacionesPayload.items
-          : []
-      ).filter(
-        (pub: PublicationLite) =>
-          pub?.primaryGroupKey === "prestacion" ||
-          Boolean((pub?.fields as any)?.prestaciones?.length),
-      );
+        .forEach((c) => pushCategory(String(c.description ?? ""), String(c.id)));
+
+      // Also derive prestación categories directly from active prestación items
+      // so the Home section always renders even if the block taxonomyType was changed in admin.
+      prestationsList.forEach((pub: PublicationLite) => {
+        const fields = (pub.fields ?? {}) as Record<string, unknown>;
+        const fromFields = Array.isArray(fields.prestaciones)
+          ? fields.prestaciones.map((entry) => String(entry ?? "").trim()).filter(Boolean)
+          : [];
+        if (fromFields.length > 0) {
+          fromFields.forEach((label) => pushCategory(label));
+        } else {
+          if (pub.category) pushCategory(String(pub.category));
+          if (pub.subcategory) pushCategory(String(pub.subcategory));
+        }
+      });
+
       if (mounted) {
-        setPrestacionCategories(categories);
-        setPrestacionItems(prestationsList.slice(0, 50));
+        setPrestacionCategories(mergedCategories);
+        setPrestacionItems(prestationsList.slice(0, 40));
       }
       if (mounted) setIsLoading(false);
     };
@@ -427,64 +449,11 @@ export default function FeaturedPublicationsSection() {
     };
   }, [countryCodeCatalog, isInView]);
 
-  const categoriesWithPublications = useMemo(() => {
-    const matched = prestacionCategories.filter((category) => {
-      const key = normalizeKey(category.description);
-      return prestacionItems.some((item) => {
-        const fields = (item.fields ?? {}) as Record<string, unknown>;
-        const selectedPrestaciones = Array.isArray(fields.prestaciones)
-          ? fields.prestaciones
-              .map((entry) => normalizeKey(entry))
-              .filter(Boolean)
-          : [];
-        const selectedCategories = Array.isArray(fields.categorySelections)
-          ? fields.categorySelections
-              .map((entry) => normalizeKey(entry))
-              .filter(Boolean)
-          : [];
-        const selectedSubcategories = Array.isArray(fields.subcategorySelections)
-          ? fields.subcategorySelections
-              .map((entry) => normalizeKey(entry))
-              .filter(Boolean)
-          : [];
-        return (
-          normalizeKey(item.category) === key ||
-          normalizeKey(item.subcategory) === key ||
-          selectedPrestaciones.includes(key) ||
-          selectedCategories.includes(key) ||
-          selectedSubcategories.includes(key)
-        );
-      });
-    });
-
-    if (matched.length > 0) return matched;
-
-    if (prestacionItems.length > 0) {
-      const map = new Map<string, PrestCategoryLite>();
-      prestacionItems.forEach((item) => {
-        const name = String(item.category || item.subcategory || "").trim();
-        if (name) {
-          const key = normalizeKey(name);
-          if (!map.has(key)) {
-            map.set(key, { id: `item-cat-${key}`, description: name });
-          }
-        }
-      });
-      return Array.from(map.values());
-    }
-
-    return [];
-  }, [prestacionCategories, prestacionItems]);
-
   useEffect(() => {
-    if (!categoriesWithPublications.length) return;
-    const exists = categoriesWithPublications.some(
-      (c) => normalizeKey(c.description) === normalizeKey(selectedPrestCategory),
-    );
-    if (!exists) {
-      setSelectedPrestCategory(categoriesWithPublications[0].description);
+    if (!selectedPrestCategory && prestacionCategories.length) {
+      setSelectedPrestCategory(prestacionCategories[0].description);
     }
-  }, [categoriesWithPublications, selectedPrestCategory]);
+  }, [prestacionCategories, selectedPrestCategory]);
 
   const featuredItems = useMemo(() => items.slice(0, MAX_ITEMS), [items]);
   const showFixedMoreCardDesktop = cardsPerView >= 3;
@@ -611,7 +580,35 @@ export default function FeaturedPublicationsSection() {
       samePassportPrestacionScore(a, selectedCountry),
   );
   const prestacionesToShow = rankedPrestaciones.slice(0, 5);
-  const showPrestacionesSection = prestacionItems.length > 0;
+  const categoriesWithPublications = prestacionCategories.filter((category) => {
+    const key = normalizeKey(category.description);
+    return prestacionItems.some((item) => {
+      const fields = (item.fields ?? {}) as Record<string, unknown>;
+      const selectedPrestaciones = Array.isArray(fields.prestaciones)
+        ? fields.prestaciones
+            .map((entry) => normalizeKey(entry))
+            .filter(Boolean)
+        : [];
+      const selectedCategories = Array.isArray(fields.categorySelections)
+        ? fields.categorySelections
+            .map((entry) => normalizeKey(entry))
+            .filter(Boolean)
+        : [];
+      const selectedSubcategories = Array.isArray(fields.subcategorySelections)
+        ? fields.subcategorySelections
+            .map((entry) => normalizeKey(entry))
+            .filter(Boolean)
+        : [];
+      return (
+        normalizeKey(item.category) === key ||
+        normalizeKey(item.subcategory) === key ||
+        selectedPrestaciones.includes(key) ||
+        selectedCategories.includes(key) ||
+        selectedSubcategories.includes(key)
+      );
+    });
+  });
+  const showPrestacionesSection = categoriesWithPublications.length > 0;
   const showPrestCategoryScrollButtons = categoriesWithPublications.length > 1;
   const showPrestCategoryDesktopScrollButtons = categoriesWithPublications.length > 5 && cardsPerView >= 2;
   const scrollPrestCategoryTrack = (direction: -1 | 1) => {
@@ -923,16 +920,11 @@ export default function FeaturedPublicationsSection() {
                       fill
                       className="object-cover"
                       sizes="(max-width: 1280px) 50vw, 25vw"
-                      unoptimized
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
-                      }}
                     />
                   </div>
                   <div className="space-y-2 p-4">
                     <div className="flex flex-wrap gap-1">
-                      {pub.featured ? (
+                      {"featured" in item && item.featured ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#00A9C6] px-2 py-0.5 text-[11px] font-semibold text-white">
                           <Star className="h-3 w-3 fill-current" /> Destacado
                         </span>
@@ -1142,7 +1134,7 @@ export default function FeaturedPublicationsSection() {
                   const sideClass =
                     isSideCard
                       ? "hidden xl:block"
-                      : distanceFromCenter > 0 && prestVisibleCount > 1
+                      : prestVisibleCount > 1
                         ? "hidden md:block"
                         : "";
                   const title = pickI18nText(
@@ -1191,10 +1183,6 @@ export default function FeaturedPublicationsSection() {
                           alt={title}
                           fill
                           className="object-cover"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
-                          }}
                         />
                       </div>
                       <div className="space-y-2 p-4">

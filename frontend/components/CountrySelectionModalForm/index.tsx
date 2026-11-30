@@ -135,7 +135,7 @@ export default function CountrySelectionModalForm({
               />
               {internalCountry && (
                 <Image
-                  src={internalCountry.flags?.svg || internalCountry.flags?.png}
+                  src={internalCountry.flags?.svg || internalCountry.flags?.png || ""}
                   className="top-1.5 relative mr-2"
                   width={20}
                   height={20}
@@ -246,7 +246,7 @@ export default function CountrySelectionModalForm({
                   >
                     <span className="text-2xl group-hover/item:scale-110 transition-transform duration-200">
                       <Image
-                        src={country.flags?.svg || country.flags?.png}
+                        src={country.flags?.svg || country.flags?.png || ""}
                         className="top-1.5 relative mr-2"
                         width={20}
                         height={20}

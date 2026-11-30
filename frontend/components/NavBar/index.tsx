@@ -104,6 +104,17 @@ export default function NavBar() {
   }, [isBuscarPage]);
 
   useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.style.setProperty(
+      "--tg-mobile-nav-offset",
+      isNavVisible || menuOpen ? "5rem" : "0px"
+    );
+    return () => {
+      document.documentElement.style.removeProperty("--tg-mobile-nav-offset");
+    };
+  }, [isNavVisible, menuOpen]);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const closeMenu = () => setMenuOpen(false);
     window.addEventListener("scroll", closeMenu, { passive: true });

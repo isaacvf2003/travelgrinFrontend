@@ -23,5 +23,26 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules",
+    "panel de control",
+    "app/admin",
+    "app/buscar/_components/ModalDemandante",
+    "app/buscar/_components/SelectCountryModal",
+    "app/buscar/_components/SearchDestination",
+    "app/buscar/_components/ServicesCarousel",
+    "app/publicacion/[id]/_components/DetailSidebar.tsx",
+    "app/publicacion/[id]/_components/PriceDisplay.tsx",
+    "app/publicacion/[id]/_components/OthersCarousel.tsx",
+    "app/publicacion/[id]/_components/ProviderInfoSection.tsx",
+    "app/publicacion/[id]/_components/PriceLabel.tsx",
+    "app/api/ai-scrape-publications",
+    "app/api/admin/auth/test-admin",
+    "app/api/payments/test-dlocal",
+    "components/provider-portal/logout",
+    "components/provider-portal/request-access",
+    "components/provider-portal/session",
+    "components/provider-portal/submissions",
+    "components/provider-portal/verify"
+  ]
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { Sparkles, Trash2, ArrowUp, ArrowDown, Pencil, Bot, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { uploadImageToCloudinary } from "@/app/lib/cloudinaryUpload";
 import { cleanGenericBlockTitle } from "@/app/lib/aiPublicationAgents";
 
 export type I18nRecord = Record<string, string> | Partial<Record<"es" | "en" | "pt" | "it", string>>;
@@ -22,8 +23,160 @@ export interface SocialLinkDetail {
   url: string;
 }
 
+export interface ExistingPublicationMatch {
+  id: string;
+  title: string;
+  publisherName?: string | null;
+  website?: string | null;
+  status: string;
+  primaryGroupKey?: string | null;
+  matchReason: "url" | "domain" | "provider";
+}
+
+export interface ExistingPublicationSummary {
+  id: string;
+  title: string;
+  publisherName?: string | null;
+  website?: string | null;
+  status: string;
+  primaryGroupKey?: string | null;
+}
+
+const GENERIC_MATCH_DOMAINS = new Set([
+  "instagram.com",
+  "facebook.com",
+  "fb.com",
+  "tiktok.com",
+  "youtube.com",
+  "youtu.be",
+  "linkedin.com",
+  "twitter.com",
+  "x.com",
+  "wa.me",
+  "api.whatsapp.com",
+  "linktr.ee",
+  "bio.link",
+  "beacons.ai",
+  "docs.google.com",
+  "forms.gle",
+  "drive.google.com",
+  "sites.google.com",
+  "maps.app.goo.gl",
+  "google.com",
+]);
+
+function normalizeUrlForMatch(raw?: string | null): string {
+  const value = String(raw ?? "").trim();
+  if (!value) return "";
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const path = parsed.pathname.replace(/\/+$/, "").toLowerCase();
+    return `${host}${path}`;
+  } catch {
+    return value
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/[?#].*$/, "")
+      .replace(/\/+$/, "");
+  }
+}
+
+function extractDomainForMatch(raw?: string | null): string {
+  const value = String(raw ?? "").trim();
+  if (!value) return "";
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    return GENERIC_MATCH_DOMAINS.has(host) ? "" : host;
+  } catch {
+    return "";
+  }
+}
+
+function normalizeProviderForMatch(raw?: string | null): string {
+  return String(raw ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function formatExistingStatusLabel(status?: string | null): string {
+  const raw = String(status ?? "").toLowerCase().trim();
+  if (raw === "active") return "Activa";
+  if (raw === "draft") return "Borrador";
+  if (raw === "paused") return "Pausada";
+  if (raw === "hidden") return "Oculta";
+  if (raw === "rejected") return "Rechazada";
+  if (raw === "needs_info") return "Falta info";
+  return status || "Cargada";
+}
+
+function formatMatchReasonLabel(reason: ExistingPublicationMatch["matchReason"]): string {
+  if (reason === "url") return "Misma URL";
+  if (reason === "domain") return "Misma web";
+  return "Mismo oferente";
+}
+
+function findLocalExistingMatches(
+  existingPublications: ExistingPublicationSummary[],
+  urls: string[],
+  providerName?: string | null
+): ExistingPublicationMatch[] {
+  if (!existingPublications.length) return [];
+  const targetUrls = new Set(urls.map(normalizeUrlForMatch).filter(Boolean));
+  const targetDomains = new Set(urls.map(extractDomainForMatch).filter(Boolean));
+  const targetProvider = normalizeProviderForMatch(providerName);
+  if (!targetUrls.size && !targetDomains.size && targetProvider.length < 4) return [];
+
+  const priority: Record<ExistingPublicationMatch["matchReason"], number> = {
+    url: 3,
+    domain: 2,
+    provider: 1,
+  };
+  const byId = new Map<string, ExistingPublicationMatch>();
+
+  for (const pub of existingPublications) {
+    const pubUrl = normalizeUrlForMatch(pub.website);
+    const pubDomain = extractDomainForMatch(pub.website);
+    const pubProvider = normalizeProviderForMatch(pub.publisherName);
+
+    let reason: ExistingPublicationMatch["matchReason"] | null = null;
+    if (pubUrl && targetUrls.has(pubUrl)) {
+      reason = "url";
+    } else if (pubDomain && targetDomains.has(pubDomain)) {
+      reason = "domain";
+    } else if (targetProvider.length >= 4 && pubProvider && pubProvider === targetProvider) {
+      reason = "provider";
+    }
+
+    if (reason) {
+      const prev = byId.get(pub.id);
+      if (!prev || priority[reason] > priority[prev.matchReason]) {
+        byId.set(pub.id, {
+          id: pub.id,
+          title: pub.title || "Sin título",
+          publisherName: pub.publisherName,
+          website: pub.website,
+          status: pub.status,
+          primaryGroupKey: pub.primaryGroupKey,
+          matchReason: reason,
+        });
+      }
+    }
+  }
+
+  return Array.from(byId.values())
+    .sort((a, b) => priority[b.matchReason] - priority[a.matchReason])
+    .slice(0, 5);
+}
+
 export interface ScrapedPublicationDraft {
   url: string;
+  existingMatches?: ExistingPublicationMatch[];
   title: string;
   titleI18n: I18nRecord;
   description: string;
@@ -54,12 +207,15 @@ export interface ScrapedPublicationDraft {
   categorySelections?: string[];
   subcategorySelections?: string[];
   destinationCountries?: string[];
+  receivingCountriesMode?: "all" | "only" | "except";
+  receivingCountries?: string[];
   providerActivities?: string[];
   providerActivity?: string;
   providerTypes?: string[];
   providerType?: string;
   providerModalities?: string[];
   prestaciones?: string[];
+  applicationDeadline?: string;
   status?: "active" | "draft" | "paused";
 }
 
@@ -70,6 +226,16 @@ interface AiScraperModalProps {
   onApproveDirectly?: (draft: ScrapedPublicationDraft) => Promise<boolean>;
   categories?: any[];
   filterGroups?: any[];
+  existingPublications?: ExistingPublicationSummary[];
+}
+
+const GEMINI_API_KEY_RE = /^AIza[0-9A-Za-z_-]{20,}$/;
+const OPENAI_API_KEY_RE = /^sk-(?:proj-)?[0-9A-Za-z_-]{20,}$/;
+
+function isValidCustomAiApiKey(value: string): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return false;
+  return GEMINI_API_KEY_RE.test(trimmed) || OPENAI_API_KEY_RE.test(trimmed);
 }
 
 export default function AiScraperModal({
@@ -79,10 +245,14 @@ export default function AiScraperModal({
   onApproveDirectly,
   categories,
   filterGroups,
+  existingPublications = [],
 }: AiScraperModalProps) {
   const [tab, setTab] = useState<"single" | "bulk">("single");
   const [aiProvider, setAiProvider] = useState<"auto" | "gemini" | "openai">("auto");
   const [customApiKey, setCustomApiKey] = useState("");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [apiKeyError, setApiKeyError] = useState("");
+  const [apiKeySavedNotice, setApiKeySavedNotice] = useState("");
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [singleUrl, setSingleUrl] = useState("");
   const [bulkUrlsText, setBulkUrlsText] = useState("");
@@ -107,6 +277,28 @@ export default function AiScraperModal({
   const [customScraperBlocks, setCustomScraperBlocks] = useState<Array<{ title: string; prompt?: string }>>([]);
   const [newBlockTitleInput, setNewBlockTitleInput] = useState("");
   const [newBlockPromptInput, setNewBlockPromptInput] = useState("");
+  const serverPromptsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestPromptsRef = useRef<{
+    customTitlePrompt: string;
+    customDescPrompt: string;
+    customScraperBlocks: Array<{ title: string; prompt?: string }>;
+  }>({ customTitlePrompt: "", customDescPrompt: "", customScraperBlocks: [] });
+
+  const scheduleSyncPromptsToServer = (next: {
+    customTitlePrompt: string;
+    customDescPrompt: string;
+    customScraperBlocks: Array<{ title: string; prompt?: string }>;
+  }) => {
+    latestPromptsRef.current = next;
+    if (serverPromptsTimerRef.current) clearTimeout(serverPromptsTimerRef.current);
+    serverPromptsTimerRef.current = setTimeout(() => {
+      fetch("/api/admin/scraper-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: latestPromptsRef.current }),
+      }).catch(() => {});
+    }, 600);
+  };
 
   // Accordion Inline Form State for active draft inspection directly in the queue card
   const [expandedDraftIndex, setExpandedDraftIndex] = useState<number | null>(null);
@@ -132,7 +324,17 @@ export default function AiScraperModal({
     if (typeof window === "undefined") return;
     try {
       const savedKey = window.localStorage.getItem("tgn_ai_custom_api_key");
-      if (savedKey) setCustomApiKey(savedKey);
+      if (savedKey) {
+        if (isValidCustomAiApiKey(savedKey)) {
+          setCustomApiKey(savedKey.trim());
+          setApiKeyDraft(savedKey.trim());
+        } else {
+          // Seguridad: purgar cualquier dato inválido guardado por autofill del navegador (ej. contraseña de login)
+          window.localStorage.removeItem("tgn_ai_custom_api_key");
+          setCustomApiKey("");
+          setApiKeyDraft("");
+        }
+      }
 
       const savedTitlePrompt = window.localStorage.getItem("tgn_custom_title_prompt");
       if (savedTitlePrompt) setCustomTitlePrompt(savedTitlePrompt);
@@ -166,17 +368,115 @@ export default function AiScraperModal({
         }
       }
     } catch {}
+
+    // Hydrate prompts from server (persisted in DB); if server is empty, migrate localStorage prompts automatically
+    let active = true;
+    fetch("/api/admin/scraper-settings", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.ok || !data?.settings) return;
+        const srv = data.settings;
+        const srvTitle = String(srv.customTitlePrompt || "").trim();
+        const srvDesc = String(srv.customDescPrompt || "").trim();
+        const srvBlocks = Array.isArray(srv.customScraperBlocks)
+          ? srv.customScraperBlocks
+              .map((b: any) => ({
+                title: cleanGenericBlockTitle(String(b?.title || ""), b?.prompt),
+                prompt: b?.prompt ? String(b.prompt).trim() : undefined,
+              }))
+              .filter((b: any) => b.title)
+          : [];
+        const serverHasAny = Boolean(srvTitle || srvDesc || srvBlocks.length);
+
+        const localTitle = (window.localStorage.getItem("tgn_custom_title_prompt") || "").trim();
+        const localDesc = (window.localStorage.getItem("tgn_custom_desc_prompt") || "").trim();
+        let localBlocks: Array<{ title: string; prompt?: string }> = [];
+        try {
+          const rawLocalBlocks = window.localStorage.getItem("tgn_custom_scraper_blocks");
+          if (rawLocalBlocks) {
+            const parsedBlocks = JSON.parse(rawLocalBlocks);
+            if (Array.isArray(parsedBlocks)) {
+              localBlocks = parsedBlocks
+                .map((b: any) => ({
+                  title: cleanGenericBlockTitle(String(b?.title || ""), b?.prompt),
+                  prompt: b?.prompt ? String(b.prompt).trim() : undefined,
+                }))
+                .filter((b: any) => b.title);
+            }
+          }
+        } catch {}
+
+        if (serverHasAny) {
+          if (srvTitle) {
+            setCustomTitlePrompt(srvTitle);
+            try { window.localStorage.setItem("tgn_custom_title_prompt", srvTitle); } catch {}
+          }
+          if (srvDesc) {
+            setCustomDescPrompt(srvDesc);
+            try { window.localStorage.setItem("tgn_custom_desc_prompt", srvDesc); } catch {}
+          }
+          if (srvBlocks.length) {
+            setCustomScraperBlocks(srvBlocks);
+            try { window.localStorage.setItem("tgn_custom_scraper_blocks", JSON.stringify(srvBlocks)); } catch {}
+          }
+          latestPromptsRef.current = {
+            customTitlePrompt: srvTitle || localTitle,
+            customDescPrompt: srvDesc || localDesc,
+            customScraperBlocks: srvBlocks.length ? srvBlocks : localBlocks,
+          };
+        } else if (localTitle || localDesc || localBlocks.length) {
+          // One-time automatic migration of existing localStorage prompts to the server
+          const migrated = {
+            customTitlePrompt: localTitle,
+            customDescPrompt: localDesc,
+            customScraperBlocks: localBlocks,
+          };
+          latestPromptsRef.current = migrated;
+          fetch("/api/admin/scraper-settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: migrated }),
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      if (serverPromptsTimerRef.current) clearTimeout(serverPromptsTimerRef.current);
+    };
   }, []);
 
   const handleSaveApiKey = (keyVal: string) => {
-    setCustomApiKey(keyVal);
-    try {
-      if (typeof window !== "undefined") {
-        if (keyVal.trim()) {
-          window.localStorage.setItem("tgn_ai_custom_api_key", keyVal.trim());
-        } else {
+    const trimmed = keyVal.trim();
+    setApiKeyError("");
+    setApiKeySavedNotice("");
+
+    if (!trimmed) {
+      setCustomApiKey("");
+      setApiKeyDraft("");
+      try {
+        if (typeof window !== "undefined") {
           window.localStorage.removeItem("tgn_ai_custom_api_key");
         }
+      } catch {}
+      return;
+    }
+
+    if (!isValidCustomAiApiKey(trimmed)) {
+      setApiKeyError(
+        "Formato de clave API inválido. Pegá una clave real de Google Gemini (AIza...) o de OpenAI (sk-...)."
+      );
+      return;
+    }
+
+    setCustomApiKey(trimmed);
+    setApiKeyDraft(trimmed);
+    setApiKeySavedNotice("Clave API guardada correctamente.");
+    window.setTimeout(() => setApiKeySavedNotice(""), 3000);
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("tgn_ai_custom_api_key", trimmed);
       }
     } catch {}
   };
@@ -192,6 +492,11 @@ export default function AiScraperModal({
         }
       }
     } catch {}
+    scheduleSyncPromptsToServer({
+      customTitlePrompt: val.trim(),
+      customDescPrompt: customDescPrompt.trim(),
+      customScraperBlocks,
+    });
   };
 
   const handleSaveDescPrompt = (val: string) => {
@@ -205,6 +510,11 @@ export default function AiScraperModal({
         }
       }
     } catch {}
+    scheduleSyncPromptsToServer({
+      customTitlePrompt: customTitlePrompt.trim(),
+      customDescPrompt: val.trim(),
+      customScraperBlocks,
+    });
   };
 
   const toggleExpandCustomBlock = (index: number) => {
@@ -236,6 +546,11 @@ export default function AiScraperModal({
           window.localStorage.setItem("tgn_custom_scraper_blocks", JSON.stringify(updated));
         }
       } catch {}
+      scheduleSyncPromptsToServer({
+        customTitlePrompt: customTitlePrompt.trim(),
+        customDescPrompt: customDescPrompt.trim(),
+        customScraperBlocks: updated,
+      });
       return updated;
     });
     setNewBlockTitleInput("");
@@ -254,6 +569,11 @@ export default function AiScraperModal({
           }
         }
       } catch {}
+      scheduleSyncPromptsToServer({
+        customTitlePrompt: customTitlePrompt.trim(),
+        customDescPrompt: customDescPrompt.trim(),
+        customScraperBlocks: updated,
+      });
       return updated;
     });
 
@@ -291,6 +611,11 @@ export default function AiScraperModal({
           window.localStorage.setItem("tgn_custom_scraper_blocks", JSON.stringify(copy));
         }
       } catch {}
+      scheduleSyncPromptsToServer({
+        customTitlePrompt: customTitlePrompt.trim(),
+        customDescPrompt: customDescPrompt.trim(),
+        customScraperBlocks: copy,
+      });
       return copy;
     });
 
@@ -368,6 +693,11 @@ export default function AiScraperModal({
           window.localStorage.setItem("tgn_custom_scraper_blocks", JSON.stringify(copy));
         }
       } catch {}
+      scheduleSyncPromptsToServer({
+        customTitlePrompt: customTitlePrompt.trim(),
+        customDescPrompt: customDescPrompt.trim(),
+        customScraperBlocks: copy,
+      });
       return copy;
     });
     setEditingBlocks((prev) => {
@@ -508,7 +838,7 @@ export default function AiScraperModal({
         ...pub,
         providerLogo: pub.providerLogo && !BAD_GFX.test(pub.providerLogo) ? pub.providerLogo : "",
         images: (pub.images || []).filter((img) => img && !BAD_GFX.test(img)),
-        status: pub.status || "active",
+        status: pub.status || "draft",
         customTitlePrompt: (pub as any).customTitlePrompt || customTitlePrompt.trim() || undefined,
         customDescPrompt: (pub as any).customDescPrompt || (pub as any).customDescriptionPrompt || customDescPrompt.trim() || undefined,
         customDescriptionPrompt: (pub as any).customDescriptionPrompt || (pub as any).customDescPrompt || customDescPrompt.trim() || undefined,
@@ -522,7 +852,7 @@ export default function AiScraperModal({
         body: JSON.stringify({
           urls: batch,
           provider: aiProvider,
-          apiKey: customApiKey.trim() || undefined,
+          apiKey: isValidCustomAiApiKey(customApiKey) ? customApiKey.trim() : undefined,
           customTitlePrompt: customTitlePrompt.trim() || undefined,
           customDescriptionPrompt: customDescPrompt.trim() || undefined,
           includeScoreScout,
@@ -591,7 +921,7 @@ export default function AiScraperModal({
         setSuccessNotice("Publicación generada exitosamente.");
       } else {
         const allDrafts: ScrapedPublicationDraft[] = [];
-        const failedUrls: string[] = [];
+        const failedDetails: Array<{ url: string; reason: string }> = [];
 
         for (let i = 0; i < urlsToProcess.length; i++) {
           const currentUrl = urlsToProcess[i];
@@ -610,20 +940,30 @@ export default function AiScraperModal({
                 return updated;
               });
             } else {
-              failedUrls.push(currentUrl);
+              failedDetails.push({ url: currentUrl, reason: "Sin resultados generados" });
             }
           } catch (itemErr: any) {
-            console.warn(`[Bulk Scrape] Error procesando ${currentUrl}:`, itemErr?.message);
-            failedUrls.push(currentUrl);
+            const reason = String(itemErr?.message || "Error al procesar").trim();
+            console.warn(`[Bulk Scrape] Error procesando ${currentUrl}:`, reason);
+            failedDetails.push({ url: currentUrl, reason });
           }
         }
 
         if (allDrafts.length > 0) {
           setSuccessNotice(
-            `Se generaron ${allDrafts.length} borrador(es) en la cola de revisión.${failedUrls.length ? ` (${failedUrls.length} URL(s) no pudieron procesarse)` : ""}`
+            `Se generaron ${allDrafts.length} borrador(es) en la cola de revisión.${failedDetails.length ? ` (${failedDetails.length} URL(s) con error)` : ""}`
           );
+          if (failedDetails.length > 0) {
+            setErrorMessage(
+              `Algunas URLs fallaron: ${failedDetails.map((f) => `${f.url} (${f.reason})`).join(" | ")}`
+            );
+          }
         } else {
-          setErrorMessage("No se pudo generar ningún borrador con las URLs proporcionadas.");
+          setErrorMessage(
+            failedDetails.length > 0
+              ? `No se pudo generar ningún borrador: ${failedDetails[0].reason}`
+              : "No se pudo generar ningún borrador con las URLs proporcionadas."
+          );
         }
       }
     } catch (err: any) {
@@ -671,7 +1011,8 @@ export default function AiScraperModal({
 
     try {
       const remaining: ScrapedPublicationDraft[] = [];
-      for (const draft of draftsQueue) {
+      for (const [index, entry] of draftsQueue.entries()) {
+        const draft = expandedDraftIndex === index && draftForm ? draftForm : entry;
         try {
           const ok = await onApproveDirectly(draft);
           if (!ok) {
@@ -682,6 +1023,8 @@ export default function AiScraperModal({
         }
       }
       setDraftsQueue(remaining);
+      setExpandedDraftIndex(null);
+      setDraftForm(null);
       if (remaining.length === 0) {
         setSuccessNotice("Todas las publicaciones fueron aprobadas y guardadas exitosamente.");
       } else {
@@ -744,24 +1087,15 @@ export default function AiScraperModal({
     await handleApproveDraft(updatedDraft, currentIdx);
   };
 
-  const handleFileUploadAsBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (err) => reject(err);
-      reader.readAsDataURL(file);
-    });
-  };
-
   const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !draftForm) return;
     try {
-      const base64 = await handleFileUploadAsBase64(file);
-      setDraftForm({ ...draftForm, providerLogo: base64 });
-      setCustomLogoInput(base64);
+      const { url } = await uploadImageToCloudinary(file, { folder: "admin/providers" });
+      setDraftForm(current => current && { ...current, providerLogo: url });
+      setCustomLogoInput(url);
     } catch (err) {
-      console.error("Logo upload error:", err);
+      setErrorMessage(err instanceof Error ? err.message : "No se pudo subir el logo.");
     }
   };
 
@@ -771,15 +1105,15 @@ export default function AiScraperModal({
     try {
       const uploadedUrls: string[] = [];
       for (let i = 0; i < files.length; i++) {
-        const b64 = await handleFileUploadAsBase64(files[i]);
-        uploadedUrls.push(b64);
+        const asset = await uploadImageToCloudinary(files[i], { folder: "admin/publications" });
+        uploadedUrls.push(asset.url);
       }
       setDraftForm({
         ...draftForm,
         images: [...(draftForm.images || []), ...uploadedUrls],
       });
     } catch (err) {
-      console.error("Images upload error:", err);
+      setErrorMessage(err instanceof Error ? err.message : "No se pudo subir la imagen.");
     }
   };
 
@@ -855,6 +1189,11 @@ export default function AiScraperModal({
               </label>
               <input
                 type="url"
+                name="scraper_target_url"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                spellCheck={false}
                 value={singleUrl}
                 onChange={(e) => setSingleUrl(e.target.value)}
                 placeholder="Ej: https://www.uba.ar o https://www.hospitalitaliano.org.ar"
@@ -877,6 +1216,50 @@ export default function AiScraperModal({
               />
             </div>
           )}
+
+          {(() => {
+            const candidateInputUrls =
+              tab === "single"
+                ? singleUrl.trim().length > 4
+                  ? [singleUrl.trim()]
+                  : []
+                : bulkUrlsText
+                    .split(/[\r\n,;]+/)
+                    .map((line) => line.trim())
+                    .filter((line) => line.length > 4);
+            const preMatches = findLocalExistingMatches(existingPublications, candidateInputUrls);
+            if (!preMatches.length) return null;
+            return (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1.5">
+                <div className="font-semibold text-amber-900">
+                  ⚠️ Aviso: ya existe {preMatches.length === 1 ? "una publicación cargada" : `${preMatches.length} publicaciones cargadas`} con esta URL o web (podés continuar y volver a publicarla igual si querés):
+                </div>
+                <ul className="space-y-1">
+                  {preMatches.map((m) => (
+                    <li key={`pre-match-${m.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 border border-amber-200 px-2.5 py-1.5">
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {formatMatchReasonLabel(m.matchReason)}
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {formatExistingStatusLabel(m.status)}
+                        </span>
+                        <span className="font-semibold text-slate-900 truncate max-w-[320px]">{m.title}</span>
+                      </div>
+                      <a
+                        href={`/${m.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"}/${encodeURIComponent(m.id)}?preview=admin`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 font-semibold text-[#007D92] hover:underline"
+                      >
+                        Ver detalle ↗
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
 
           {errorMessage && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
@@ -929,7 +1312,7 @@ export default function AiScraperModal({
             {isPromptsSectionOpen && (
               <div className="p-4 pt-1 space-y-4 border-t border-cyan-100/80">
                 <div className="text-[11px] text-slate-500">
-                  Se guarda en tu navegador y se aplica automáticamente en cada scraping futuro
+                  Se guarda en el servidor y se aplica automáticamente en cada scraping futuro
                 </div>
 
                 <div className="space-y-3">
@@ -1431,15 +1814,48 @@ export default function AiScraperModal({
                   </button>
                 )}
               </div>
-              <input
-                type="password"
-                value={customApiKey}
-                onChange={(e) => handleSaveApiKey(e.target.value)}
-                placeholder="Pega aquí tu clave AIza... o sk-..."
-                className="w-full rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
-              />
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  name="ai_custom_api_key"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  spellCheck={false}
+                  style={{ WebkitTextSecurity: "disc" } as CSSProperties}
+                  value={apiKeyDraft}
+                  onChange={(e) => {
+                    setApiKeyDraft(e.target.value);
+                    if (apiKeyError) setApiKeyError("");
+                    if (apiKeySavedNotice) setApiKeySavedNotice("");
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text").trim();
+                    if (pasted && isValidCustomAiApiKey(pasted)) {
+                      e.preventDefault();
+                      handleSaveApiKey(pasted);
+                    }
+                  }}
+                  placeholder="Pegá aquí tu clave AIza... o sk-..."
+                  className="flex-1 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveApiKey(apiKeyDraft)}
+                  disabled={!apiKeyDraft.trim() || apiKeyDraft.trim() === customApiKey}
+                  className="rounded-lg bg-[#00A9C6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0095AE] disabled:opacity-50 transition shrink-0"
+                >
+                  Guardar clave
+                </button>
+              </div>
+              {apiKeyError ? (
+                <p className="text-[11px] font-semibold text-rose-600">{apiKeyError}</p>
+              ) : null}
+              {apiKeySavedNotice ? (
+                <p className="text-[11px] font-semibold text-emerald-700">{apiKeySavedNotice}</p>
+              ) : null}
               <p className="text-[11px] text-sky-700">
-                Opcional: Si tu servidor Vercel no tiene <code className="font-mono bg-white px-1 rounded">GEMINI_API_KEY</code> o <code className="font-mono bg-white px-1 rounded">OPENAI_API_KEY</code> configurada, puedes ingresarla aquí directamente. Se guardará de manera privada en tu navegador.
+                Opcional: Si tu servidor Vercel no tiene <code className="font-mono bg-white px-1 rounded">GEMINI_API_KEY</code> o <code className="font-mono bg-white px-1 rounded">OPENAI_API_KEY</code> configurada, podés pegar aquí una clave válida (<code className="font-mono bg-white px-1 rounded">AIza...</code> o <code className="font-mono bg-white px-1 rounded">sk-...</code>). Solo se guarda al pegarla o confirmar con &quot;Guardar clave&quot;.
               </p>
             </div>
           )}
@@ -1462,7 +1878,7 @@ export default function AiScraperModal({
                 <button
                   type="button"
                   onClick={handleApproveAll}
-                  disabled={savingAll}
+                  disabled={savingAll || savingIndex !== null}
                   className="h-9 rounded-xl border border-emerald-600 bg-emerald-50 px-4 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                 >
                   {savingAll ? "Traduciendo y guardando..." : "Aprobar y guardar todas"}
@@ -1530,9 +1946,10 @@ export default function AiScraperModal({
                                 : "bg-emerald-100 text-emerald-800"
                             }`}
                           >
-                            {draft.status === "draft" ? "Borrador" : "Activo"}
+                            {draft.status === "draft" ? "Borrador" : draft.status === "paused" ? "Pausada" : "Activo"}
                           </span>
                         </div>
+                        {draft.applicationDeadline && draft.applicationDeadline < new Date().toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }) && <span className="text-xs font-medium text-amber-800">Convocatoria cerrada</span>}
                         <h4 className="text-base font-semibold text-slate-900 mt-0.5">{draft.title}</h4>
                         <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span>Oferente: <strong className="text-slate-700">{draft.publisherName}</strong></span>
@@ -1556,7 +1973,7 @@ export default function AiScraperModal({
                       <button
                         type="button"
                         onClick={() => {
-                          onSelectDraftToEdit(draft, index);
+                          onSelectDraftToEdit(expandedDraftIndex === index && draftForm ? draftForm : draft, index);
                           onClose();
                         }}
                         className="rounded-lg border border-[#00A9C6] bg-cyan-50 px-3.5 py-1.5 text-xs font-bold text-[#007D92] hover:bg-cyan-100 shadow-sm"
@@ -1567,8 +1984,8 @@ export default function AiScraperModal({
                       {onApproveDirectly && (
                         <button
                           type="button"
-                          onClick={() => handleApproveDraft(draft, index)}
-                          disabled={savingIndex === index}
+                          onClick={() => handleApproveDraft(expandedDraftIndex === index && draftForm ? draftForm : draft, index)}
+                          disabled={savingIndex !== null || savingAll}
                           className="rounded-lg bg-[#00A9C6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0095AE] disabled:opacity-50"
                         >
                           {savingIndex === index ? "Traduciendo y guardando..." : "Aprobar y Guardar"}
@@ -1584,6 +2001,51 @@ export default function AiScraperModal({
                       </button>
                     </div>
                   </div>
+
+                  {/* Non-blocking existing publication warning */}
+                  {(() => {
+                    const localMatches = findLocalExistingMatches(
+                      existingPublications,
+                      [draft.url, draft.website].filter(Boolean),
+                      draft.publisherName
+                    );
+                    const mergedById = new Map<string, ExistingPublicationMatch>();
+                    [...(draft.existingMatches || []), ...localMatches].forEach((m) => {
+                      if (m?.id && !mergedById.has(m.id)) mergedById.set(m.id, m);
+                    });
+                    const combinedMatches = Array.from(mergedById.values()).slice(0, 5);
+                    if (!combinedMatches.length) return null;
+                    return (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950 space-y-1.5">
+                        <div className="font-semibold text-amber-900">
+                          ⚠️ Aviso: esta URL, web u oferente ya tiene {combinedMatches.length === 1 ? "una publicación cargada" : `${combinedMatches.length} publicaciones cargadas`} (podés publicarla igual si querés):
+                        </div>
+                        <div className="space-y-1">
+                          {combinedMatches.map((m) => (
+                            <div key={`draft-match-${draft.url}-${m.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 border border-amber-200 px-2.5 py-1.5">
+                              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  {formatMatchReasonLabel(m.matchReason)}
+                                </span>
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                  {formatExistingStatusLabel(m.status)}
+                                </span>
+                                <span className="font-semibold text-slate-900 truncate max-w-[300px]">{m.title}</span>
+                              </div>
+                              <a
+                                href={`/${m.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"}/${encodeURIComponent(m.id)}?preview=admin`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="shrink-0 font-semibold text-[#007D92] hover:underline"
+                              >
+                                Ver detalle ↗
+                              </a>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Multi-Sedes summary pills if more than 1 sede */}
                   {draft.headquarterLocations && draft.headquarterLocations.length > 1 && (

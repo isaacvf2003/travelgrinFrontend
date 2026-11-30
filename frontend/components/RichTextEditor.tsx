@@ -82,6 +82,39 @@ export default function RichTextEditor({ value, onChange, placeholder = "", minH
     runCommand("foreColor", color);
   };
 
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const plain = event.clipboardData?.getData("text/plain") ?? "";
+    if (!plain) return;
+
+    const normalized = plain.replace(/\r\n?/g, "\n");
+    const escapedHtml = normalized
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br>");
+
+    editorRef.current?.focus();
+    if (!isSelectionInsideEditor()) restoreSelection();
+
+    const inserted =
+      typeof document.execCommand === "function" &&
+      document.execCommand("insertHTML", false, escapedHtml);
+    if (!inserted) {
+      const selection = window.getSelection();
+      if (selection?.rangeCount) {
+        const range = selection.getRangeAt(0);
+        range.deleteContents();
+        const fragment = range.createContextualFragment(escapedHtml);
+        range.insertNode(fragment);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+    sync();
+  };
+
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-[#00A9C6]/30">
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-100 bg-slate-50 px-2 py-1.5 text-xs text-slate-700">
@@ -151,6 +184,7 @@ export default function RichTextEditor({ value, onChange, placeholder = "", minH
         suppressContentEditableWarning
         onInput={sync}
         onBlur={sync}
+        onPaste={handlePaste}
         onKeyUp={saveSelection}
         onMouseUp={saveSelection}
         data-placeholder={placeholder}

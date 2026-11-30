@@ -4,10 +4,10 @@ import Image from "next/image";
 export default function ConnectWithTravelers() {
   return (
     <div className="space-y-6">
-      <h1 className="text-[25.76px] text-center">
+      <h2 className="text-[25.76px] text-center">
         En Travelgrin, tu propuesta se muestra a viajeros segmentados según su
         país, su propósito y su necesidad real.
-      </h1>
+      </h2>
       <div className="text-center  flex flex-row items-center justify-center">
         <Image
           src="/persons-2.webp"

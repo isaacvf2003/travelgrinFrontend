@@ -13,9 +13,9 @@ export default function Phrase() {
           "linear-gradient(90deg, #08D9BD 0%, #04B5BD 50%, #009ABC 100%)",
       }}
     >
-      <h1 className="text-[22px] md:text-[25.76px] font-semibold my-8 text-center whitespace-pre-line">
+      <h2 className="text-[22px] md:text-[25.76px] font-semibold my-8 text-center whitespace-pre-line">
         {t("creemos_en_un")}
-      </h1>
+      </h2>
       <Image
         // Mantener el logo contenido (en algunos browsers el intrinsic size + CSS podía agrandarlo)
         className="mb-8 h-auto w-full max-w-[260px] object-contain"

@@ -13,8 +13,8 @@ export default function TermsFooter() {
             </p>
           </div>
           <div className="p-5">
-            <a href="mailto:travelgrin@travelgrin.com" className="text-sm font-bold text-[#0799aa] hover:underline">
-              travelgrin@travelgrin.com
+            <a href="mailto:admin@travelgrin.com" className="text-sm font-bold text-[#0799aa] hover:underline">
+              admin@travelgrin.com
             </a>
             <p className="mt-1 text-xs text-[#61747a]">Asunto sugerido: Legal</p>
           </div>

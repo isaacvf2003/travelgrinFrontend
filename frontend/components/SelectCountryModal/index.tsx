@@ -8,6 +8,7 @@ import { LockClosedIcon } from "../ModalDemandante";
 import SelectCountry from "../SelectCountry";
 import ButtonSolid from "../ButtonSolid";
 import { useTranslation } from "@/app/hooks/useTranslation";
+import { usePathname } from "next/navigation";
 
 type Props = {
   selectedCountry: string | null;
@@ -110,10 +111,10 @@ const CountrySelectionModal = ({
         if (keyboardIsOpen && inputFocused && dropdownRef.current) {
           setTimeout(() => {
             const dropdown = dropdownRef.current;
-            const availableHeight = window.visualViewport.height;
+            const availableHeight = window.visualViewport?.height ?? window.innerHeight;
             const inputRect = searchInputRef.current?.getBoundingClientRect();
 
-            if (inputRect) {
+            if (dropdown && inputRect) {
               // En iOS, siempre mostrar hacia abajo a menos que no haya espacio
               const spaceBelow = availableHeight - inputRect.bottom - 20;
               const spaceAbove = inputRect.top - 20;
@@ -212,6 +213,36 @@ const CountrySelectionModal = ({
     }
   }, [isClient, isOpen, inputFocused]);
 
+  const pathname = usePathname();
+  const lastPromptedPathRef = useRef<string>("");
+
+  const hasSelectedCountry = () => {
+    if (selectedCountry && selectedCountry.trim() !== "") return true;
+    if (typeof window === "undefined") return false;
+    try {
+      const rawTg = window.localStorage.getItem("tg_country");
+      if (rawTg && rawTg.trim() !== "") return true;
+      const rawLegacy = window.localStorage.getItem("travelgrin_country_selected");
+      if (rawLegacy) {
+        const parsed = JSON.parse(rawLegacy);
+        if (parsed?.country || (typeof parsed === "string" && parsed.trim() !== "")) return true;
+      }
+    } catch {
+      if (window.localStorage.getItem("tg_country") || window.localStorage.getItem("travelgrin_country_selected")) return true;
+    }
+    return false;
+  };
+
+  const isTargetRoute = (path: string | null) => {
+    if (!path) return false;
+    const cleanPath = path.toLowerCase().split("?")[0].split("#")[0];
+    if (cleanPath === "/buscar" || cleanPath.startsWith("/buscar/")) return true;
+    if (cleanPath.startsWith("/publicacion/") || cleanPath === "/publicacion") return true;
+    if (cleanPath.startsWith("/prestacion/") || cleanPath === "/prestacion") return true;
+    if (cleanPath.startsWith("/prestaciones/") || cleanPath === "/prestaciones") return true;
+    return false;
+  };
+
   // Verificar si el usuario ya completó la selección
   const openPassportModal = () => {
     setIsOpen(true);
@@ -223,11 +254,26 @@ const CountrySelectionModal = ({
 
   useEffect(() => {
     if (!isClient) return;
-    const hasCompletedSelection = localStorage.getItem(
-      "travelgrin_country_selected"
-    );
-    if (!hasCompletedSelection) openPassportModal();
-  }, [isClient]);
+
+    // Si ya seleccionó el país, no mostrar automáticamente
+    if (hasSelectedCountry()) return;
+
+    // Solo debe aparecer en /buscar o en detalle de publicaciones
+    if (!isTargetRoute(pathname)) return;
+
+    // Evitar disparar dos veces en la misma ruta sin haber navegado
+    if (lastPromptedPathRef.current === pathname) return;
+
+    // Verificar contador de aperturas (máximo 3 veces)
+    const rawCount = window.localStorage.getItem("tg_passport_prompt_count");
+    const count = parseInt(rawCount || "0", 10) || 0;
+
+    if (count < 3) {
+      window.localStorage.setItem("tg_passport_prompt_count", String(count + 1));
+      lastPromptedPathRef.current = pathname;
+      openPassportModal();
+    }
+  }, [isClient, pathname, selectedCountry]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -272,6 +318,7 @@ const CountrySelectionModal = ({
       setTimeout(() => {
         const effectiveCountry = selectedCountry || "";
         if (effectiveCountry) {
+          localStorage.setItem("tg_country", effectiveCountry);
           localStorage.setItem("travelgrin_country_selected", JSON.stringify({ country: effectiveCountry, timestamp: Date.now() }));
         }
         setIsOpen(false);
@@ -375,9 +422,7 @@ const CountrySelectionModal = ({
   return (
     <div
       onClick={(e) => { if (e.target === e.currentTarget) closeAndSave(); }}
-      className={`fixed inset-0 bg-black/60 flex ${
-        isKeyboardOpen ? "items-start pt-4" : "items-center"
-      } justify-center p-4 z-[9999] transition-opacity duration-300 ${
+      className={`fixed inset-0 bg-black/60 flex items-start justify-center pt-4 pb-4 px-4 z-[9999] transition-opacity duration-300 ${
         showModal ? "opacity-100" : "opacity-0"
       }`}
       style={{
@@ -389,9 +434,12 @@ const CountrySelectionModal = ({
         height: "100vh",
         width: "100vw",
         display: "flex",
-        alignItems: isKeyboardOpen ? "flex-start" : "center",
+        alignItems: "flex-start",
         justifyContent: "center",
-        padding: "16px",
+        paddingTop: "16px",
+        paddingBottom: "16px",
+        paddingLeft: "16px",
+        paddingRight: "16px",
       }}
     >
       {/* Modal Content */}
@@ -624,7 +672,7 @@ const CountrySelectionModal = ({
                     >
                       <span className="text-xl">
                         <Image
-                          src={country.flags?.svg || country.flags?.png}
+                          src={country.flags?.svg || country.flags?.png || ""}
                           className="top-0 relative mr-2"
                           width={20}
                           height={20}
@@ -687,17 +735,10 @@ const CountrySelectionModal = ({
             WebkitTextFillColor: "#000000",
             color: "#000000",
             mixBlendMode: "normal",
-            WebkitMixBlendMode: "normal",
           }}
         >
           <LockClosedIcon
-            className="inline-block h-[1.7rem] mr-2"
-            style={{
-              color: "#000000",
-              fill: "#000000",
-              opacity: "1",
-              WebkitTextFillColor: "#000000",
-            }}
+            className="inline-block h-[1.7rem] mr-2 text-black"
           />
           <p
             className="text-[13px] whitespace-pre-line"

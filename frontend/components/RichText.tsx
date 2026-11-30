@@ -1,3 +1,5 @@
+import { cleanAndRepairText } from "@/app/lib/encodingUtils";
+
 const ALLOWED_TAGS = new Set([
   "b",
   "strong",
@@ -28,45 +30,7 @@ const ALLOWED_STYLES = new Set([
 ]);
 
 function normalizeVisibleText(value: string) {
-  const raw = String(value ?? "");
-  if (!raw) return "";
-
-  let normalized = raw
-    .replace(/Ã¡/g, "á")
-    .replace(/Ã©/g, "é")
-    .replace(/Ã­/g, "í")
-    .replace(/Ã³/g, "ó")
-    .replace(/Ãº/g, "ú")
-    .replace(/Ã±/g, "ñ")
-    .replace(/Ã¼/g, "ü")
-    .replace(/Ã/g, "Á")
-    .replace(/Ã‰/g, "É")
-    .replace(/Ã/g, "Í")
-    .replace(/Ã“/g, "Ó")
-    .replace(/Ãš/g, "Ú")
-    .replace(/Ã‘/g, "Ñ")
-    .replace(/Â¿/g, "¿")
-    .replace(/Â¡/g, "¡")
-    .replace(/â†/g, "←")
-    .replace(/â†’/g, "→")
-    .replace(/â€”/g, "—")
-    .replace(/â€“/g, "–")
-    .replace(/â€œ/g, "“")
-    .replace(/â€/g, "”")
-    .replace(/â€˜/g, "‘")
-    .replace(/â€™/g, "’");
-
-  if (/[ÃÂâ]/.test(normalized)) {
-    try {
-      const bytes = Uint8Array.from(normalized, (char) => char.charCodeAt(0));
-      const decoded = new TextDecoder("utf-8").decode(bytes);
-      if (decoded && decoded !== normalized) normalized = decoded;
-    } catch {
-      // keep best effort text
-    }
-  }
-
-  return normalized;
+  return cleanAndRepairText(value);
 }
 
 function escapeHtml(value: string) {
@@ -118,7 +82,11 @@ function sanitizeStyle(value: string) {
 }
 
 export function sanitizeRichText(value: string) {
-  const input = normalizeVisibleText(String(value ?? ""));
+  let input = normalizeVisibleText(String(value ?? ""));
+  input = input
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong style="color: #000000; font-weight: 700;">$1</strong>')
+    .replace(/__([^_\n]+)__/g, '<strong style="color: #000000; font-weight: 700;">$1</strong>');
+
   if (!/<\/?[a-z][\s\S]*>/i.test(input)) return escapeHtml(input).replace(/\n/g, "<br />");
 
   return input.replace(/<\/?[^>]+>/g, (tag) => {
@@ -130,7 +98,17 @@ export function sanitizeRichText(value: string) {
     if (tagName === "br") return "<br />";
 
     const styleMatch = tag.match(/\sstyle\s*=\s*("([^"]*)"|'([^']*)')/i);
-    const safeStyle = sanitizeStyle(styleMatch?.[2] ?? styleMatch?.[3] ?? "");
+    let safeStyle = sanitizeStyle(styleMatch?.[2] ?? styleMatch?.[3] ?? "");
+    if (tagName === "strong" || tagName === "b") {
+      const hasColor = /\bcolor\s*:/i.test(safeStyle);
+      const hasWeight = /\bfont-weight\s*:/i.test(safeStyle);
+      const additions: string[] = [];
+      if (!hasColor) additions.push("color: #000000");
+      if (!hasWeight) additions.push("font-weight: 700");
+      if (additions.length) {
+        safeStyle = safeStyle ? `${safeStyle}; ${additions.join("; ")}` : additions.join("; ");
+      }
+    }
     return safeStyle ? `<${tagName} style="${safeStyle}">` : `<${tagName}>`;
   });
 }

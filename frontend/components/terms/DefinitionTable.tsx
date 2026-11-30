@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function DefinitionTable({ items }) {
+export default function DefinitionTable({ items }: { items: Array<{ term: string; definition: string }> }) {
   return (
     <div className="my-7 grid gap-3">
       {items.map((item, idx) => (

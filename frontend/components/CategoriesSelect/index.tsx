@@ -34,7 +34,7 @@ const {t} = useTranslation()
   // Determinar si mostrar error
   const showError = isEmpty;
 
-  const getCategoryIcon = (categoria) => {
+  const getCategoryIcon = (categoria: string) => {
     
 
     const iconMap = {
@@ -200,7 +200,7 @@ const {t} = useTranslation()
                   <span>{getCategoryIcon(category.label)}</span>
                   <span className="text-[14px] ml-2">{category.label}</span>
                 </span>
-                {selectedCategory === category && (
+                {selectedCategory === category.value && (
                   <div className="ml-auto">
                     <svg
                       className="w-5 h-5 text-teal-600"

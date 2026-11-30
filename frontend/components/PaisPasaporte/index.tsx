@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { useIsClient } from "@/app/hooks/isClient";
 import Image from "next/image";
@@ -31,6 +32,8 @@ export default function PaisPasaporte({
 }: Props) {
   const [countries, setCountries] = useState<Country[]>([]);
   const { t } = useTranslation();
+  const router = useRouter();
+  const pathname = usePathname();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const isClient = useIsClient();
@@ -69,7 +72,7 @@ export default function PaisPasaporte({
       }));
 
       // Ordenar países alfabéticamente por nombre en español
-      const sortedCountries = countriesWithSpanish.sort((a, b) =>
+      const sortedCountries = countriesWithSpanish.sort((a: any, b: any) =>
         a.spanishName.localeCompare(b.spanishName)
       );
 
@@ -93,6 +96,7 @@ export default function PaisPasaporte({
 
     // Guardar en localStorage
     if (isClient) {
+      localStorage.setItem("tg_country", country.spanishName);
       localStorage.setItem(
         "travelgrin_country_selected",
         JSON.stringify({
@@ -100,6 +104,18 @@ export default function PaisPasaporte({
           timestamp: Date.now(),
         })
       );
+
+      // Sincronizar el parámetro ?country= en /buscar (o cualquier ruta que lo use)
+      try {
+        const currentParams = new URLSearchParams(window.location.search);
+        if (pathname === "/buscar" || currentParams.has("country")) {
+          currentParams.set("country", country.spanishName);
+          currentParams.delete("page");
+          currentParams.delete("prestacionesPage");
+          const qs = currentParams.toString();
+          router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+        }
+      } catch {}
     }
   };
 
@@ -170,7 +186,7 @@ export default function PaisPasaporte({
                 onClick={() => selectCountry(country)}
                 className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors text-left border-b border-gray-100 last:border-b-0"
               >
-                <Image src={country.flags?.svg || country.flags?.png} width={20} height={20} alt="flag"/>
+                <Image src={country.flags?.svg || country.flags?.png || ""} width={20} height={20} alt="flag"/>
                 <span className="text-gray-700 text-sm">
                   {country.spanishName}
                 </span>

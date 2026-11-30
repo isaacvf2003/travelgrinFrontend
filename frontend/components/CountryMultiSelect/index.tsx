@@ -200,7 +200,7 @@ export default function CountryMultiSelect({
                     <input type={selectionMode === "single" ? "radio" : "checkbox"} checked={isChecked} readOnly />
                     {country.flags?.svg || country.flags?.png ? (
                       <Image
-                        src={country.flags?.svg || country.flags?.png}
+                        src={country.flags?.svg || country.flags?.png || ""}
                         alt={`flag ${country.spanishName}`}
                         width={20}
                         height={14}

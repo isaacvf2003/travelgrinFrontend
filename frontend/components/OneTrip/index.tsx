@@ -19,26 +19,26 @@ export default function OneTrip() {
         />
       </div>
       <div className="flex flex-col lg:w-[70%] lg:flex hidden">
-        <h1 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
+        <h2 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
           {t("un_viaje_con")}
-        </h1>
+        </h2>
         <p className="text-[16px] text-[#323232] text-end leading-relaxed">
           {t("en_travelgrin_colaboramos")}
         </p>
       </div>
       <div className="flex flex-col lg:w-[70%] lg:hidden hidden md:flex">
-        <h1 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
+        <h2 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
         {t("un_viaje_con")}
-        </h1>
+        </h2>
         <p className="text-[16px] text-[#323232] text-end mt-8 leading-relaxed">
         {t("en_travelgrin_colaboramos2")}
         </p>
       </div>
 
       <div className="flex flex-col lg:w-[70%] lg:hidden flex md:hidden">
-        <h1 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
+        <h2 className="text-[25.76px] text-[#273166] font-bold text-end leading-snug whitespace-pre-line">
         {t("un_viaje_con")}
-        </h1>
+        </h2>
         <p className="text-[16px] text-[#323232] text-end mt-8 leading-relaxed">
         {t("en_travelgrin_colaboramos3")}
         </p>

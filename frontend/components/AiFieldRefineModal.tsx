@@ -102,6 +102,11 @@ const FIELD_LABELS: Record<RefineFieldType, { title: string; subtitle: string; p
   },
 };
 
+const isValidCustomAiApiKey = (value: string) => {
+  const trimmed = String(value ?? "").trim();
+  return /^AIza[0-9A-Za-z_-]{20,}$/.test(trimmed) || /^sk-(?:proj-)?[0-9A-Za-z_-]{20,}$/.test(trimmed);
+};
+
 export default function AiFieldRefineModal({
   isOpen,
   onClose,
@@ -120,15 +125,72 @@ export default function AiFieldRefineModal({
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [previewResult, setPreviewResult] = useState<any | null>(null);
   const [customKey, setCustomKey] = useState("");
+  const [keyDraft, setKeyDraft] = useState("");
+  const [keyError, setKeyError] = useState("");
   const [showKeyConfig, setShowKeyConfig] = useState(false);
   const [followUpPrompt, setFollowUpPrompt] = useState("");
   const [conversationHistory, setConversationHistory] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [variationCount, setVariationCount] = useState(0);
+  const isSelectingInTextareaRef = React.useRef(false);
+  const lastTextareaScrollTopRef = React.useRef<WeakMap<HTMLTextAreaElement, number>>(new WeakMap());
+
+  const moderatePromptTextareaProps = {
+    rows: 5,
+    onMouseDown: (e: React.MouseEvent<HTMLTextAreaElement>) => {
+      isSelectingInTextareaRef.current = true;
+      lastTextareaScrollTopRef.current.set(e.currentTarget, e.currentTarget.scrollTop);
+    },
+    onMouseUp: () => {
+      isSelectingInTextareaRef.current = false;
+    },
+    onMouseLeave: (e: React.MouseEvent<HTMLTextAreaElement>) => {
+      if (e.buttons !== 1) {
+        isSelectingInTextareaRef.current = false;
+      }
+    },
+    onScroll: (e: React.UIEvent<HTMLTextAreaElement>) => {
+      const el = e.currentTarget;
+      const prev = lastTextareaScrollTopRef.current.get(el);
+      if (isSelectingInTextareaRef.current && typeof prev === "number") {
+        const diff = el.scrollTop - prev;
+        const maxStep = 8;
+        if (Math.abs(diff) > maxStep) {
+          const nextTop = prev + Math.sign(diff) * maxStep;
+          el.scrollTop = nextTop;
+          lastTextareaScrollTopRef.current.set(el, nextTop);
+          return;
+        }
+      }
+      lastTextareaScrollTopRef.current.set(el, el.scrollTop);
+    },
+    onWheel: (e: React.WheelEvent<HTMLTextAreaElement>) => {
+      const el = e.currentTarget;
+      if (el.scrollHeight <= el.clientHeight) return;
+      const atTop = el.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && e.deltaY > 0;
+      if (!atTop && !atBottom) {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = Math.max(-26, Math.min(26, e.deltaY * 0.35));
+        const nextTop = el.scrollTop + step;
+        el.scrollTop = nextTop;
+        lastTextareaScrollTopRef.current.set(el, nextTop);
+      }
+    },
+  };
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const saved = window.localStorage.getItem("tgn_ai_custom_api_key") || "";
-      setCustomKey(saved);
+      const saved = (window.localStorage.getItem("tgn_ai_custom_api_key") || "").trim();
+      if (saved && isValidCustomAiApiKey(saved)) {
+        setCustomKey(saved);
+        setKeyDraft(saved);
+      } else {
+        if (saved) window.localStorage.removeItem("tgn_ai_custom_api_key");
+        setCustomKey("");
+        setKeyDraft("");
+      }
+      setKeyError("");
     }
   }, [isOpen]);
 
@@ -164,13 +226,24 @@ export default function AiFieldRefineModal({
   }, [isOpen, fieldType, blockIndex, currentTitleValue, initialPrompt]);
 
   const handleSaveKey = (val: string) => {
-    setCustomKey(val);
-    if (typeof window !== "undefined") {
-      if (val.trim()) {
-        window.localStorage.setItem("tgn_ai_custom_api_key", val.trim());
-      } else {
+    const trimmed = val.trim();
+    setKeyError("");
+    if (!trimmed) {
+      setCustomKey("");
+      setKeyDraft("");
+      if (typeof window !== "undefined") {
         window.localStorage.removeItem("tgn_ai_custom_api_key");
       }
+      return;
+    }
+    if (!isValidCustomAiApiKey(trimmed)) {
+      setKeyError("Formato inválido. Pegá una clave real de Gemini (AIza...) u OpenAI (sk-...).");
+      return;
+    }
+    setCustomKey(trimmed);
+    setKeyDraft(trimmed);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("tgn_ai_custom_api_key", trimmed);
     }
   };
 
@@ -213,7 +286,12 @@ export default function AiFieldRefineModal({
     }
 
     try {
-      const activeKey = customKey.trim() || (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") || "" : "");
+      const storedRaw = typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") || "" : "";
+      const candidateKey = customKey.trim() || storedRaw.trim();
+      const activeKey = isValidCustomAiApiKey(candidateKey) ? candidateKey : "";
+      if (storedRaw && !isValidCustomAiApiKey(storedRaw) && typeof window !== "undefined") {
+        window.localStorage.removeItem("tgn_ai_custom_api_key");
+      }
       const res = await fetch("/api/admin/ai-refine-field", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -410,15 +488,42 @@ export default function AiFieldRefineModal({
                 </button>
               )}
             </div>
-            <input
-              type="password"
-              value={customKey}
-              onChange={(e) => handleSaveKey(e.target.value)}
-              placeholder="Pega tu clave AIza... (Gemini) o sk-... (OpenAI)"
-              className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                name="ai_refine_custom_api_key"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                spellCheck={false}
+                style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
+                value={keyDraft}
+                onChange={(e) => {
+                  setKeyDraft(e.target.value);
+                  if (keyError) setKeyError("");
+                }}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text").trim();
+                  if (pasted && isValidCustomAiApiKey(pasted)) {
+                    e.preventDefault();
+                    handleSaveKey(pasted);
+                  }
+                }}
+                placeholder="Pega tu clave AIza... (Gemini) o sk-... (OpenAI)"
+                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400"
+              />
+              <button
+                type="button"
+                onClick={() => handleSaveKey(keyDraft)}
+                disabled={!keyDraft.trim() || keyDraft.trim() === customKey}
+                className="rounded-xl bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+              >
+                Guardar
+              </button>
+            </div>
+            {keyError ? <p className="text-[11px] font-semibold text-rose-400">{keyError}</p> : null}
             <p className="text-[11px] text-slate-400 leading-normal">
-              Se guarda localmente en tu navegador. Si no ingresás ninguna clave, el sistema utiliza el motor de IA configurado en el servidor.
+              Solo se guarda cuando la pegás o hacés clic en Guardar. Si no ingresás ninguna clave, el sistema utiliza el motor de IA configurado en el servidor.
             </p>
           </div>
         )}
@@ -431,20 +536,45 @@ export default function AiFieldRefineModal({
               <div className="flex items-center justify-between font-semibold">
                 <span className="flex items-center gap-1.5 text-amber-900 font-bold">
                   <Key className="h-4 w-4 text-amber-600" />
-                  Ingresá tu API Key de Gemini o OpenAI para generar:
+                  API Key propia de Gemini o OpenAI (opcional si el servidor ya tiene clave):
                 </span>
               </div>
               <div className="flex gap-2">
                 <input
-                  type="password"
-                  value={customKey}
-                  onChange={(e) => handleSaveKey(e.target.value)}
+                  type="text"
+                  name="ai_refine_banner_api_key"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  spellCheck={false}
+                  style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
+                  value={keyDraft}
+                  onChange={(e) => {
+                    setKeyDraft(e.target.value);
+                    if (keyError) setKeyError("");
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text").trim();
+                    if (pasted && isValidCustomAiApiKey(pasted)) {
+                      e.preventDefault();
+                      handleSaveKey(pasted);
+                    }
+                  }}
                   placeholder="Pegá tu clave AIzaSy... (Gemini) o sk-... (OpenAI)"
                   className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:ring-2 focus:ring-amber-500 font-mono"
                 />
+                <button
+                  type="button"
+                  onClick={() => handleSaveKey(keyDraft)}
+                  disabled={!keyDraft.trim()}
+                  className="rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  Guardar
+                </button>
               </div>
+              {keyError ? <p className="text-[11px] font-semibold text-rose-600">{keyError}</p> : null}
               <p className="text-[11px] text-amber-800 leading-normal">
-                Tu clave se guarda localmente en tu navegador y se usa para generar y reformular publicaciones con IA.
+                Solo se guarda al pegarla o confirmar con Guardar (formato AIza... o sk-...).
               </p>
             </div>
           )}
@@ -504,11 +634,11 @@ export default function AiFieldRefineModal({
             </label>
             <div className="relative">
               <textarea
+                {...moderatePromptTextareaProps}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder={config.placeholder}
-                rows={3}
-                className="w-full rounded-2xl border border-slate-200 p-3.5 text-sm text-slate-800 outline-none transition focus:border-[#00A9C6] focus:ring-4 focus:ring-[#00A9C6]/15"
+                className="w-full min-h-[130px] resize-y rounded-2xl border border-slate-200 p-3.5 text-[14.5px] leading-relaxed text-slate-800 outline-none transition focus:border-[#00A9C6] focus:ring-4 focus:ring-[#00A9C6]/15"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();

@@ -2,14 +2,60 @@
 import React, { useEffect, useState } from "react";
 import ButtonSolid from "../ButtonSolid";
 import Image from "next/image";
+import { Compass } from "lucide-react";
 import { useCountry } from "@/app/context/CountryProvider";
 import { useTranslation } from "@/app/hooks/useTranslation";
+import { unpackPublicationList } from "@/app/lib/publicationListMedia";
+
+function hasNonEmptyI18n(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  return Object.values(value as Record<string, unknown>).some((v) => String(v ?? "").trim().length > 0);
+}
+
+function countPrestacionResourceCards(item: { fields?: unknown }): number {
+  const fields = (item?.fields && typeof item.fields === "object" ? item.fields : {}) as Record<string, unknown>;
+  const resources = Array.isArray(fields.prestationResources) ? fields.prestationResources : [];
+  let count = 0;
+  for (const entry of resources) {
+    if (!entry || typeof entry !== "object") continue;
+    const data = entry as Record<string, unknown>;
+    const title = String(data.title ?? "").trim();
+    const subtitle = String(data.subtitle ?? "").trim();
+    const image = String(data.image ?? "").trim();
+    const checkItems = Array.isArray(data.checkItems)
+      ? data.checkItems.filter((it) => String(it ?? "").trim().length > 0)
+      : [];
+    const buttons = Array.isArray(data.buttons)
+      ? data.buttons.filter((btn) => {
+          if (!btn || typeof btn !== "object") return false;
+          const b = btn as Record<string, unknown>;
+          return Boolean(String(b.label ?? "").trim() && String(b.url ?? "").trim());
+        })
+      : [];
+    const isValidCard =
+      Boolean(title) ||
+      hasNonEmptyI18n(data.titleI18n) ||
+      Boolean(subtitle) ||
+      hasNonEmptyI18n(data.subtitleI18n) ||
+      Boolean(image) ||
+      hasNonEmptyI18n(data.imageI18n) ||
+      checkItems.length > 0 ||
+      buttons.length > 0 ||
+      Boolean(String(data.colorNoteTitle ?? "").trim()) ||
+      hasNonEmptyI18n(data.colorNoteTitleI18n) ||
+      Boolean(String(data.colorNoteText ?? "").trim()) ||
+      hasNonEmptyI18n(data.colorNoteTextI18n);
+    if (isValidCard) count += 1;
+  }
+  return count;
+}
 
 export default function HeroCarousel() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const { t } = useTranslation();
   const [isMobile, setIsMobile] = useState(false);
   const [isClient, setIsClient] = useState(false);
+  const [liveCounts, setLiveCounts] = useState<{ opportunities: number; prestaciones: number } | null>(null);
   const { hideCountryOnOpenModal, setHideCountryOnOpenModal } = useCountry();
 
   // Array de imágenes hero para desktop/tablet
@@ -66,27 +112,88 @@ export default function HeroCarousel() {
     setCurrentSlide(0);
   }, [isMobile]);
 
-  if (!isClient) {
-    return (
-      <div className="max-w-[25rem] sm:max-w-[41rem] md:max-w-full mx-auto md:mx-0 relative mt-8 sm:w-full h-[820px] sm:h-[520px] lg:h-[620px] mb-12">
-        <div className="w-full h-full bg-gray-200 rounded-[36px] animate-pulse"></div>
-      </div>
-    );
-  }
+  // Cargar contadores reales de oportunidades activas y total de tarjetas dentro de prestaciones activas
+  useEffect(() => {
+    let cancelled = false;
+    const loadCounts = async () => {
+      try {
+        const [oppRes, prestRes] = await Promise.all([
+          fetch("/api/publications?status=active&excludePrimaryGroupKey=prestacion&page=1&perPage=1"),
+          fetch("/api/publications?status=active&primaryGroupKey=prestacion&media=compact&page=1&perPage=120"),
+        ]);
+        if (!oppRes.ok && !prestRes.ok) return;
+        const [oppJson, prestRaw] = await Promise.all([
+          oppRes.ok ? oppRes.json().catch(() => null) : null,
+          prestRes.ok ? prestRes.json().catch(() => null) : null,
+        ]);
+        if (cancelled) return;
 
-  const currentImages = isMobile ? heroImagesMobile : heroImages;
-  // eslint-disable-next-line react-hooks/rules-of-hooks
+        const oppPayload = oppJson ? unpackPublicationList(oppJson) as { total?: number } : null;
+        const opportunities = Number(oppPayload?.total ?? 0);
+
+        let prestacionesCardsTotal = 0;
+        if (prestRaw) {
+          const firstPage = unpackPublicationList(prestRaw) as {
+            items?: Array<{ fields?: unknown }>;
+            totalPages?: number;
+          };
+          const allPrestacionItems: Array<{ fields?: unknown }> = Array.isArray(firstPage?.items)
+            ? [...firstPage.items]
+            : [];
+          const totalPages = Math.max(1, Number(firstPage?.totalPages ?? 1));
+
+          if (totalPages > 1) {
+            const extraResponses = await Promise.all(
+              Array.from({ length: totalPages - 1 }, (_, idx) =>
+                fetch(`/api/publications?status=active&primaryGroupKey=prestacion&media=compact&page=${idx + 2}&perPage=120`)
+                  .then((r) => (r.ok ? r.json().catch(() => null) : null))
+                  .catch(() => null)
+              )
+            );
+            if (cancelled) return;
+            for (const raw of extraResponses) {
+              if (!raw) continue;
+              const pageData = unpackPublicationList(raw) as { items?: Array<{ fields?: unknown }> };
+              if (Array.isArray(pageData?.items)) {
+                allPrestacionItems.push(...pageData.items);
+              }
+            }
+          }
+
+          prestacionesCardsTotal = allPrestacionItems.reduce(
+            (sum, item) => sum + countPrestacionResourceCards(item),
+            0
+          );
+        }
+
+        if (Number.isFinite(opportunities) && Number.isFinite(prestacionesCardsTotal)) {
+          setLiveCounts({ opportunities, prestaciones: prestacionesCardsTotal });
+        }
+      } catch {
+        // fallback silencioso
+      }
+    };
+    loadCounts();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const currentImages = isClient && isMobile ? heroImagesMobile : heroImages;
 
   const handleHideCountryOnOpenModal = (hide: boolean) => {
     setHideCountryOnOpenModal?.(hide);
   };
   return (
-    <div className="max-w-[25rem] sm:max-w-[41rem] md:max-w-full mx-auto md:mx-0 relative mt-8 sm:w-full h-[820px] sm:h-[520px] lg:h-[620px] mb-12 overflow-hidden rounded-[36px]">
+    <div
+      data-home-hero="true"
+      className="max-w-[25rem] sm:max-w-[41rem] md:max-w-full mx-auto md:mx-0 relative mt-8 sm:w-full h-[820px] sm:h-[520px] lg:h-[620px] mb-12 overflow-hidden rounded-[36px]"
+    >
       {/* Contenedor de imágenes con posicionamiento absoluto */}
       <div className="absolute inset-0">
         {currentImages.map((imageSrc, index) => (
           <div
-            key={`${isMobile ? "mobile" : "desktop"}-${index}`}
+            key={`${isClient && isMobile ? "mobile" : "desktop"}-${index}`}
             className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
               index === currentSlide ? "opacity-100" : "opacity-0"
             }`}
@@ -99,14 +206,11 @@ export default function HeroCarousel() {
               alt={`Hero ${index + 1}`}
               fill
               className="w-full h-full object-cover"
-              priority={index === 0} // Solo la primera imagen como priority
-              quality={100} // Reducir calidad ligeramente
-              sizes=""
-              //placeholder="blur"
-              // blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAhEAACAQMDBQAAAAAAAAAAAAABAgMABAUGIWGRkqGx0f/EABUBAQEAAAAAAAAAAAAAAAAAAAMF/8QAGhEAAgIDAAAAAAAAAAAAAAAAAAECEgMRkf/aAAwDAQACEQMRAD8AltJagyeH0AthI5xdrLcNM91BF5pX2HaH9bcfaSXWGaRmknyLrI5SZIXXWnQqNnNgtJbFW6ixBDzwG5kx/9k="
+              priority={index === 0}
+              quality={80}
+              sizes="(max-width: 768px) 100vw, 1152px"
               style={{
-                objectPosition: isMobile ? "100% 100%" : "center center",
-                // Optimizaciones para iOS
+                objectPosition: isClient && isMobile ? "100% 100%" : "center center",
                 transform: "translateZ(0)",
                 WebkitTransform: "translateZ(0)",
                 backfaceVisibility: "hidden",
@@ -148,24 +252,28 @@ export default function HeroCarousel() {
 
               <p
                 style={{ color: "#323232" }}
-                className="text-[14px] sm:text-[15px] lg:text-lg mb-8 md:w-[23rem]"
+                className="text-[14px] sm:text-[15px] lg:text-lg mb-8 md:max-w-[27rem]"
               >
                 {t("tienes_una_idea")}
               </p>
 
-              {/* Avatares de usuarios */}
-              <div className="flex items-center mb-8">
-                <div className="flex -space-x-5">
-                  <Image
-                    src="/persons-3.svg"
-                    alt="User Placeholder"
-                    width={200}
-                    height={100}
-                    className="w-[6rem] h-14 rounded-full object-cover"
-                  />
-                </div>
-                <span className="-ml-2 text-[12px] sm:text-sm" style={{ color: "#273166" }}>
-                  {t("mil_personas_son_parte")}
+              {/* Contador dinámico de oportunidades y prestaciones */}
+              <div className="mb-8 inline-flex max-w-full items-center gap-2 rounded-2xl border border-[#273166]/15 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur-sm">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#15A4AE]/15 text-[#15A4AE]">
+                  <Compass className="h-4 w-4" />
+                </span>
+                <span className="text-[12px] sm:text-sm leading-snug font-medium" style={{ color: "#273166" }}>
+                  {liveCounts ? (
+                    <>
+                      {t("hero_counter_prefix")}{" "}
+                      <strong className="font-bold text-[#15A4AE]">+{liveCounts.opportunities.toLocaleString("es-AR")}</strong>{" "}
+                      {t("hero_counter_opportunities")} {t("hero_counter_and")}{" "}
+                      <strong className="font-bold text-[#273166]">+{liveCounts.prestaciones.toLocaleString("es-AR")}</strong>{" "}
+                      {t("hero_counter_prestaciones")}
+                    </>
+                  ) : (
+                    t("hero_counter_fallback")
+                  )}
                 </span>
               </div>
 

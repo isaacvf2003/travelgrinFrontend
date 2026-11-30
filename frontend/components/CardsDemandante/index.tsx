@@ -31,7 +31,7 @@ export default function CardsCarousel() {
   const [startX, setStartX] = useState(0);
   const [expandedCard, setExpandedCard] = useState(null);
   const [isHovering, setIsHovering] = useState(false);
-  const [shuffledCards, setShuffledCards] = useState([]);
+  const [shuffledCards, setShuffledCards] = useState<any[]>([]);
   const isClient = useIsClient();
 
   // Array de tarjetas/testimonios con claves de categoría
@@ -353,7 +353,7 @@ export default function CardsCarousel() {
     },
   ], []);
 
-  const shuffleArray = (array) => {
+  const shuffleArray = (array: any[]) => {
     const shuffled = [...array];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -453,18 +453,18 @@ export default function CardsCarousel() {
     return Math.floor(currentSlide / increment);
   };
 
-  const handleTouchStart = (e) => {
+  const handleTouchStart = (e: any) => {
     if (window.innerWidth >= 1024) return; // Solo en mobile y tablet
     setIsDragging(true);
     setStartX(e.touches[0].clientX);
   };
 
-  const handleTouchMove = (e) => {
+  const handleTouchMove = (e: any) => {
     if (!isDragging || window.innerWidth >= 1024) return;
     e.preventDefault();
   };
 
-  const handleTouchEnd = (e) => {
+  const handleTouchEnd = (e: any) => {
     if (!isDragging || window.innerWidth >= 1024) return;
     setIsDragging(false);
 
@@ -483,18 +483,18 @@ export default function CardsCarousel() {
     }
   };
 
-  const handleMouseDown = (e) => {
+  const handleMouseDown = (e: any) => {
     if (window.innerWidth >= 1024) return; // Solo en mobile y tablet
     setIsDragging(true);
     setStartX(e.clientX);
   };
 
-  const handleMouseMove = (e) => {
+  const handleMouseMove = (e: any) => {
     if (!isDragging || window.innerWidth >= 1024) return;
     e.preventDefault();
   };
 
-  const handleMouseUp = (e) => {
+  const handleMouseUp = (e: any) => {
     if (!isDragging || window.innerWidth >= 1024) return;
     setIsDragging(false);
 
@@ -512,7 +512,7 @@ export default function CardsCarousel() {
   };
 
   const getVisibleCards = () => {
-    const visible = [];
+    const visible: any[] = [];
 
     if (typeof window !== "undefined") {
       if (window.innerWidth >= 1024) {
@@ -551,7 +551,7 @@ export default function CardsCarousel() {
     return visible;
   };
 
-  const handleCardClick = (cardId) => {
+  const handleCardClick = (cardId: any) => {
     // Solo en mobile (menos de 1024px)
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setExpandedCard(expandedCard === cardId ? null : cardId);
@@ -572,9 +572,9 @@ export default function CardsCarousel() {
             "linear-gradient(90deg, #08D9BD 0%, #04B5BD 50%, #009ABC 100%)",
         }}
       >
-        <h1 className="text-[22px] md:text-[25.76px] text-white text-center font-bold">
+        <h2 className="text-[22px] md:text-[25.76px] text-white text-center font-bold">
           {t("historias_como_la_tuya")}
-        </h1>
+        </h2>
         <p className="text-[14px] md:text-[16px] my-4 text-white text-center">
           {t("muchos_ya_se")}
         </p>
@@ -726,12 +726,17 @@ function CardItem({
   isPartial = false,
   onCardClick,
   isExpanded = false,
+}: {
+  card: any;
+  isPartial?: boolean;
+  onCardClick?: (id: any) => void;
+  isExpanded?: boolean;
 }) {
   const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const isMobile = typeof window !== "undefined" && window.innerWidth < 1024;
 
-  const handleClick = (e) => {
+  const handleClick = (e: any) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -752,8 +757,8 @@ function CardItem({
     }
   };
 
-  const getCountryFlag = (pais) => {
-    const flagComponents = {
+  const getCountryFlag = (pais: string) => {
+    const flagComponents: Record<string, any> = {
       Argentina: AR,
       México: MX, 
       Alemania: DE,
@@ -793,8 +798,8 @@ function CardItem({
   };
   
 
-  const getCategoryIcon = (categoriaKey) => {
-    const iconMap = {
+  const getCategoryIcon = (categoriaKey: string) => {
+    const iconMap: Record<string, string> = {
       "educacion_y_centros_de_estudios_name": "/educacion.png",
       "voluntariados_y_centros_de_ayuda_name": "/voluntariados.png",
       "gestiones_migratorias_y_visas_name": "/gestiones.png",
@@ -809,7 +814,7 @@ function CardItem({
     return (
       <Image
         src={iconSrc}
-        alt={t(categoriaKey)}
+        alt={t(categoriaKey as any)}
         width={20}
         height={20}
         className="w-10 h-10 object-contain"
@@ -874,7 +879,6 @@ function CardItem({
               // Prevenir problemas de transparencia
               backgroundColor: "transparent",
               mixBlendMode: "normal",
-              WebkitMixBlendMode: "normal",
               // Optimizaciones de rendering
               transform: "translateZ(0)",
               WebkitTransform: "translateZ(0)",

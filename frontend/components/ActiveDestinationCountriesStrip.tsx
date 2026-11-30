@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
+import type { TranslationKey } from "@/app/lib/translations";
 import { writeStoredDestination } from "@/app/lib/destinationStore";
 
 type PublicationItem = {
   country?: string | null;
   headquarterCountry?: string | null;
+  primaryGroupKey?: string | null;
+  category?: string | null;
   fields?: Record<string, unknown> | null;
 };
 
@@ -154,10 +157,10 @@ function DestinationCard({
   t,
 }: {
   entry: CountryEntry;
-  t: (key: string) => string;
+  t: (key: TranslationKey) => string;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 rounded-full border border-white/20 bg-white/12 px-3.5 sm:px-4 py-2 sm:py-2.5 backdrop-blur-md shadow-sm transition hover:bg-white/20">
+    <div className="flex w-full min-w-0 items-center gap-2.5 sm:gap-3 rounded-full border border-white/20 bg-white/12 px-3.5 sm:px-4 py-2 sm:py-2.5 backdrop-blur-md shadow-sm transition hover:bg-white/20">
       <span
         aria-hidden="true"
         className="inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full bg-white/18 shadow-xs overflow-hidden"
@@ -222,7 +225,7 @@ export default function ActiveDestinationCountriesStrip() {
 
     const load = async () => {
       try {
-        const firstRes = await fetch("/api/publications?status=active&page=1&perPage=120");
+        const firstRes = await fetch("/api/publications?status=active&excludePrimaryGroupKey=prestacion&page=1&perPage=120");
         if (!firstRes.ok) return;
 
         const firstData = await firstRes.json();
@@ -233,7 +236,7 @@ export default function ActiveDestinationCountriesStrip() {
           const extraPromises: Promise<any>[] = [];
           for (let p = 2; p <= firstData.totalPages; p++) {
             extraPromises.push(
-              fetch(`/api/publications?status=active&page=${p}&perPage=${firstData.perPage || 50}`)
+              fetch(`/api/publications?status=active&excludePrimaryGroupKey=prestacion&page=${p}&perPage=${firstData.perPage || 50}`)
                 .then((r) => (r.ok ? r.json() : null))
                 .catch(() => null)
             );
@@ -249,37 +252,29 @@ export default function ActiveDestinationCountriesStrip() {
         const counts = new Map<string, CountryEntry>();
 
         for (const item of items) {
+          const pgk = String(item.primaryGroupKey ?? "").trim().toLowerCase();
+          const cat = String(item.category ?? "").trim().toLowerCase();
+          if (pgk === "prestacion" || pgk === "home-how-it-works" || cat === "home-how-it-works") {
+            continue;
+          }
+
           const fields = item.fields && typeof item.fields === "object" ? item.fields : {};
           const candidates = new Set<string>();
 
-          const directCountry = String(item.country ?? "").trim();
-          if (directCountry) candidates.add(directCountry);
+          const cleanCountry = (raw: unknown) =>
+            String(raw ?? "").trim().replace(/^[A-Za-z]{2}\s+(?=\p{L})/u, "").trim();
 
-          const hqCountry = String(item.headquarterCountry ?? "").trim();
-          if (hqCountry) candidates.add(hqCountry);
-
-          const destinationCountries = Array.isArray((fields as Record<string, unknown>).destinationCountries)
-            ? ((fields as Record<string, unknown>).destinationCountries as unknown[])
-            : [];
-          for (const entry of destinationCountries) {
-            const country = String(entry ?? "").trim();
-            if (country) candidates.add(country);
-          }
-
-          const receivingCountries = Array.isArray((fields as Record<string, unknown>).receivingCountries)
-            ? ((fields as Record<string, unknown>).receivingCountries as unknown[])
-            : [];
-          for (const entry of receivingCountries) {
-            const country = String(entry ?? "").trim();
-            if (country) candidates.add(country);
-          }
-
-          const travelDestinations = Array.isArray((fields as Record<string, unknown>).travelDestinations)
-            ? ((fields as Record<string, unknown>).travelDestinations as unknown[])
-            : [];
-          for (const entry of travelDestinations) {
-            const country = String((entry as any)?.country ?? entry ?? "").trim();
-            if (country) candidates.add(country);
+          const directCountry = cleanCountry(item.country);
+          if (directCountry) {
+            candidates.add(directCountry);
+          } else {
+            const travelDestinations = Array.isArray((fields as Record<string, unknown>).travelDestinations)
+              ? ((fields as Record<string, unknown>).travelDestinations as unknown[])
+              : [];
+            for (const entry of travelDestinations) {
+              const country = cleanCountry((entry as any)?.country ?? entry);
+              if (country) candidates.add(country);
+            }
           }
 
           for (const country of candidates) {
@@ -433,11 +428,17 @@ export default function ActiveDestinationCountriesStrip() {
               </button>
             )}
 
-            {/* Grid: 2 columns on tablet, 3 columns on desktop */}
+            {/* Dynamic layout: centered when 1 or 2 countries, 3-column grid when 3+ */}
             <div
-              className={`grid ${
-                viewport === "tablet" ? "grid-cols-2 max-w-2xl" : "grid-cols-3 max-w-4xl"
-              } gap-3 w-full transition-all duration-500 ease-in-out`}
+              className={`${
+                currentCards.length === 1
+                  ? "flex justify-center max-w-[320px]"
+                  : currentCards.length === 2
+                  ? "grid grid-cols-2 max-w-2xl"
+                  : viewport === "tablet"
+                  ? "grid grid-cols-2 max-w-2xl"
+                  : "grid grid-cols-3 max-w-4xl"
+              } gap-3 w-full mx-auto transition-all duration-500 ease-in-out`}
             >
               {currentCards.map((entry) => (
                 <DestinationCard

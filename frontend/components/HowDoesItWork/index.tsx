@@ -41,12 +41,12 @@ export default function HowDoesItWork() {
             </div>
 
             <div className="text-center lg:text-left lg:w-3/4 mt-16 px-6">
-              <h1 className="text-white text-[25.76px] leading-tight mb-4 text-start ">
+              <h2 className="text-white text-[25.76px] leading-tight mb-4 text-start ">
                 {t("llega_a_quienes")}
-              </h1>
-                <h1 className="text-white text-[16px] mb-6 text-start">
+              </h2>
+                <p className="text-white text-[16px] mb-6 text-start">
                   {t("en_travelgrin_tu")}
-                </h1>
+                </p>
                 <div className=" flex flex-row items-center  mb-6">
                   <Image
                     src="/persons-2.webp"

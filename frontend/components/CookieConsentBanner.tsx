@@ -4,17 +4,27 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { Settings, ShieldCheck, X } from "lucide-react";
+import { clarityConsent } from "@/app/lib/clarity";
+
+function getCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(new RegExp("(^|;\\s*)" + name + "=([^;]*)"));
+  return match ? decodeURIComponent(match[2]) : null;
+}
+
+function setPersistentCookie(name: string, value: string) {
+  if (typeof document === "undefined") return;
+  const maxAge = 60 * 60 * 24 * 365;
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
 
 export default function CookieConsentBanner() {
   const pathname = usePathname();
-  const isAdminRoute = Boolean(
-    pathname?.startsWith("/tgn-panel-control") || pathname?.startsWith("/admin")
-  );
   const { locale } = useTranslation();
   const [isVisible, setIsVisible] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
-  const [analyticsConsent, setAnalyticsConsent] = useState(true);
-  const [marketingConsent, setMarketingConsent] = useState(true);
+  const [analyticsConsent, setAnalyticsConsent] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
 
   const texts = {
     es: {
@@ -63,59 +73,95 @@ export default function CookieConsentBanner() {
       analytics: "Analisi e Statistiche",
       analyticsDesc: "Consente di misurare visite e fonti di traffico per migliorare il funzionamento del sito web.",
       marketing: "Marketing e Annunci",
-      marketingDesc: "Consente di mostrare annunci pertinenti e personalizzati in base ai tuoi interessi.",
+      marketingDesc: "Consente di mostrare annunci pertinenti e personalizzati in base ai tuoi intereses.",
     },
   };
 
   const currentText = texts[locale as keyof typeof texts] || texts.es;
 
-  useEffect(() => {
-    if (isAdminRoute) return;
-    // Verificar si el usuario ya decidió anteriormente
-    const consent = localStorage.getItem("tg_cookie_consent");
-    if (!consent) {
-      // Retrasar levemente la visualización para dar un efecto premium
-      const timer = setTimeout(() => {
-        setIsVisible(true);
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [isAdminRoute]);
+  const isAdminOrCheckout = Boolean(
+    pathname && (
+      pathname.includes("featured-payment") ||
+      pathname.includes("admin") ||
+      pathname.includes("tgn-panel-control") ||
+      pathname.includes("lgn-panel-control") ||
+      pathname.includes("provider-portal")
+    )
+  );
 
-  const updateGoogleConsent = (_analytics: boolean, _marketing: boolean) => {
-    // Deshabilitado en entorno de pruebas
+  useEffect(() => {
+    if (isAdminOrCheckout) {
+      setIsVisible(false);
+      return;
+    }
+
+    const localConsent = typeof window !== "undefined" ? localStorage.getItem("tg_cookie_consent") : null;
+    const cookieConsent = getCookie("tg_cookie_consent");
+    const existingConsent = localConsent || cookieConsent;
+
+    if (existingConsent) {
+      if (!localConsent && cookieConsent) {
+        localStorage.setItem("tg_cookie_consent", cookieConsent);
+      }
+      if (!cookieConsent && localConsent) {
+        setPersistentCookie("tg_cookie_consent", localConsent);
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setIsVisible(true);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [pathname, isAdminOrCheckout]);
+
+  const updateGoogleConsent = (analytics: boolean, marketing: boolean) => {
+    clarityConsent(analytics);
+    window.dispatchEvent(new Event("tg-consent-change"));
+    if (typeof window !== "undefined" && (window as any).gtag) {
+      (window as any).gtag("consent", "update", {
+        analytics_storage: analytics ? "granted" : "denied",
+        ad_storage: marketing ? "granted" : "denied",
+        ad_user_data: marketing ? "granted" : "denied",
+        ad_personalization: marketing ? "granted" : "denied",
+      });
+    }
   };
 
   const handleAcceptAll = () => {
     localStorage.setItem("tg_cookie_consent", "accepted");
+    localStorage.setItem("tg_cookie_analytics", "true");
+    localStorage.setItem("tg_cookie_marketing", "true");
+    setPersistentCookie("tg_cookie_consent", "accepted");
     updateGoogleConsent(true, true);
     setIsVisible(false);
   };
 
   const handleRejectAll = () => {
     localStorage.setItem("tg_cookie_consent", "rejected");
+    localStorage.setItem("tg_cookie_analytics", "false");
+    localStorage.setItem("tg_cookie_marketing", "false");
+    setPersistentCookie("tg_cookie_consent", "rejected");
     updateGoogleConsent(false, false);
     setIsVisible(false);
   };
 
   const handleSaveSelection = () => {
-    localStorage.setItem(
-      "tg_cookie_consent",
-      analyticsConsent && marketingConsent ? "accepted" : "custom"
-    );
-    // Guardar detalles de customización local por si acaso
+    const val = analyticsConsent && marketingConsent ? "accepted" : "custom";
+    localStorage.setItem("tg_cookie_consent", val);
+    setPersistentCookie("tg_cookie_consent", val);
     localStorage.setItem("tg_cookie_analytics", String(analyticsConsent));
     localStorage.setItem("tg_cookie_marketing", String(marketingConsent));
     updateGoogleConsent(analyticsConsent, marketingConsent);
     setIsVisible(false);
   };
 
-  if (isAdminRoute || !isVisible) return null;
+  if (!isVisible || isAdminOrCheckout) return null;
 
   return (
     <div className="fixed bottom-6 right-6 left-6 md:left-auto md:max-w-md z-[9999] animate-fade-in-up">
       <div className="relative overflow-hidden rounded-2xl border border-white/20 bg-slate-900/95 p-5 text-white shadow-2xl backdrop-blur-md">
-        
+
         {/* Top Accent Gradient Line */}
         <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#08D9BD] via-[#04B5BD] to-[#009ABC]" />
 
@@ -124,7 +170,7 @@ export default function CookieConsentBanner() {
             <ShieldCheck size={20} />
             <h3 className="font-semibold text-sm tracking-wide uppercase">{currentText.title}</h3>
           </div>
-          <button 
+          <button
             onClick={handleRejectAll}
             className="text-slate-400 hover:text-white transition"
             aria-label="Close"

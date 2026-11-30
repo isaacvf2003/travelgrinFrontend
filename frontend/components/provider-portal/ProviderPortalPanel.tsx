@@ -7,6 +7,7 @@ import ModalOferente from "@/components/ModalOferente";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { useCountry } from "@/app/context/CountryProvider";
+import { cleanAndRepairText } from "@/app/lib/encodingUtils";
 import { Briefcase, CalendarClock, CheckCircle2, CircleDollarSign, Crown, FilePlus2, LogOut, Mail, RefreshCcw, ShieldCheck, Sparkles } from "lucide-react";
 
 type PortalStats = {
@@ -60,6 +61,7 @@ type PortalSubmission = {
   previousPlan?: string;
   requestedPlan?: string;
   sourceServiceId?: string;
+  sourcePublicationId?: string;
   whatSearchingRaw?: string;
   draftData?: Record<string, unknown>;
   resubmittedAt?: string;
@@ -116,6 +118,8 @@ type VisiblePublicationEntry = {
   needsInfoSubmission: PortalSubmission | null;
   monthlyCancellationScheduled: boolean;
   monthlyCancellationAt: string | null;
+  downgradeScheduled?: boolean;
+  downgradeSubmission?: PortalSubmission | null;
 };
 
 type PlanPriceResponseItem = {
@@ -143,12 +147,12 @@ function formatDate(value: string | null, locale: string) {
   }).format(date);
 }
 
-function badgeClasses(kind: "pending" | "approved" | "rejected" | "needsInfo" | "free" | "featured" | "monthly" | "default") {
+function badgeClasses(kind: "pending" | "approved" | "rejected" | "needsInfo" | "free" | "basic_free" | "featured" | "monthly" | "default") {
   if (kind === "pending") return "bg-amber-100 text-amber-800 border-amber-200";
   if (kind === "approved") return "bg-emerald-100 text-emerald-800 border-emerald-200";
   if (kind === "rejected") return "bg-rose-100 text-rose-800 border-rose-200";
   if (kind === "needsInfo") return "bg-orange-100 text-orange-800 border-orange-200";
-  if (kind === "free") return "bg-slate-100 text-slate-700 border-slate-200";
+  if (kind === "free" || kind === "basic_free") return "bg-slate-100 text-slate-700 border-slate-200";
   if (kind === "featured") return "bg-cyan-100 text-cyan-800 border-cyan-200";
   if (kind === "monthly") return "bg-violet-100 text-violet-800 border-violet-200";
   return "bg-slate-100 text-slate-700 border-slate-200";
@@ -164,8 +168,23 @@ function formatPlanPrice(amount: number, currency: "ARS" | "USD", locale: string
 
 function normalizePortalPlanType(value: unknown): "basic_free" | "featured" | "monthly" {
   const raw = String(value ?? "").trim().toLowerCase();
-  if (raw === "featured" || raw === "featured_120d") return "featured";
-  if (raw === "monthly" || raw === "featured_monthly") return "monthly";
+  if (
+    raw === "featured" ||
+    raw === "featured_120d" ||
+    raw === "featured_180d" ||
+    raw.includes("destacad") ||
+    raw.includes("featured")
+  ) {
+    return "featured";
+  }
+  if (
+    raw === "monthly" ||
+    raw === "featured_monthly" ||
+    raw.includes("mensual") ||
+    raw.includes("monthly")
+  ) {
+    return "monthly";
+  }
   return "basic_free";
 }
 
@@ -196,20 +215,8 @@ function normalizeBrokenLatinText(value: string) {
 }
 
 function decodeLikelyMojibake(value: string) {
-  if (!/(?:Ã[\x80-\xBF\xA0-\xFF]|Â[\xA0-\xFF]|â€[\x80-\xBF\xA0-\xFF]|ï¿½)/.test(value)) return value;
-  let current = value;
-  for (let index = 0; index < 3; index += 1) {
-    try {
-      const bytes = Uint8Array.from(current, (char) => char.charCodeAt(0));
-      const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (!decoded || decoded === current || decoded.includes("\uFFFD")) break;
-      current = decoded;
-      if (!/(?:Ã[\x80-\xBF\xA0-\xFF]|Â[\xA0-\xFF]|â€[\x80-\xBF\xA0-\xFF]|ï¿½)/.test(current)) break;
-    } catch {
-      break;
-    }
-  }
-  return normalizePortalMojibake(current);
+  if (!value) return "";
+  return cleanAndRepairText(value);
 }
 
 function normalizePortalMojibake(value: string) {
@@ -406,14 +413,6 @@ export default function ProviderPortalPanel() {
   const [panelError, setPanelError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Google Authenticator MFA States
-  const [mfaStep, setMfaStep] = useState<"" | "setup" | "verify">("");
-  const [mfaToken, setMfaToken] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [mfaSecretText, setMfaSecretText] = useState("");
-  const [mfaQrUrl, setMfaQrUrl] = useState("");
-  const [mfaSubmitting, setMfaSubmitting] = useState(false);
-  const [mfaError, setMfaError] = useState("");
   const [openSubmissionModal, setOpenSubmissionModal] = useState(false);
   const [modalPlanIntent, setModalPlanIntent] = useState<"basic_free" | "featured" | "monthly">("basic_free");
   const [preferredPaidPlanType, setPreferredPaidPlanType] = useState<"featured_120d" | "featured_monthly">("featured_120d");
@@ -751,84 +750,6 @@ export default function ProviderPortalPanel() {
       locale === "it" ? "L'admin deve ancora configurare questo prezzo per il paese del tuo passaporto." :
       "El admin todavÃ­a tiene que configurar este precio para el paÃ­s de tu pasaporte.",
   }), [locale]);
-
-  const mfaCopy = useMemo(() => ({
-    mfaSetupTitle:
-      locale === "en" ? "Set up Multi-Factor Authentication (MFA)" :
-      locale === "pt" ? "Configurar Autenticação de Dois Fatores (MFA)" :
-      locale === "it" ? "Configura l'autenticazione a due fattori (MFA)" :
-      "Configurar Doble Factor (MFA)",
-    mfaSetupBody:
-      locale === "en" ? "To protect your account, link it with your authenticator app (Google Authenticator, Authy, etc.)." :
-      locale === "pt" ? "Para proteger sua conta, vincule-a ao seu aplicativo de autenticação (Google Authenticator, Authy, etc.)." :
-      locale === "it" ? "Per proteggere il tuo account, collegalo alla tua app di autenticazione (Google Authenticator, Authy, ecc.)." :
-      "Para proteger tu cuenta, vinculala con tu aplicación de autenticación (Google Authenticator, Authy, etc.).",
-    mfaSetupSecretLabel:
-      locale === "en" ? "Manual Secret Code" :
-      locale === "pt" ? "Código Secreto Manual" :
-      locale === "it" ? "Codice segreto manuale" :
-      "Código Secreto Manual",
-    mfaSetupHint:
-      locale === "en" ? "Double-click to copy" :
-      locale === "pt" ? "Clique duas vezes para copiar" :
-      locale === "it" ? "Fai doppio clic per copiare" :
-      "Hacé doble clic para copiar",
-    mfaCodeLabel:
-      locale === "en" ? "Enter the 6-digit code:" :
-      locale === "pt" ? "Insira o código de 6 dígitos:" :
-      locale === "it" ? "Inserisci il codice a 6 cifre:" :
-      "Ingresa el código de 6 dígitos:",
-    mfaSetupSubmit:
-      locale === "en" ? "Confirm and Activate" :
-      locale === "pt" ? "Confirmar e Ativar" :
-      locale === "it" ? "Conferma e attiva" :
-      "Confirmar y Activar",
-    mfaVerifyTitle:
-      locale === "en" ? "Security Verification" :
-      locale === "pt" ? "Verificação de Segurança" :
-      locale === "it" ? "Verifica di sicurezza" :
-      "Verificación de Seguridad",
-    mfaVerifyBody:
-      locale === "en" ? "Enter the 6-digit code generated by your authenticator app for this email." :
-      locale === "pt" ? "Insira o código de 6 dígitos gerado pelo seu aplicativo de autenticação para este e-mail." :
-      locale === "it" ? "Inserisci il codice a 6 cifre generato dalla tua app di autenticazione per questa email." :
-      "Ingresa el código de 6 dígitos generado por tu aplicación de autenticación para este email.",
-    mfaVerifySubmit:
-      locale === "en" ? "Log In" :
-      locale === "pt" ? "Iniciar Sessão" :
-      locale === "it" ? "Accedi" :
-      "Iniciar Sesión",
-    mfaVerifying:
-      locale === "en" ? "Verifying..." :
-      locale === "pt" ? "Verificando..." :
-      locale === "it" ? "Verifica in corso..." :
-      "Verificando...",
-    mfaVerifyCodeLabel:
-      locale === "en" ? "Authenticator Code:" :
-      locale === "pt" ? "Código do Autenticador:" :
-      locale === "it" ? "Codice di autenticazione:" :
-      "Código de Autenticador:",
-    mfaInstallTitle:
-      locale === "en" ? "Don't have an authenticator app?" :
-      locale === "pt" ? "Não tem un aplicativo de autenticação?" :
-      locale === "it" ? "Non hai un'app di autenticazione?" :
-      "¿No tenés un autenticador?",
-    mfaInstallBody:
-      locale === "en" ? "Download Google Authenticator on your phone from the official stores:" :
-      locale === "pt" ? "Baixe o Google Authenticator no seu celular nas lojas oficiais:" :
-      locale === "it" ? "Scarica Google Authenticator sul tuo telefono dagli store ufficiali:" :
-      "Descargá Google Authenticator en tu celular desde las tiendas oficiales:",
-    mfaGooglePlay:
-      locale === "en" ? "Download for Android" :
-      locale === "pt" ? "Baixar para Android" :
-      locale === "it" ? "Scarica per Android" :
-      "Descargar para Android",
-    mfaAppStore:
-      locale === "en" ? "Download for iOS" :
-      locale === "pt" ? "Baixar para iOS" :
-      locale === "it" ? "Scarica per iOS" :
-      "Descargar para iOS",
-  }), [locale]);
   const portalStatus = String(searchParams.get("portal_status") ?? "").trim().toLowerCase();
   const portalAction = String(searchParams.get("portal_action") ?? "").trim().toLowerCase();
   const portalSubmissionId = String(searchParams.get("submission_id") ?? "").trim();
@@ -968,110 +889,6 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
       setLoading(false);
     }
   }, [copy.loadPanelError]);
-
-  // Handle MFA tokens from URL
-  useEffect(() => {
-    const action = searchParams.get("mfa_action");
-    const token = searchParams.get("mfa_token");
-    if (action === "setup" && token) {
-      setMfaStep("setup");
-      setMfaToken(token);
-      try {
-        const parts = token.split(".");
-        if (parts.length === 3) {
-          const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
-          if (payload.tempSecret) {
-            setMfaSecretText(payload.tempSecret);
-            const emailVal = payload.email || "travelgrin-provider";
-            const issuer = "Travelgrin";
-            const uri = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(emailVal)}?secret=${payload.tempSecret}&issuer=${encodeURIComponent(issuer)}`;
-            setMfaQrUrl(`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(uri)}`);
-          }
-        }
-      } catch (err) {
-        console.error("Error decoding MFA setup token:", err);
-      }
-    } else if (action === "verify" && token) {
-      setMfaStep("verify");
-      setMfaToken(token);
-    }
-  }, [searchParams]);
-
-  const handleMfaSetupSubmit = async () => {
-    setMfaSubmitting(true);
-    setMfaError("");
-    try {
-      const res = await fetch("/api/provider-portal/mfa/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mfaToken, code: mfaCode }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.ok === false) {
-        throw new Error(data?.error || "Error al verificar código.");
-      }
-      toast.success(copy.accessOk);
-      
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.delete("mfa_action");
-      nextUrl.searchParams.delete("mfa_token");
-      nextUrl.searchParams.set("portal_status", "ok");
-      
-      if (data.redirectParams) {
-        const parts = new URLSearchParams(data.redirectParams);
-        parts.forEach((val, key) => {
-          nextUrl.searchParams.set(key, val);
-        });
-      }
-      
-      window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
-      setMfaStep("");
-      setMfaCode("");
-      await loadSession();
-    } catch (err) {
-      setMfaError(err instanceof Error ? err.message : "Error de red.");
-    } finally {
-      setMfaSubmitting(false);
-    }
-  };
-
-  const handleMfaVerifySubmit = async () => {
-    setMfaSubmitting(true);
-    setMfaError("");
-    try {
-      const res = await fetch("/api/provider-portal/mfa/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mfaToken, code: mfaCode }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.ok === false) {
-        throw new Error(data?.error || "Código de verificación incorrecto.");
-      }
-      toast.success(copy.accessOk);
-      
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.delete("mfa_action");
-      nextUrl.searchParams.delete("mfa_token");
-      nextUrl.searchParams.set("portal_status", "ok");
-      
-      if (data.redirectParams) {
-        const parts = new URLSearchParams(data.redirectParams);
-        parts.forEach((val, key) => {
-          nextUrl.searchParams.set(key, val);
-        });
-      }
-      
-      window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
-      setMfaStep("");
-      setMfaCode("");
-      await loadSession();
-    } catch (err) {
-      setMfaError(err instanceof Error ? err.message : "Error de red.");
-    } finally {
-      setMfaSubmitting(false);
-    }
-  };
 
   useEffect(() => {
     void loadSession();
@@ -1260,80 +1077,181 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
     }
   };
 
-  const planBadge = (planType: PortalSubmission["planType"]) => {
-    if (planType === "featured") return { label: copy.featured, kind: "featured" as const };
-    if (planType === "monthly") return { label: copy.monthly, kind: "monthly" as const };
-    return { label: copy.free, kind: "free" as const };
-  };
+  const formatPortalPlanLabel = useCallback((value: unknown, itemOrDraft?: any): string => {
+    const raw = String(value ?? "").trim();
+    const duration = Number(
+      itemOrDraft?.planDurationDays ??
+      itemOrDraft?.draftData?.planDurationDays ??
+      itemOrDraft?.draftData?.promoMeta?.durationDays ??
+      (itemOrDraft as any)?.promoMeta?.durationDays ??
+      0
+    );
+    if (!raw) {
+      const kind = normalizePortalPlanType(itemOrDraft?.planType ?? itemOrDraft?.requestedPlan);
+      if (kind === "monthly") return copy.monthly;
+      if (kind === "featured") {
+        if (duration > 0) {
+          return locale === "en"
+            ? `Featured ${duration} days`
+            : locale === "pt"
+              ? `Destaque ${duration} dias`
+              : locale === "it"
+                ? `In evidenza ${duration} giorni`
+                : `Destacado ${duration} días`;
+        }
+        return copy.featured;
+      }
+      return duration > 0
+        ? locale === "en"
+          ? `Free ${duration} days`
+          : locale === "pt"
+            ? `Grátis ${duration} dias`
+            : locale === "it"
+              ? `Gratis ${duration} giorni`
+              : `Gratis ${duration} días`
+        : copy.free;
+    }
+    const lower = raw.toLowerCase();
+    if (lower === "featured_monthly" || lower === "monthly" || lower.includes("mensual") || lower.includes("monthly")) {
+      return copy.monthly;
+    }
+    const matchDays = raw.match(/(\d+)\s*(días|dias|d|days|giorni)/i);
+    const d = matchDays && matchDays[1] ? Number(matchDays[1]) : duration;
+
+    if (lower.includes("destacad") || lower.includes("featured") || lower === "featured_120d" || lower === "featured_180d") {
+      if (d > 0) {
+        return locale === "en"
+          ? `Featured ${d} days`
+          : locale === "pt"
+            ? `Destaque ${d} dias`
+            : locale === "it"
+              ? `In evidenza ${d} giorni`
+              : `Destacado ${d} días`;
+      }
+      return copy.featured;
+    }
+    if (lower.includes("gratis") || lower.includes("free") || lower === "basic_free" || lower === "free") {
+      if (d > 0) {
+        return locale === "en"
+          ? `Free ${d} days`
+          : locale === "pt"
+            ? `Grátis ${d} dias`
+            : locale === "it"
+              ? `Gratis ${d} giorni`
+              : `Gratis ${d} días`;
+      }
+      return copy.free;
+    }
+    return raw;
+  }, [copy.featured, copy.free, copy.monthly, locale]);
+
+  const planBadge = useCallback((planType: PortalSubmission["planType"] | string, itemOrDraft?: any) => {
+    const kind = normalizePortalPlanType(planType ?? itemOrDraft?.requestedPlan ?? itemOrDraft?.planType);
+    const label = formatPortalPlanLabel(itemOrDraft?.requestedPlan ?? planType, itemOrDraft);
+    return { label, kind };
+  }, [formatPortalPlanLabel]);
+
   const getPortalPaymentView = useCallback((submission: PortalSubmission) => {
-  const isChangeRequest = String(submission.requestKind ?? "").trim().toLowerCase() === "edit_publication";
-  const planType = String(submission.planType ?? "").trim().toLowerCase();
-  const isPaidPlan = ["featured", "featured_120d", "monthly", "featured_monthly"].includes(planType);
-  if (isChangeRequest && isPaidPlan) {
-    return "confirmed" as const;
-  }
+    const isChangeRequest = String(submission.requestKind ?? "").trim().toLowerCase() === "edit_publication";
+    const planType = String(submission.planType ?? submission.requestedPlan ?? "").trim().toLowerCase();
+    const isPaidPlan =
+      ["featured", "featured_120d", "featured_180d", "monthly", "featured_monthly"].includes(planType) ||
+      planType.includes("destacad") ||
+      planType.includes("featured") ||
+      planType.includes("mensual") ||
+      planType.includes("monthly");
+    if (isChangeRequest && isPaidPlan) {
+      return "confirmed" as const;
+    }
 
-  const draft = submission.draftData ?? {};
+    const draft = submission.draftData ?? {};
+    const isPromoFree = Boolean(
+      draft?.isFreePromo === true ||
+      draft?.discountedPlanAmount === 0 ||
+      (draft?.promoMeta && typeof draft.promoMeta === "object" && (
+        (draft.promoMeta as Record<string, unknown>).discountPercent === 100 ||
+        (draft.promoMeta as Record<string, unknown>).customPrice === 0
+      ))
+    );
+    if (isPromoFree) {
+      return "confirmed" as const;
+    }
 
-  const values = [
-    submission.paymentStatus,
-    submission.paymentReturnStatus,
-    draft.paymentStatus,
-    draft.paymentReturnStatus,
-    draft.status,
-    draft.returnStatus,
-  ].map((value) => String(value ?? "").trim().toLowerCase()).filter(Boolean);
+    const values = [
+      submission.paymentStatus,
+      submission.paymentReturnStatus,
+      draft.paymentStatus,
+      draft.paymentReturnStatus,
+      draft.status,
+      draft.returnStatus,
+    ].map((value) => String(value ?? "").trim().toLowerCase()).filter(Boolean);
 
-  const hasPaymentReference = [
-    submission.providerPaymentId,
-    draft.providerPaymentId,
-    draft.paymentId,
-    draft.externalReference,
-    draft.paymentReference,
-    draft.merchantCheckoutToken,
-    draft.checkoutId,
-  ].some((value) => String(value ?? "").trim());
+    const hasPaymentReference = [
+      submission.providerPaymentId,
+      draft.providerPaymentId,
+      draft.paymentId,
+      draft.externalReference,
+      draft.paymentReference,
+      draft.merchantCheckoutToken,
+      draft.checkoutId,
+    ].some((value) => String(value ?? "").trim());
 
-  if (values.some((value) => ["paid", "approved", "completed", "success", "ok", "accepted", "aceptado"].includes(value))) {
-    return "confirmed" as const;
-  }
+    if (values.some((value) => ["paid", "approved", "completed", "success", "ok", "accepted", "aceptado"].includes(value))) {
+      return "confirmed" as const;
+    }
 
-  if (values.some((value) => ["failed", "rejected", "cancelled", "canceled", "error", "declined"].includes(value))) {
-    return "failed" as const;
-  }
+    if (values.some((value) => ["failed", "rejected", "cancelled", "canceled", "error", "declined"].includes(value))) {
+      return "failed" as const;
+    }
 
-  if (hasPaymentReference || values.some((value) => ["processing", "pending", "in_process", "in_review"].includes(value))) {
-    return "review" as const;
-  }
+    if (hasPaymentReference || values.some((value) => ["processing", "pending", "in_process", "in_review"].includes(value))) {
+      return "review" as const;
+    }
 
-  return "none" as const;
-}, []);
- const getResolvedProviderPaymentId = useCallback((submission: PortalSubmission) => {
-  const draft = submission.draftData ?? {};
-  return [
-    submission.providerPaymentId,
-    draft.providerPaymentId,
-    draft.paymentId,
-    draft.externalReference,
-    draft.paymentReference,
-    draft.checkoutId,
-  ].map((value) => String(value ?? "").trim()).find(Boolean) ?? "";
-}, []);
- const getVisualSubmissionStage = useCallback((submission: PortalSubmission) => {
+    return "none" as const;
+  }, []);
+
+  const getResolvedProviderPaymentId = useCallback((submission: PortalSubmission) => {
+    const draft = submission.draftData ?? {};
+    return [
+      submission.providerPaymentId,
+      draft.providerPaymentId,
+      draft.paymentId,
+      draft.externalReference,
+      draft.paymentReference,
+      draft.checkoutId,
+    ].map((value) => String(value ?? "").trim()).find(Boolean) ?? "";
+  }, []);
+
+  const getVisualSubmissionStage = useCallback((submission: PortalSubmission) => {
     const normalizedStatus = String(submission.status ?? "").trim().toLowerCase();
     const paymentView = getPortalPaymentView(submission);
     const expiration = submission.expirationAt ? new Date(submission.expirationAt).getTime() : 0;
     const isExpired = Boolean(expiration) && !Number.isNaN(expiration) && expiration < Date.now();
     const isResubmitted = Boolean(submission.resubmittedAt || submission.draftData?.resubmittedAt);
+    const draft = submission.draftData ?? {};
+    const isPromoFree = Boolean(
+      draft?.isFreePromo === true ||
+      draft?.discountedPlanAmount === 0 ||
+      (draft?.promoMeta && typeof draft.promoMeta === "object" && (
+        (draft.promoMeta as Record<string, unknown>).discountPercent === 100 ||
+        (draft.promoMeta as Record<string, unknown>).customPrice === 0
+      ))
+    );
+
     if (normalizedStatus === "rejected") return "rejected" as const;
     if (normalizedStatus === "needs_info") return "needsInfo" as const;
     if (["cancelled", "canceled"].includes(normalizedStatus) && paymentView !== "confirmed" && paymentView !== "review") {
-  return "cancelled" as const;}
+      return "cancelled" as const;
+    }
     if (["aprobado", "approved", "active", "activo", "paid"].includes(normalizedStatus)) {
       return isExpired ? "expired" as const : "approved" as const;
     }
+    if (isPromoFree || normalizedStatus === "pendiente" || (normalizedStatus === "pendiente_pago" && paymentView === "confirmed")) {
+      return isExpired ? "expired" as const : (isResubmitted ? "resubmitted" as const : "pending" as const);
+    }
     if (paymentView === "confirmed" || paymentView === "review") {
-    return "paymentPending" as const;
+      return "paymentPending" as const;
     }
     
     if (["pendiente_pago", "payment_pending"].includes(normalizedStatus) || paymentView === "failed") {
@@ -1342,7 +1260,8 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
     if (isExpired) return "expired" as const;
     if (isResubmitted) return "resubmitted" as const;
     return "pending" as const;
-    }, [getPortalPaymentView]);
+  }, [getPortalPaymentView]);
+
   const visualSubmissionLabel = useCallback((submission: PortalSubmission) => {
     const stage = getVisualSubmissionStage(submission);
     if (stage === "approved") return t("providerPortal.status.approved");
@@ -1364,25 +1283,38 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
   }, [getVisualSubmissionStage]);
 
   const visualPaymentLabel = useCallback((submission: PortalSubmission) => {
-  const paymentView = getPortalPaymentView(submission);
+    const draft = submission.draftData ?? {};
+    const isPromoFree = Boolean(
+      draft?.isFreePromo === true ||
+      draft?.discountedPlanAmount === 0 ||
+      (draft?.promoMeta && typeof draft.promoMeta === "object" && (
+        (draft.promoMeta as Record<string, unknown>).discountPercent === 100 ||
+        (draft.promoMeta as Record<string, unknown>).customPrice === 0
+      ))
+    );
+    if (isPromoFree) {
+      return locale === "en" ? "100% Promo discount" : locale === "pt" ? "Cupom 100% bonificado" : locale === "it" ? "Coupon 100% scontato" : "Cupón 100% bonificado";
+    }
 
-  if (paymentView === "confirmed") {
-    return locale === "en" ? "Payment accepted" : locale === "pt" ? "Pagamento aceito" : locale === "it" ? "Pagamento accettato" : "Pago aceptado";
-  }
+    const paymentView = getPortalPaymentView(submission);
 
-  if (paymentView === "review") {
-    return locale === "en" ? "Payment under review" : locale === "pt" ? "Pagamento em revisão" : locale === "it" ? "Pagamento in revisione" : "Pago en revisión";
-  }
+    if (paymentView === "confirmed") {
+      return locale === "en" ? "Payment accepted" : locale === "pt" ? "Pagamento aceito" : locale === "it" ? "Pagamento accettato" : "Pago aceptado";
+    }
 
-  if (paymentView === "failed") return t("providerPortal.payment.rejected");
+    if (paymentView === "review") {
+      return locale === "en" ? "Payment under review" : locale === "pt" ? "Pagamento em revisão" : locale === "it" ? "Pagamento in revisione" : "Pago en revisión";
+    }
 
-  return t("providerPortal.payment.notCompleted");
-}, [getPortalPaymentView, locale, t]);
+    if (paymentView === "failed") return t("providerPortal.payment.rejected");
 
-const visualPaymentKind = useCallback((submission: PortalSubmission) => {
-  const paymentView = getPortalPaymentView(submission);
+    return t("providerPortal.payment.notCompleted");
+  }, [getPortalPaymentView, locale, t]);
 
-  if (paymentView === "confirmed") return "approved" as const;
+  const visualPaymentKind = useCallback((submission: PortalSubmission) => {
+    const paymentView = getPortalPaymentView(submission);
+
+    if (paymentView === "confirmed") return "approved" as const;
   if (paymentView === "failed") return "rejected" as const;
 
   return "pending" as const;
@@ -2055,145 +1987,7 @@ const visualPaymentKind = useCallback((submission: PortalSubmission) => {
           ) : null}
         </div>
 
-        {mfaStep === "setup" ? (
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm max-w-lg mx-auto">
-            <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="h-6 w-6 text-[#0B8FA3]" />
-              {mfaCopy.mfaSetupTitle}
-            </h3>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-              {mfaCopy.mfaSetupBody}
-            </p>
-            
-            <div className="mt-6 flex flex-col items-center gap-4 bg-slate-50 p-5 rounded-2xl border border-slate-100">
-              {mfaQrUrl ? (
-                <img src={mfaQrUrl} alt="Código QR de Autenticación" className="w-48 h-48 border rounded-xl bg-white p-2 animate-fade-in" />
-              ) : null}
-              
-              <div className="text-center w-full">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">{mfaCopy.mfaSetupSecretLabel}</span>
-                <span className="mt-1 inline-block bg-white border border-slate-200 rounded-lg px-4 py-2 text-sm font-mono font-bold text-slate-800 tracking-widest select-all">
-                  {mfaSecretText}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">{mfaCopy.mfaSetupHint}</span>
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {mfaCopy.mfaCodeLabel}
-                </label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
-                  placeholder="000000"
-                  className="h-12 w-full text-center text-2xl tracking-[0.5em] font-bold rounded-2xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-[#0B8FA3]/25"
-                />
-              </div>
-
-              {mfaError ? <p className="text-sm text-red-600 font-semibold">{mfaError}</p> : null}
-
-              <button
-                type="button"
-                onClick={handleMfaSetupSubmit}
-                disabled={mfaCode.length !== 6 || mfaSubmitting}
-                className="w-full h-12 rounded-2xl bg-[#0B8FA3] text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60 flex items-center justify-center transition-opacity"
-              >
-                {mfaSubmitting ? mfaCopy.mfaVerifying : mfaCopy.mfaSetupSubmit}
-              </button>
-
-              <div className="border-t border-slate-100 mt-6 pt-5 space-y-3">
-                <h4 className="text-sm font-semibold text-slate-800">{mfaCopy.mfaInstallTitle}</h4>
-                <p className="text-xs text-slate-500">{mfaCopy.mfaInstallBody}</p>
-                <div className="flex flex-wrap gap-2.5 pt-1">
-                  <a
-                    href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <img src="/google-play.webp" alt="Google Play" className="h-4 w-auto object-contain" />
-                    <span>{mfaCopy.mfaGooglePlay}</span>
-                  </a>
-                  <a
-                    href="https://apps.apple.com/app/google-authenticator/id388497605"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <img src="/logotipo-de-apple.webp" alt="App Store" className="h-4 w-auto object-contain" />
-                    <span>{mfaCopy.mfaAppStore}</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : mfaStep === "verify" ? (
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm max-w-md mx-auto">
-            <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <ShieldCheck className="h-6 w-6 text-[#0B8FA3]" />
-              {mfaCopy.mfaVerifyTitle}
-            </h3>
-            <p className="mt-2 text-sm text-slate-600">
-              {mfaCopy.mfaVerifyBody}
-            </p>
-
-            <div className="mt-6 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {mfaCopy.mfaVerifyCodeLabel}
-                </label>
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
-                  placeholder="000000"
-                  className="h-12 w-full text-center text-2xl tracking-[0.5em] font-bold rounded-2xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-[#0B8FA3]/25"
-                />
-              </div>
-
-              {mfaError ? <p className="text-sm text-red-600 font-semibold">{mfaError}</p> : null}
-
-              <button
-                type="button"
-                onClick={handleMfaVerifySubmit}
-                disabled={mfaCode.length !== 6 || mfaSubmitting}
-                className="w-full h-12 rounded-2xl bg-[#0B8FA3] text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60 flex items-center justify-center transition-opacity"
-              >
-                {mfaSubmitting ? mfaCopy.mfaVerifying : mfaCopy.mfaVerifySubmit}
-              </button>
-
-              <div className="border-t border-slate-100 mt-6 pt-5 space-y-3">
-                <h4 className="text-sm font-semibold text-slate-800">{mfaCopy.mfaInstallTitle}</h4>
-                <p className="text-xs text-slate-500">{mfaCopy.mfaInstallBody}</p>
-                <div className="flex flex-wrap gap-2.5 pt-1">
-                  <a
-                    href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <img src="/google-play.webp" alt="Google Play" className="h-4 w-auto object-contain" />
-                    <span>{mfaCopy.mfaGooglePlay}</span>
-                  </a>
-                  <a
-                    href="https://apps.apple.com/app/google-authenticator/id388497605"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-                  >
-                    <img src="/logotipo-de-apple.webp" alt="App Store" className="h-4 w-auto object-contain" />
-                    <span>{mfaCopy.mfaAppStore}</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : !authenticated ? (
+        {!authenticated ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="max-w-2xl">
               <h3 className="text-lg font-semibold text-slate-900">{copy.requestTitle}</h3>
@@ -2338,15 +2132,14 @@ const visualPaymentKind = useCallback((submission: PortalSubmission) => {
                 </div>
                 <div className="mt-4 max-h-[420px] space-y-2 overflow-y-auto pr-1">
                   {sortedSubmissions.length ? sortedSubmissions.map((item) => {
-                    const plan = planBadge(item.planType);
+                    const plan = planBadge(item.planType, item);
                     const statusKind = visualSubmissionKind(item);
                     const statusLabel = visualSubmissionLabel(item);
                     const paymentView = getPortalPaymentView(item);
                     const paymentLabel = visualPaymentLabel(item);
-                    const requestedPlan = String(item.requestedPlan ?? "").trim().toLowerCase();
                     const isFreeRequest =
                       normalizePortalPlanType(item.planType) === "basic_free" &&
-                      !["featured", "featured_120d", "monthly", "featured_monthly"].includes(requestedPlan);
+                      normalizePortalPlanType(item.requestedPlan) === "basic_free";
                     const showPaymentInfo = !isFreeRequest;
                     const normalizedStatus = String(item.status ?? "").trim().toLowerCase();
                     const isApproved = ["aprobado", "approved", "active", "activo", "paid"].includes(normalizedStatus);
@@ -2460,10 +2253,10 @@ const visualPaymentKind = useCallback((submission: PortalSubmission) => {
                           ) : null}
                           <div className="sm:col-span-2"><span className="font-medium text-slate-800">{planCopy.requestType}:</span> {requestKindLabel(item.requestKind)}</div>
                           {item.previousPlan ? (
-                            <div><span className="font-medium text-slate-800">{locale === "en" ? "Previous plan" : locale === "pt" ? "Plano anterior" : locale === "it" ? "Piano precedente" : "Plan anterior"}:</span> {item.previousPlan === "monthly" ? copy.monthly : item.previousPlan === "featured" ? copy.featured : copy.free}</div>
+                            <div><span className="font-medium text-slate-800">{locale === "en" ? "Previous plan" : locale === "pt" ? "Plano anterior" : locale === "it" ? "Piano precedente" : "Plan anterior"}:</span> {formatPortalPlanLabel(item.previousPlan, item)}</div>
                           ) : null}
                           {item.requestedPlan ? (
-                            <div><span className="font-medium text-slate-800">{locale === "en" ? "Requested plan" : locale === "pt" ? "Plano solicitado" : locale === "it" ? "Piano richiesto" : "Plan solicitado"}:</span> {item.requestedPlan === "featured_monthly" || item.requestedPlan === "monthly" ? copy.monthly : item.requestedPlan === "featured_120d" || item.requestedPlan === "featured" ? copy.featured : copy.free}</div>
+                            <div><span className="font-medium text-slate-800">{locale === "en" ? "Requested plan" : locale === "pt" ? "Plano solicitado" : locale === "it" ? "Piano richiesto" : "Plan solicitado"}:</span> {formatPortalPlanLabel(item.requestedPlan, item)}</div>
                           ) : null}
                           {item.statusReason ? (
                             <div className="sm:col-span-2"><span className="font-medium text-slate-800">{t("admin.request.reason")}:</span> {decodeLikelyMojibake(item.statusReason)}</div>
@@ -2586,7 +2379,7 @@ const visualPaymentKind = useCallback((submission: PortalSubmission) => {
                           <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                             {(() => {
                               const now = new Date();
-                              const exp = new Date(effectiveExpiration);
+                              const exp = new Date(effectiveExpiration ?? 0);
                               const diffMs = exp.getTime() - now.getTime();
                               if (diffMs <= 0) {
                                 return locale === "en"

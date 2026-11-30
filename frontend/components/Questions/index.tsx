@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ChevronDown, Sparkles, Globe, Heart, Lightbulb } from "lucide-react";
 import Image from "next/image";
 import { useTranslation } from "@/app/hooks/useTranslation";
-const FAQItem = ({ question, answer, isOpen, onToggle }) => (
+const FAQItem = ({ question, answer, isOpen, onToggle }: { question: string; answer: string; isOpen?: boolean; onToggle: () => void }) => (
   <div className="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-all duration-300 hover:scale-[1.01] group border border-gray-100">
     {/*STYLOS CARD:  shadow-lg  hover:shadow-xl transition-all duration-300 hover:scale-[1.01] */}
     <button
@@ -45,9 +45,9 @@ const FAQItem = ({ question, answer, isOpen, onToggle }) => (
 
 export default function TravelgrinFAQ() {
   const {t} = useTranslation()
-  const [openItems, setOpenItems] = useState({});
+  const [openItems, setOpenItems] = useState<Record<number, boolean>>({});
 
-  const toggleItem = (index) => {
+  const toggleItem = (index: number) => {
     setOpenItems((prev) => ({
       ...prev,
       [index]: !prev[index],
@@ -84,9 +84,9 @@ export default function TravelgrinFAQ() {
         {/* Header matching the teal-purple gradient style */}
         <div className="text-center mb-12">
           <div className="inline-flex items-center gap-3 mb-6">
-            <h1 style={{ color: "#273166" }} className="text-[22px] md:text-[25.76px] font-bold">
+            <h2 style={{ color: "#273166" }} className="text-[22px] md:text-[25.76px] font-bold">
               {t("preguntas_frecuentes")}
-            </h1>
+            </h2>
           </div>
           <p className="text-[14px] md:text-[16px] text-gray-600 mb-6">
             {t("resolvemos")}
@@ -107,7 +107,6 @@ export default function TravelgrinFAQ() {
               key={index}
               question={faq.question}
               answer={faq.answer}
-              icon={faq.icon}
               isOpen={openItems[index]}
               onToggle={() => toggleItem(index)}
             />
