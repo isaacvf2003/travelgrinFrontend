@@ -13,7 +13,7 @@ import DestinationSelect from "../DestinationSelect";
 import MaterialTextarea from "../MaterialTextarea";
 import MaterialInputs from "../MaterialInput";
 import FloatingAIButton from "../FloatingAIButton";
-import ModalAI from "../ModalAI";
+import ModalAI, { type AssistantFieldKey, type AssistantSuggestion } from "../ModalAI";
 import CountryMultiSelect from "../CountryMultiSelect";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
@@ -3404,16 +3404,6 @@ export default function ModalOferente({
         {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
       </div>
 
-      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-        <CountryMultiSelect
-          label={mt("oferente_pasaportes_label")}
-          selected={passportCountries}
-          onChange={setPassportCountries}
-          placeholder={mt("oferente_pasaportes_placeholder")}
-        />
-        <p className="mt-2 text-xs text-slate-500">{mt("oferente_pasaportes_helper")}</p>
-      </div>
-
       <div className="space-y-4">
         <MaterialTextarea value={included} setValue={setIncluded} placeholder={mt("oferente_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea value={notIncluded} setValue={setNotIncluded} placeholder={mt("oferente_no_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
@@ -3663,14 +3653,24 @@ export default function ModalOferente({
 
   const previewStep = (
     <>
-      <div className="flex items-start gap-3 rounded-2xl border border-[#BFEAF3] bg-[#EAF9FB]/85 p-4 text-sm text-[#1D3B58]">
-        <Eye className="mt-0.5 h-5 w-5 shrink-0 text-[#0B8FA3]" />
-        <div>
-          <p className="font-bold text-[#273166]">Vista previa de tu publicación destacada</p>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Revisá toda la información que cargaste antes de confirmar y pasar al pago. Si querés ajustar algo, podés volver atrás sin perder ningún dato.
-          </p>
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#BFEAF3] bg-[#EAF9FB]/85 p-4 text-sm text-[#1D3B58] sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Eye className="mt-0.5 h-5 w-5 shrink-0 text-[#0B8FA3]" />
+          <div>
+            <p className="font-bold text-[#273166]">Vista previa de tu publicación destacada</p>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Revisá toda la información antes de pasar al pago. Si querés perfeccionar textos o completar algo, podés editar o pedirle ayuda al asistente IA y ver el cambio aquí mismo.
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsOpenModalAI(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#273166] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1e2754]"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          Perfeccionar con IA
+        </button>
       </div>
 
       {/* Mini vista previa de la tarjeta en el buscador */}
@@ -3944,6 +3944,51 @@ export default function ModalOferente({
     </>
   );
 
+  const handleApplyAiSuggestion = (field: AssistantFieldKey, value: AssistantSuggestion["value"]) => {
+    switch (field) {
+      case "publicationTitle":
+        if (typeof value === "string") setPublicationTitle(value.slice(0, 120));
+        break;
+      case "description":
+        if (typeof value === "string") setDescription(value.slice(0, 500));
+        break;
+      case "included":
+        if (typeof value === "string") setIncluded(value.slice(0, 500));
+        break;
+      case "notIncluded":
+        if (typeof value === "string") setNotIncluded(value.slice(0, 500));
+        break;
+      case "providerDescription":
+        if (typeof value === "string") setProviderDescription(value.slice(0, 600));
+        break;
+      case "durationSchedule":
+        if (typeof value === "string") setDurationSchedule(value.slice(0, 200));
+        break;
+      case "highlightBenefit":
+        if (typeof value === "string") setHighlightBenefit(value.slice(0, 200));
+        break;
+      case "howToStartSteps":
+        if (Array.isArray(value)) {
+          const steps = value.map((s) => String(s ?? "").trim()).filter(Boolean).slice(0, 3);
+          if (steps.length) setHowToStartSteps(steps);
+        }
+        break;
+      case "faqs":
+        if (Array.isArray(value)) {
+          const nextFaqs = value
+            .filter((item): item is { question: string; answer: string } => Boolean(item && typeof item === "object"))
+            .map((item) => ({
+              question: String(item.question ?? "").trim().slice(0, 180),
+              answer: String(item.answer ?? "").trim().slice(0, 450),
+            }))
+            .filter((item) => item.question || item.answer)
+            .slice(0, 5);
+          if (nextFaqs.length) setFaqs(nextFaqs);
+        }
+        break;
+    }
+  };
+
   const modalContent = (
     <>
       <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={isPaymentBusy ? undefined : onClose} />
@@ -4022,13 +4067,11 @@ export default function ModalOferente({
             </div>
           </div>
 
-          {step === "basic" ? (
-            <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
-              <div className="pointer-events-auto relative h-full w-full">
-                <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
-              </div>
+          <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
+            <div className="pointer-events-auto relative h-full w-full">
+              <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
             </div>
-          ) : null}
+          </div>
         </div>
       </div>
 
@@ -4046,6 +4089,26 @@ export default function ModalOferente({
           website={website}
           country={selectedCountry}
           fieldTarget={aiFieldTarget}
+          formContext={{
+            step,
+            publicationTitle,
+            profileName,
+            city: primaryVenue.city,
+            languages,
+            included,
+            notIncluded,
+            providerDescription,
+            durationSchedule,
+            highlightBenefit,
+            howToStartSteps,
+            faqs,
+            filterLabels: selectedFilterSummary.flatLabels,
+            priceSummary:
+              priceNegotiable || !previewCleanPrices.length
+                ? "A convenir"
+                : `${previewCleanPrices[0].currency} ${previewCleanPrices[0].amount} (${previewPeriodLabel})`,
+          }}
+          onApplySuggestion={handleApplyAiSuggestion}
         />
       ) : null}
     </>
