@@ -12,9 +12,9 @@ type HowToItem = {
 
 const AUTO_MS = 4500;
 const TICK_MS = 90;
-const PLACEHOLDER_IMAGE = "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
 
-export default function HowToStartCarousel({ items }: { items: HowToItem[] }) {
+
+export default function HowToStartCarousel({ items, fallbackImage }: { items: HowToItem[]; fallbackImage: string }) {
   const [active, setActive] = useState(0);
   const [progress, setProgress] = useState(0);
 
@@ -95,7 +95,7 @@ export default function HowToStartCarousel({ items }: { items: HowToItem[] }) {
 
         <div className="overflow-hidden rounded-2xl border border-[#00A9C6]/20 bg-gradient-to-br from-[#F4FBFC] to-[#E6F7FA]">
           <img
-            src={current.image || PLACEHOLDER_IMAGE}
+            src={current.image || fallbackImage} onError={e => { if (e.currentTarget.getAttribute("src") !== fallbackImage) e.currentTarget.src = fallbackImage; }}
             alt={current.title || "Paso"}
             className="h-60 w-full object-cover object-center"
           />
@@ -144,7 +144,7 @@ export default function HowToStartCarousel({ items }: { items: HowToItem[] }) {
                 }`}
               >
                 <img
-                  src={step.image || PLACEHOLDER_IMAGE}
+                  src={step.image || fallbackImage} onError={e => { if (e.currentTarget.getAttribute("src") !== fallbackImage) e.currentTarget.src = fallbackImage; }}
                   alt={step.title || `Paso ${idx + 1}`}
                   className={`h-full w-full object-cover object-center ${isActive ? "" : "opacity-75"}`}
                 />

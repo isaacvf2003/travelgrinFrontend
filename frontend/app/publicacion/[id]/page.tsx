@@ -1,3 +1,4 @@
+import { absoluteUrl, DEFAULT_OG_IMAGE, plainDescription, resolveSocialImage, safeJsonLd } from "@/app/lib/siteUrl";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
@@ -10,9 +11,12 @@ import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
 import I18nText from "@/components/I18nText";
 import TranslatedText from "@/components/TranslatedText";
+import { loadAdminPublicationPreview } from "@/app/lib/adminPublicationPreview";
 import { getBaseUrl } from "@/app/lib/baseUrl";
 import { pickI18nText } from "@/app/lib/i18nContent";
-import { extractPublicationIdFromParam } from "@/app/lib/publicationSlug";
+import { extractPublicationIdFromParam, publicationPath } from "@/app/lib/publicationSlug";
+import { formatPublicationCode } from "@/app/lib/publicationCode";
+import { publicationMediaUrls } from "@/app/lib/publicationMediaUrls";
 import type { Publication } from "@/app/lib/types";
 import { PlanProvider } from "@/app/buscar/_components/PlanStore";
 import ProviderInfo from "./_components/ProviderInfo";
@@ -25,8 +29,8 @@ import ReportPublicationCard from "./_components/ReportPublicationCard";
 import TravelRecommendationAction from "./_components/TravelRecommendationAction";
 
 type PageProps = {
-  params: { id: string };
-  searchParams?: { img?: string; priceCurrency?: string; returnTo?: string; country?: string; destinationCountry?: string };
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ preview?: string; img?: string; priceCurrency?: string; returnTo?: string; country?: string; destinationCountry?: string }>;
 };
 
 type DetailCategory = {
@@ -55,26 +59,69 @@ function normalizeTaxonomyType(value: unknown) {
     .trim();
 }
 
-function resolvePublicationLanguages(item: any): string[] {
-  const fromField: string[] = Array.isArray(item?.languages)
-    ? item.languages
-    : item?.languages
-      ? [item.languages]
-      : [];
+function parseLanguageEntries(value: unknown): string[] {
+  if (!value) return [];
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => parseLanguageEntries(entry));
+  }
+  const raw = String(value).trim();
+  if (!raw || /^(?:sin[-_\s]*datos|no[-_\s]*disponible|n\/?a|-+)$/i.test(raw)) return [];
+  if (raw.startsWith("[") && raw.endsWith("]")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parseLanguageEntries(parsed);
+    } catch {}
+  }
+  return raw
+    .split(/[,;/]+/)
+    .map((part) => part.trim())
+    .filter((part) => Boolean(part) && !/^(?:sin[-_\s]*datos|no[-_\s]*disponible|n\/?a|-+)$/i.test(part));
+}
+
+function resolvePublicationLanguages(item: any, locale: Parameters<typeof pickI18nText>[1] = "es"): string[] {
+  const fromField = [
+    ...parseLanguageEntries(item?.languages),
+    ...parseLanguageEntries(item?.fields?.languages),
+  ];
 
   const fromIdiomaTaxonomyType: string[] = Array.isArray(item?.filterOptions)
     ? item.filterOptions
         .filter((entry: any) => {
-          const taxonomyType = normalizeTaxonomyType(entry?.filterOption?.group?.taxonomyType);
-          return taxonomyType === "idioma" || taxonomyType === "idiomas";
+          const group = entry?.filterOption?.group;
+          const taxonomyType = normalizeTaxonomyType(group?.taxonomyType);
+          const groupKey = normalizeTaxonomyType(group?.key);
+          return (
+            taxonomyType === "idioma" ||
+            taxonomyType === "idiomas" ||
+            taxonomyType === "language" ||
+            taxonomyType === "languages" ||
+            groupKey === "idioma" ||
+            groupKey === "idiomas" ||
+            groupKey === "language" ||
+            groupKey === "languages"
+          );
         })
-        .map((entry: any) => String(entry?.filterOption?.label ?? "").trim())
-        .filter(Boolean)
+        .map((entry: any) =>
+          pickI18nText(
+            entry?.filterOption?.labelI18n ?? null,
+            locale,
+            String(entry?.filterOption?.label ?? "").trim()
+          ).trim()
+        )
+        .filter((label: string) => Boolean(label) && !/^(?:sin[-_\s]*datos|no[-_\s]*disponible|n\/?a|-+)$/i.test(label))
     : [];
 
   const preferred = fromIdiomaTaxonomyType.length ? fromIdiomaTaxonomyType : fromField;
-
-  return Array.from(new Set(preferred.map((lang: string) => String(lang).trim()).filter(Boolean)));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const lang of preferred) {
+    const clean = String(lang).trim();
+    const key = normalizeTaxonomyType(clean);
+    if (!clean || !key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(locale === "es" && clean.toLowerCase() === "ingles" ? "Inglés" : clean);
+  }
+  return out;
 }
 
 const COUNTRY_FLAG_MAP: Record<string, string> = {
@@ -295,44 +342,83 @@ function getDetailCountryCode(country: string) {
   return "";
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
+  if ((await searchParams)?.preview === "admin") {
+    return { title: "Vista previa | TravelGrin", robots: { index: false, follow: false } };
+  }
   const { id } = await Promise.resolve(params);
   const resolvedId = extractPublicationIdFromParam(id);
 
   try {
-    const cookieStore = await cookies();
-    const cookieLocale = cookieStore.get("NEXT_LOCALE")?.value;
     const base = await getBaseUrl();
-    const res = await fetch(`${base}/api/publications/${resolvedId}`, {
+    const res = await fetch(`${base}/api/publications/${encodeURIComponent(resolvedId)}`, {
       cache: "no-store",
     });
     if (!res.ok) return { title: "TravelGrin" };
 
     const payload = (await res.json()) as { item?: Publication } | Publication;
     const item = ("item" in payload ? payload.item : payload) as Publication;
-    const locale = (["es", "en", "pt", "it"].includes(cookieLocale || "") ? cookieLocale : (item.contentLanguage ?? "es")) as Parameters<typeof pickI18nText>[1];
+    const locale = (["es", "en", "pt", "it"].includes(String(item.contentLanguage ?? "")) ? item.contentLanguage : "es") as Parameters<typeof pickI18nText>[1];
     const title = pickI18nText(item.titleI18n ?? null, locale, item.title).trim();
+    const rawDesc = pickI18nText(item.descriptionI18n ?? null, locale, item.description);
+    const locationFallback = [item.city, item.country].filter(Boolean).join(", ");
+    const description = plainDescription(rawDesc) || plainDescription([title, locationFallback].filter(Boolean).join(" - ")) || "Encontrá oportunidades y servicios verificados en TravelGrin.";
+    const canonicalUrl = absoluteUrl(publicationPath(item.id, item.title, "publicacion"));
+    const fields = ((item as any)?.fields ?? {}) as Record<string, unknown>;
+    const ogImage = resolveSocialImage([
+      ...(Array.isArray(item.images) ? item.images : []),
+      fields.providerLogo,
+    ], DEFAULT_OG_IMAGE);
+    const isInactive = !["active", "approved"].includes(String(item.status ?? "").toLowerCase().trim());
 
-    return { title: title ? `${title} | TravelGrin` : "TravelGrin" };
+    return {
+      title: title ? `${title} | TravelGrin` : "TravelGrin",
+      description,
+      alternates: { canonical: canonicalUrl },
+      openGraph: {
+        title: title || "TravelGrin",
+        description,
+        url: canonicalUrl,
+        type: "website",
+        images: [{ url: ogImage, alt: title || "TravelGrin" }],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: title || "TravelGrin",
+        description,
+        images: [ogImage],
+      },
+      ...(isInactive ? { robots: { index: false, follow: false } } : {}),
+    };
   } catch {
     return { title: "TravelGrin" };
   }
 }
 
 export default async function PublicacionDetalle({ params, searchParams }: PageProps) {
-  const { id } = await Promise.resolve(params);
+  const { id } = await params;
   const resolvedId = extractPublicationIdFromParam(id);
-  const resolvedSearchParams = await Promise.resolve(searchParams ?? {});
+  const resolvedSearchParams = (await searchParams) ?? {};
   const base = await getBaseUrl();
 
   const cookieStore = await cookies();
   const cookieLocale = cookieStore.get("NEXT_LOCALE")?.value;
 
-  const res = await fetch(`${base}/api/publications/${resolvedId}`, {
-    cache: "no-store",
-  });
+  const isAdminPreview = resolvedSearchParams.preview === "admin";
+  let item: Publication | null = null;
+  if (isAdminPreview) {
+    item = await loadAdminPublicationPreview(resolvedId);
+  }
+  if (!item) {
+    const res = await fetch(`${base}/api/publications/${encodeURIComponent(resolvedId)}`, { cache: "no-store" });
+    if (res.ok) {
+      const payload = await res.json();
+      const rawItem = payload.item ?? payload;
+      item = rawItem ? publicationMediaUrls(rawItem, base) : null;
+    }
+  }
 
-  if (!res.ok) {
+  if (!item) {
     return (
       <div className="min-h-screen bg-white">
         <NavBar />
@@ -350,9 +436,6 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
       </div>
     );
   }
-
-  const payload = (await res.json()) as { item?: Publication } | Publication;
-  const item = ("item" in payload ? payload.item : payload) as Publication;
 
   const locale = (["es", "en", "pt", "it"].includes(cookieLocale || "") ? cookieLocale : (item.contentLanguage ?? "es")) as Parameters<typeof pickI18nText>[1];
   const [filtersRes, categoriesRes] = await Promise.all([
@@ -423,7 +506,7 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
   const planImageUrl = imgs[0] ?? null;
 
   const socialLinks = (item.socialLinks ?? {}) as Record<string, string>;
-  const languages = resolvePublicationLanguages(item);
+  const languages = resolvePublicationLanguages(item, locale);
   const extraDescriptions = Array.isArray((item as any).fields?.extraDescriptions)
     ? (item as any).fields.extraDescriptions
         .map((d: any) => ({
@@ -531,24 +614,111 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
       ? [{ country: String(item.headquarterCountry ?? "").trim(), city: "", mapUrl: "" }]
       : []),
   ]);
-  const subcategoryLabels = item.subcategory
-    ? [pickI18nText(item.subcategoryI18n ?? null, locale, item.subcategory)]
-    : [];
-  const fieldCategoryLabels = Array.isArray((item as any).fields?.categorySelections)
-    ? (item as any).fields.categorySelections.map((value: any) => String(value ?? "").trim()).filter(Boolean)
-    : [];
-  const fieldSubcategoryLabels = Array.isArray((item as any).fields?.subcategorySelections)
-    ? (item as any).fields.subcategorySelections.map((value: any) => String(value ?? "").trim()).filter(Boolean)
-    : [];
+  const itemFields = ((item as any)?.fields && typeof (item as any).fields === "object")
+    ? (item as any).fields
+    : typeof (item as any)?.fields === "string"
+      ? (() => { try { return JSON.parse((item as any).fields); } catch { return {}; } })()
+      : {};
+  const knownTagLabels: string[] = [];
+  categories.forEach((cat) => {
+    if (cat?.description) knownTagLabels.push(String(cat.description).trim());
+    if (cat?.descriptionI18n && typeof cat.descriptionI18n === "object") {
+      Object.values(cat.descriptionI18n).forEach((v) => {
+        if (typeof v === "string" && v.trim()) knownTagLabels.push(v.trim());
+      });
+    }
+  });
+  filterGroups.forEach((group: any) => {
+    const opts = Array.isArray(group?.options) ? group.options : [];
+    opts.forEach((opt: any) => {
+      if (opt?.label) knownTagLabels.push(String(opt.label).trim());
+      if (opt?.labelI18n && typeof opt.labelI18n === "object") {
+        Object.values(opt.labelI18n).forEach((v) => {
+          if (typeof v === "string" && v.trim()) knownTagLabels.push(v.trim());
+        });
+      }
+    });
+  });
+  const sortedKnownTagLabels = Array.from(
+    new Set(knownTagLabels.filter((label) => label.includes(",")))
+  ).sort((a, b) => b.length - a.length);
+  const splitCsvWithKnownLabels = (raw: string): string[] => {
+    const input = raw.trim();
+    if (!input) return [];
+    if (!input.includes(",") || sortedKnownTagLabels.length === 0) {
+      return input.split(",").map((v) => v.trim()).filter(Boolean);
+    }
+    const lower = input.toLowerCase();
+    const out: string[] = [];
+    let pos = 0;
+    while (pos < input.length) {
+      while (pos < input.length && (input[pos] === "," || /\s/.test(input[pos]))) pos++;
+      if (pos >= input.length) break;
+      const matched = sortedKnownTagLabels.find((label) => {
+        const l = label.toLowerCase();
+        if (!lower.startsWith(l, pos)) return false;
+        const after = pos + label.length;
+        return after === input.length || /^\s*,/.test(input.slice(after));
+      });
+      if (matched) {
+        out.push(input.slice(pos, pos + matched.length).trim());
+        pos += matched.length;
+      } else {
+        const nextComma = input.indexOf(",", pos);
+        const end = nextComma === -1 ? input.length : nextComma;
+        const piece = input.slice(pos, end).trim();
+        if (piece) out.push(piece);
+        pos = end + 1;
+      }
+    }
+    return out;
+  };
+  const parseList = (val: unknown): string[] => {
+    if (Array.isArray(val)) {
+      return val.flatMap((v) => splitCsvWithKnownLabels(String(v ?? ""))).filter(Boolean);
+    }
+    if (typeof val === "string" && val.trim()) {
+      const trimmed = val.trim();
+      if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+        try {
+          const arr = JSON.parse(trimmed);
+          if (Array.isArray(arr)) {
+            return arr.flatMap((v) => splitCsvWithKnownLabels(String(v ?? ""))).filter(Boolean);
+          }
+        } catch {}
+      }
+      return splitCsvWithKnownLabels(trimmed);
+    }
+    return [];
+  };
+  const fieldCategoryLabels = [
+    ...parseList(itemFields.categorySelections),
+    ...parseList(itemFields.categories),
+    ...parseList(itemFields.category),
+  ];
+  const fieldSubcategoryLabels = [
+    ...parseList(itemFields.subcategorySelections),
+    ...parseList(itemFields.subcategories),
+    ...parseList(itemFields.subcategory),
+  ];
+  const rawItemCategories = parseList(item.category);
+  const rawItemSubcategories = parseList(item.subcategory);
   const categoryLabels = Array.from(
     new Set(
       [
-        item.category ? pickI18nText(item.categoryI18n ?? null, locale, item.category) : "",
+        ...rawItemCategories.map((c) => pickI18nText(item.categoryI18n ?? null, locale, c)),
         ...fieldCategoryLabels,
       ].filter(Boolean)
     )
   );
-  const mergedSubcategoryLabels = Array.from(new Set([...subcategoryLabels, ...fieldSubcategoryLabels].filter(Boolean)));
+  const mergedSubcategoryLabels = Array.from(
+    new Set(
+      [
+        ...rawItemSubcategories.map((s) => pickI18nText(item.subcategoryI18n ?? null, locale, s)),
+        ...fieldSubcategoryLabels,
+      ].filter(Boolean)
+    )
+  );
   const categoryById = new Map<string, DetailCategory>(
     categories.filter((cat) => cat.id != null).map((cat) => [String(cat.id), cat])
   );
@@ -558,13 +728,23 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
     const label = pickI18nText(cat?.descriptionI18n ?? null, locale, raw);
     [raw, label].filter(Boolean).forEach((value) => categoryByLabel.set(normalize(String(value)), cat));
   });
-  const primaryDestination =
-    travelDestinations[0] ??
-    normalizeLocation({
-      country: String(item.country ?? "").trim(),
-      city: String(item.city ?? "").trim(),
-      mapUrl: locationAddress,
-    });
+  const fallbackDestination = normalizeLocation({
+    country: String(item.country ?? "").trim(),
+    city: String(item.city ?? "").trim(),
+    mapUrl: locationAddress,
+  });
+  const firstDestination = travelDestinations[0] ?? fallbackDestination;
+  const primaryDestination = normalizeLocation({
+    country: firstDestination.country || fallbackDestination.country,
+    city: firstDestination.city || fallbackDestination.city,
+    mapUrl:
+      firstDestination.mapUrl ||
+      locationAddress ||
+      String((item as any).fields?.mapUrl ?? "").trim() ||
+      String((item as any).fields?.locationMapUrl ?? "").trim() ||
+      travelDestinations.find((loc) => loc.mapUrl)?.mapUrl ||
+      "",
+  });
   const buscarHref = safeBuscarHref(resolvedSearchParams.returnTo);
   const buscarParams = searchParamsFromBuscarHref(buscarHref);
   const selectedDestinationCountry = String(
@@ -604,7 +784,7 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
     .filter(Boolean) as Array<{ label: string; param: "category" | "subcategory"; value: string }>;
   const breadcrumbCategories = (primaryBreadcrumbSources.length ? primaryBreadcrumbSources : breadcrumbSources)
     .filter((entry, index, arr) => entry.label && arr.findIndex((it) => normalize(it.label)) === index);
-  const publicationCode = `PUB-${String(item.id ?? "").replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "000000"}`;
+  const publicationCode = formatPublicationCode(item);
 
   const primaryGroup =
     item.primaryGroupKey && item.primaryGroupKey !== "category"
@@ -711,23 +891,67 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
 
   const pubStatusRaw = String(item.status ?? "").toLowerCase().trim();
   const isPublicationInactive = !["active", "approved"].includes(pubStatusRaw);
+  const statusDisplayLabel =
+    {
+      draft: "Borrador",
+      paused: "Pausada",
+      hidden: "Oculta",
+      rejected: "Rechazada",
+      needs_info: "Falta info",
+    }[pubStatusRaw] ||
+    item.status ||
+    "Pausada";
+
+    const canonicalDetailUrl = absoluteUrl(publicationPath(item.id, item.title, "publicacion"));
+  const ldTitle = pickI18nText(item.titleI18n ?? null, locale, item.title).trim() || item.title;
+  const ldDescription = plainDescription(pickI18nText(item.descriptionI18n ?? null, locale, item.description));
+  const ldImage = resolveSocialImage([...imgs, providerLogo], DEFAULT_OG_IMAGE);
+  const numericPrice = item.price ? Number(String(item.price).replace(/[^\d.]/g, "")) : NaN;
+  const detailJsonLd = !isPublicationInactive ? {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Inicio", item: absoluteUrl("/") },
+          { "@type": "ListItem", position: 2, name: "Buscar", item: absoluteUrl("/buscar") },
+          { "@type": "ListItem", position: 3, name: ldTitle, item: canonicalDetailUrl },
+        ],
+      },
+      {
+        "@type": "Service",
+        name: ldTitle,
+        ...(ldDescription ? { description: ldDescription } : {}),
+        url: canonicalDetailUrl,
+        image: ldImage,
+        ...(item.category ? { serviceType: item.category } : {}),
+        ...(item.publisherName ? { provider: { "@type": "Organization", name: item.publisherName, ...(item.website ? { url: item.website } : {}) } } : {}),
+        ...(primaryDestination.country ? { areaServed: [primaryDestination.city, primaryDestination.country].filter(Boolean).join(", ") } : {}),
+        ...(Number.isFinite(numericPrice) && numericPrice > 0 ? { offers: { "@type": "Offer", price: numericPrice, priceCurrency: String(item.currency || "USD").toUpperCase(), availability: "https://schema.org/InStock", url: canonicalDetailUrl } } : {}),
+      },
+    ],
+  } : null;
 
   return (
     <div className="min-h-screen bg-[#F3F5F7]">
+      {detailJsonLd ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(detailJsonLd) }} /> : null}
       <NavBar />
 
       <PlanProvider>
         <main className="mx-auto max-w-6xl px-3 py-6 sm:px-4">
+          {fields.applicationDeadline && String(fields.applicationDeadline) < new Date().toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }) && (
+            <p className="mb-4 font-semibold text-amber-900">{{ es: "Convocatoria cerrada", en: "Applications closed", pt: "Inscrições encerradas", it: "Candidature chiuse" }[locale]}</p>
+          )}
           {isPublicationInactive ? (
             <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950 shadow-sm">
               <div className="flex items-start gap-3">
                 <span className="text-xl">⚠️</span>
                 <div>
                   <p className="font-bold text-amber-950 text-sm sm:text-base">
-                    Publicación no disponible públicamente (Estado: {item.status || "Pausada"})
+                    Publicación no disponible públicamente (Estado: {statusDisplayLabel})
                   </p>
                   <p className="mt-1 leading-relaxed text-amber-900">
-                    Estás viendo esta publicación en modo vista previa. Actualmente se encuentra en estado <b>{item.status || "Pausada"}</b> por administración o vencimiento. <b>No está publicada públicamente en las búsquedas ni disponible para compartir.</b>
+                    Estás viendo esta publicación en modo vista previa. Actualmente se encuentra en estado <b>{statusDisplayLabel}</b> por administración o vencimiento. <b>No está publicada públicamente en las búsquedas ni disponible para compartir.</b>
                   </p>
                 </div>
               </div>
@@ -772,6 +996,9 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
             ) : null}
           </div>
 
+        <h1 className="sr-only">
+            <I18nText value={item.titleI18n} fallback={item.title} />
+          </h1>
         <div className="grid min-w-0 gap-6 lg:grid-cols-[1.6fr_1fr]">
           {/* LEFT: Galería + contenido */}
           <section className="min-w-0">
@@ -817,10 +1044,25 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
             {/* Card principal (texto) */}
             <div className="mt-5 rounded-3xl border border-gray-200 bg-white p-5 shadow-[0_12px_40px_rgba(15,23,42,0.06)]">
               {/* Meta */}
-              <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-gray-500">
+              <div data-editorial-meta className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
                 <span title={String(item.id)}>
-                  <TranslatedText id="id_publicacion" />: {publicationCode}
+                  <TranslatedText id="id_publicacion" />: <strong className="font-bold text-gray-800">{publicationCode}</strong>
                 </span>
+                {item.updatedAt ? (
+                  <span>
+                    Última revisión: {new Date(item.updatedAt).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" })}
+                  </span>
+                ) : null}
+                {item.expiration ? (
+                  <span>
+                    Vigencia hasta: {new Date(item.expiration).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" })}
+                  </span>
+                ) : null}
+                {item.website ? (
+                  <a href={normalizeContactHref("web", item.website)} target="_blank" rel="noopener noreferrer" className="font-medium text-[#087f91] hover:underline">
+                    Fuente oficial ↗
+                  </a>
+                ) : null}
               </div>
 
               <div className="mt-4">
@@ -859,7 +1101,13 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
               {includedPrestacionesChips.length ? (
                 <div className="mt-5 rounded-2xl border border-[#BDECF2] bg-[#EFFBFD] p-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#0B8FA3]">
-                    <TranslatedText id="publicacion_incluye_siguiente_recurso" />
+                    <TranslatedText
+                      id={
+                        includedPrestacionesChips.length === 1
+                          ? "publicacion_incluye_siguiente_recurso"
+                          : "publicacion_incluye_siguientes_recursos"
+                      }
+                    />
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {includedPrestacionesChips.map((label) => (
@@ -923,7 +1171,7 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
             {/* Conectar */}
             <ContactAccordion entries={contactEntries} publicationId={String(item.id)} />
             <TravelRecommendationAction />
-            <PublicationMetricsTracker publicationId={String(item.id)} />
+            {!isAdminPreview && !isPublicationInactive && <PublicationMetricsTracker publicationId={String(item.id)} />}
 
             <ProviderInfo
               name={item.publisherName || item.title || ""}

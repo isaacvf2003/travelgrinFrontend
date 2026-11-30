@@ -79,6 +79,7 @@ export default function PublicationSidebarCard({
   const { t, locale } = useTranslation();
   const { toggle, has } = usePlan();
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [showAllTags, setShowAllTags] = useState(false);
   const isSaved = publicationId ? has(publicationId) : false;
   const rawTitleLabel = title ? pickI18nText(titleI18n ?? null, locale, title) : "";
   const titleLabel = (!rawTitleLabel || /^(?:sin[-_\s]*datos|no[-_\s]*disponible|n\/?a|untitled|sin[-_\s]*t[ií]tulo)$/i.test(rawTitleLabel.trim()))
@@ -92,63 +93,188 @@ export default function PublicationSidebarCard({
       return null;
     }
   })() : null);
+  const knownCommaLabels = (() => {
+    const raw: string[] = [];
+    if (Array.isArray(categories)) {
+      categories.forEach((c: any) => {
+        if (c?.description) raw.push(String(c.description).trim());
+        if (c?.descriptionI18n && typeof c.descriptionI18n === "object") {
+          Object.values(c.descriptionI18n).forEach((v) => {
+            if (typeof v === "string" && v.trim()) raw.push(v.trim());
+          });
+        }
+      });
+    }
+    if (Array.isArray(filterOptions)) {
+      filterOptions.forEach((fo: any) => {
+        const opt = fo?.filterOption ?? fo;
+        if (opt?.label) raw.push(String(opt.label).trim());
+        if (opt?.labelI18n && typeof opt.labelI18n === "object") {
+          Object.values(opt.labelI18n).forEach((v) => {
+            if (typeof v === "string" && v.trim()) raw.push(v.trim());
+          });
+        }
+      });
+    }
+    [categoryI18n, subcategoryI18n].forEach((i18nObj) => {
+      if (i18nObj && typeof i18nObj === "object") {
+        Object.values(i18nObj).forEach((v) => {
+          if (typeof v === "string" && v.trim()) raw.push(v.trim());
+        });
+      }
+    });
+    return Array.from(new Set(raw.filter((label) => label.includes(",")))).sort(
+      (a, b) => b.length - a.length
+    );
+  })();
+  const splitCsvWithKnownLabels = (input: string): string[] => {
+    if (!input.includes(",") || knownCommaLabels.length === 0) {
+      return input.split(",").map((p) => p.trim()).filter(Boolean);
+    }
+    const lower = input.toLowerCase();
+    const out: string[] = [];
+    let pos = 0;
+    while (pos < input.length) {
+      while (pos < input.length && (input[pos] === "," || /\s/.test(input[pos]))) pos++;
+      if (pos >= input.length) break;
+      const matched = knownCommaLabels.find((label) => {
+        const l = label.toLowerCase();
+        if (!lower.startsWith(l, pos)) return false;
+        const after = pos + label.length;
+        return after === input.length || /^\s*,/.test(input.slice(after));
+      });
+      if (matched) {
+        out.push(input.slice(pos, pos + matched.length).trim());
+        pos += matched.length;
+      } else {
+        const nextComma = input.indexOf(",", pos);
+        const end = nextComma === -1 ? input.length : nextComma;
+        const piece = input.slice(pos, end).trim();
+        if (piece) out.push(piece);
+        pos = end + 1;
+      }
+    }
+    return out;
+  };
+  const splitTags = (items: unknown[]): string[] => {
+    return items.flatMap((item) => {
+      if (!item) return [];
+      const s = String(item).trim();
+      if (!s) return [];
+      if (s.startsWith("[") && s.endsWith("]")) {
+        try {
+          const parsed = JSON.parse(s);
+          if (Array.isArray(parsed)) {
+            return parsed.flatMap((p) => splitCsvWithKnownLabels(String(p ?? "").trim())).filter(Boolean);
+          }
+        } catch {}
+      }
+      if (s.includes(",") && !s.startsWith("{") && !s.startsWith("[")) {
+        return splitCsvWithKnownLabels(s);
+      }
+      return [s];
+    });
+  };
+
   const rawCategoryLabels = (() => {
-    if (categoryI18n && (categoryI18n[locale] || category)) {
-      return [pickI18nText(categoryI18n, locale, category || "")].filter(Boolean);
-    }
-    if (Array.isArray(categories) && categories.length > 0 && categoryLabels.length > 0) {
-      return categoryLabels.map((cl) => {
-        const found = categories.find((c: any) => String(c.description || "").trim().toLowerCase() === cl.trim().toLowerCase());
-        return found ? pickI18nText(found.descriptionI18n ?? null, locale, cl) : cl;
-      });
-    }
-    return categoryLabels.length
-      ? categoryLabels
-      : category
-        ? [pickI18nText(categoryI18n ?? null, locale, category)]
-        : [];
+    const list = Array.from(
+      new Set(
+        splitTags([
+          ...(category ? [category] : []),
+          ...(Array.isArray(categoryLabels) ? categoryLabels : []),
+        ])
+      )
+    );
+    return list.map((cl) => {
+      if (category && cl === category && categoryI18n && (categoryI18n[locale] || categoryI18n.es)) {
+        return pickI18nText(categoryI18n, locale, category);
+      }
+      if (Array.isArray(categories) && categories.length > 0) {
+        const found = categories.find(
+          (c: any) =>
+            String(c.description || "").trim().toLowerCase() === String(cl).trim().toLowerCase() ||
+            String(c.id || "") === String(cl)
+        );
+        if (found) return pickI18nText(found.descriptionI18n ?? null, locale, found.description || cl);
+      }
+      return cl;
+    }).filter(Boolean);
   })();
+
   const rawSubcategoryLabels = (() => {
-    if (subcategoryI18n && (subcategoryI18n[locale] || subcategory)) {
-      return [pickI18nText(subcategoryI18n, locale, subcategory || "")].filter(Boolean);
-    }
-    if (Array.isArray(categories) && categories.length > 0 && subcategoryLabels.length > 0) {
-      return subcategoryLabels.map((sl) => {
-        const found = categories.find((c: any) => String(c.description || "").trim().toLowerCase() === sl.trim().toLowerCase());
-        return found ? pickI18nText(found.descriptionI18n ?? null, locale, sl) : sl;
-      });
-    }
-    return subcategoryLabels.length
-      ? subcategoryLabels
-      : subcategory
-        ? [pickI18nText(subcategoryI18n ?? null, locale, subcategory)]
-        : [];
+    const list = Array.from(
+      new Set(
+        splitTags([
+          ...(subcategory ? [subcategory] : []),
+          ...(Array.isArray(subcategoryLabels) ? subcategoryLabels : []),
+        ])
+      )
+    );
+    return list.map((sl) => {
+      if (subcategory && sl === subcategory && subcategoryI18n && (subcategoryI18n[locale] || subcategoryI18n.es)) {
+        return pickI18nText(subcategoryI18n, locale, subcategory);
+      }
+      if (Array.isArray(categories) && categories.length > 0) {
+        const found = categories.find(
+          (c: any) =>
+            String(c.description || "").trim().toLowerCase() === String(sl).trim().toLowerCase() ||
+            String(c.id || "") === String(sl)
+        );
+        if (found) return pickI18nText(found.descriptionI18n ?? null, locale, found.description || sl);
+      }
+      return sl;
+    }).filter(Boolean);
   })();
-  const localizedPrimaryGroupTags = (() => {
+
+  const localizedFilterOptionTags = (() => {
     if (Array.isArray(filterOptions) && filterOptions.length > 0) {
       return filterOptions
-        .filter((fo: any) => !primaryGroupId || fo.filterOption?.groupId === primaryGroupId)
-        .map((fo: any) => pickI18nText(fo.filterOption?.labelI18n ?? null, locale, String(fo.filterOption?.label ?? "")))
+        .filter((fo: any) => {
+          const group = fo?.filterOption?.group ?? fo?.group;
+          const taxonomyType = String(group?.taxonomyType ?? "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/\p{Diacritic}/gu, "")
+            .trim();
+          const groupKey = String(group?.key ?? "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/\p{Diacritic}/gu, "")
+            .trim();
+          return !(
+            taxonomyType === "idioma" ||
+            taxonomyType === "idiomas" ||
+            taxonomyType === "language" ||
+            taxonomyType === "languages" ||
+            groupKey === "idioma" ||
+            groupKey === "idiomas" ||
+            groupKey === "language" ||
+            groupKey === "languages"
+          );
+        })
+        .map((fo: any) =>
+          pickI18nText(
+            fo?.filterOption?.labelI18n ?? fo?.labelI18n ?? null,
+            locale,
+            String(fo?.filterOption?.label ?? fo?.label ?? "")
+          )
+        )
         .filter(Boolean);
     }
     return primaryGroupTags;
   })();
+
   const normalizeTag = (value: string) =>
     value
       .toLowerCase()
       .normalize("NFD")
       .replace(/\p{Diacritic}/gu, "")
       .trim();
+
   const secondaryTags = (() => {
     const seen = new Set<string>();
     const tags: string[] = [];
-    rawCategoryLabels.forEach((tag) => {
-      const normalized = normalizeTag(tag);
-      if (!normalized || seen.has(normalized)) return;
-      seen.add(normalized);
-      tags.push(tag);
-    });
-    [...rawSubcategoryLabels, ...localizedPrimaryGroupTags].forEach((tag) => {
+    [...rawCategoryLabels, ...rawSubcategoryLabels, ...localizedFilterOptionTags].forEach((tag) => {
       const normalized = normalizeTag(tag);
       if (!normalized || seen.has(normalized)) return;
       seen.add(normalized);
@@ -159,7 +285,7 @@ export default function PublicationSidebarCard({
   const formattedPrice = (() => {
     if (!price) return t("precio_convenir");
     const display = getDisplayPrice(price, currency, displayCurrency, "es-AR", priceOverrides);
-    if (!display) return t("precio_convenir");
+    if (!display) return /\d/.test(price) ? t("precio_convenir") : price;
     const formatted = display.formatted;
     const periodLabel =
       pricePeriod === "day"
@@ -175,6 +301,33 @@ export default function PublicationSidebarCard({
   })();
   const shareUrl = typeof window !== "undefined" ? window.location.href : "";
   const shareTitle = titleLabel || "Travelgrin";
+
+  const cleanLocationText = (value?: string | null, stripCountryCode = false) => {
+    let raw = String(value ?? "").trim();
+    if (!raw) return "";
+    if (stripCountryCode) {
+      raw = raw.replace(/^[A-Za-z]{2}\s+/, "").trim();
+    }
+    if (/^(?:sin[-_\s]*datos|no[-_\s]*disponible|n\/?a|-+)$/i.test(raw)) return "";
+    return raw;
+  };
+  const cleanLocationCity = cleanLocationText(locationCity);
+  const cleanLocationCountry = cleanLocationText(locationCountry, true);
+  const destinationPlace = cleanLocationCity || cleanLocationCountry;
+  const resolvedMapUrl = (() => {
+    const raw = String(mapUrl ?? "").trim();
+    if (
+      !raw ||
+      /^(?:sin[-_\s]*datos|no[-_\s]*disponible|no[-_\s]*aplica|ningun[ao]?|n\/?a|-+|online|remoto|virtual)$/i.test(raw)
+    ) {
+      return null;
+    }
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^(?:www\.|(?:maps\.)?google\.|goo\.gl\/|maps\.app\.goo\.gl\/|g\.page\/|openstreetmap\.org\/)/i.test(raw)) {
+      return `https://${raw}`;
+    }
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(raw)}`;
+  })();
 
   const isSplit = layout === "split";
 
@@ -280,7 +433,7 @@ export default function PublicationSidebarCard({
 
           {languages.length ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
-              <span>Idiomas de atención</span>
+              <span>{t("idiomas_atencion")}</span>
               <div className="flex flex-wrap gap-2">
                 {languages.map((lang) => (
                   <span
@@ -294,13 +447,18 @@ export default function PublicationSidebarCard({
             </div>
           ) : null}
 
-          {locationCity || locationCountry ? (
-            <div className="mt-3 inline-flex items-center gap-2 text-xs text-gray-600">
+          {destinationPlace ? (
+            <div className="mt-3 inline-flex flex-wrap items-center gap-2 text-xs text-gray-600">
               <span className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-teal-700">
-                {locationCity ? `${locationCity}, ${t("te_espera")}` : locationCountry}
+                {`${destinationPlace}, ${t("te_espera")}`}
               </span>
-              {mapUrl ? (
-                <a className="text-teal-700 underline" href={mapUrl} target="_blank" rel="noreferrer">
+              {resolvedMapUrl ? (
+                <a
+                  className="text-teal-700 underline"
+                  href={resolvedMapUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   {t("ver_mapa")}
                 </a>
               ) : null}
@@ -310,8 +468,8 @@ export default function PublicationSidebarCard({
 
         <div className={isSplit ? "md:border-l md:border-gray-200 md:pl-4" : ""}>
           <div className="mt-4 md:mt-3">
-            <div className="flex flex-wrap gap-2">
-              {secondaryTags.map((tag) => (
+            <div className="flex flex-wrap items-center gap-2">
+              {(showAllTags ? secondaryTags : secondaryTags.slice(0, 5)).map((tag) => (
                 <span
                   key={tag}
                   className="inline-flex rounded-full bg-[#E8F1FF] px-3 py-1 text-xs text-[#2B4A8C]"
@@ -319,6 +477,15 @@ export default function PublicationSidebarCard({
                   {tag}
                 </span>
               ))}
+              {secondaryTags.length > 5 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllTags((prev) => !prev)}
+                  className="inline-flex items-center rounded-full border border-[#0B8FA3]/30 bg-white px-3 py-1 text-xs font-semibold text-[#0B8FA3] transition hover:bg-[#0B8FA3]/5"
+                >
+                  {showAllTags ? (locale === "en" ? "Show less" : locale === "it" ? "Mostra meno" : "Ver menos") : (t("ver_mas") || "Ver más")}
+                </button>
+              ) : null}
             </div>
           </div>
 

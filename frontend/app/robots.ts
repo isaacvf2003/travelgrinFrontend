@@ -1,20 +1,13 @@
 import type { MetadataRoute } from "next";
 
-function getSiteUrl() {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://travelgrin.com").replace(/\/$/, "");
-}
-
+// Entorno de pruebas: bloquear indexación en buscadores.
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = getSiteUrl();
-
   return {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
-        disallow: ["/tgn-panel-control", "/api", "/panel-oferente", "/mi-plan"],
+        disallow: "/",
       },
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
   };
 }

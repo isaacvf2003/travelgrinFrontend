@@ -65,7 +65,7 @@ const translations: Record<string, any> = {
     privTitle4: "Automatización e inteligencia artificial",
     privText4: "Travelgrin podrá incorporar herramientas de recomendación, clasificación, detección de fraude o analítica avanzada —propias o de terceros— para mejorar la experiencia y la calidad del servicio. Su implementación podrá ser total, parcial o experimental según la etapa del producto.",
     privTitle5: "Tus derechos sobre tus datos",
-    privText5: 'Podés solicitar revisión, rectificación, actualización o baja de tu información escribiendo a <a href="mailto:travelgrin@travelgrin.com" className="text-secondary font-medium hover:underline">travelgrin@travelgrin.com</a> con el asunto "Legal". La recepción de tu solicitud no implica eliminación inmediata, ya que cada caso puede requerir verificación previa.',
+    privText5: 'Podés solicitar revisión, rectificación, actualización o baja de tu información escribiendo a <a href="mailto:admin@travelgrin.com" className="text-secondary font-medium hover:underline">admin@travelgrin.com</a> con el asunto "Legal". La recepción de tu solicitud no implica eliminación inmediata, ya que cada caso puede requerir verificación previa.',
     privTitle6: "¿Cuánto tiempo conservamos tus datos?",
     privText6: "Conservamos información mientras sea necesaria para operar la plataforma, gestionar reclamos, prevenir fraude o cumplir obligaciones legales. Cuando ya no sea necesaria, procedemos a su eliminación o anonimización.",
     intellectualText1: "Los elementos propios de Travelgrin —marca, diseño, estructura, selección de contenido y bases organizativas— están protegidos por la normativa de propiedad intelectual aplicable.",
@@ -135,7 +135,7 @@ const translations: Record<string, any> = {
     privTitle4: "Automation and artificial intelligence",
     privText4: "Travelgrin may integrate recommendation, classification, fraud detection, or advanced analytics tools—proprietary or third-party—to improve the experience and quality of service. Their implementation may be total, partial, or experimental based on the product phase.",
     privTitle5: "Your rights over your data",
-    privText5: 'You can request review, correction, update, or deletion of your information by writing to <a href="mailto:travelgrin@travelgrin.com" className="text-secondary font-medium hover:underline">travelgrin@travelgrin.com</a> with the subject line "Legal". The receipt of your request does not imply immediate deletion, as each case may require prior verification.',
+    privText5: 'You can request review, correction, update, or deletion of your information by writing to <a href="mailto:admin@travelgrin.com" className="text-secondary font-medium hover:underline">admin@travelgrin.com</a> with the subject line "Legal". The receipt of your request does not imply immediate deletion, as each case may require prior verification.',
     privTitle6: "How long do we retain your data?",
     privText6: "We retain information for as long as necessary to operate the platform, handle claims, prevent fraud, or comply with legal obligations. When no longer needed, we proceed to delete or anonymize it.",
     intellectualText1: "The elements specific to Travelgrin—brand, design, structure, content selection, and organizational bases—are protected by applicable intellectual property regulations.",
@@ -205,7 +205,7 @@ const translations: Record<string, any> = {
     privTitle4: "Automação e inteligência artificial",
     privText4: "O Travelgrin poderá incorporar ferramentas de recomendação, classificação, detecção de fraude ou análise avançada —próprias ou de terceiros— para melhorar a experiência e a qualidade do serviço. Sua implementação poderá ser total, parcial ou experimental, conforme a fase do produto.",
     privTitle5: "Seus direitos sobre seus dados",
-    privText5: 'Você pode solicitar revisão, retificação, atualização ou exclusão de suas informações escrevendo para <a href="mailto:travelgrin@travelgrin.com" className="text-secondary font-medium hover:underline">travelgrin@travelgrin.com</a> com o assunto "Legal". A recepção da sua solicitação não implica eliminação imediata, pois cada caso pode requerer verificação prévia.',
+    privText5: 'Você pode solicitar revisão, retificação, atualização ou exclusão de suas informações escrevendo para <a href="mailto:admin@travelgrin.com" className="text-secondary font-medium hover:underline">admin@travelgrin.com</a> com o assunto "Legal". A recepção da sua solicitação não implica eliminação imediata, pois cada caso pode requerer verificação prévia.',
     privTitle6: "Por quanto tempo conservamos seus dados?",
     privText6: "Conservamos informações enquanto forem necessárias para operar a plataforma, gerenciar reclamações, prevenir fraudes ou cumprir obrigações legais. Quando não forem mais necessárias, procedemos à sua eliminação ou anonimização.",
     intellectualText1: "Os elementos próprios do Travelgrin —marca, design, estrutura, seleção de conteúdo e bases organizacionais— estão protegidos pelas leis de propriedade intelectual aplicáveis.",
@@ -275,7 +275,7 @@ const translations: Record<string, any> = {
     privTitle4: "Automazione e intelligenza artificiale",
     privText4: "Travelgrin può integrare strumenti di raccomandazione, classificazione, rilevamento frodi o analisi avanzata —proprietari o di terze parti— per migliorare l'esperienza e la qualità del servizio. La loro implementazione può essere totale, parziale o sperimentale in base alla fase del prodotto.",
     privTitle5: "I tuoi diritti sui tuoi dati",
-    privText5: 'Puoi richiedere la revisione, correzione, aggiornamento o cancellazione delle tue informazioni scrivendo a <a href="mailto:travelgrin@travelgrin.com" className="text-secondary font-medium hover:underline">travelgrin@travelgrin.com</a> con oggetto "Legal". La ricezione della richiesta non implica la cancellazione immediata, poiché ciascun caso potrebbe richiedere una verifica preliminare.',
+    privText5: 'Puoi richiedere la revisione, correzione, aggiornamento o cancellazione delle tue informazioni scrivendo a <a href="mailto:admin@travelgrin.com" className="text-secondary font-medium hover:underline">admin@travelgrin.com</a> con oggetto "Legal". La ricezione della richiesta non implica la cancellazione immediata, poiché ciascun caso potrebbe richiedere una verifica preliminare.',
     privTitle6: "Per quanto tempo conserviamo i tuoi dati?",
     privText6: "Conserviamo le informazioni per il tempo necessario per operare la piattaforma, gestire reclami, prevenire frodi o rispettare gli obblighi di legge. Quando non sono più necessarie, procediamo alla loro eliminazione o anonimizzazione.",
     intellectualText1: "Gli elementi specifici di Travelgrin—marchio, design, struttura, selezione dei contenuti e basi organizzative—sono protetti dalle normative applicabili in materia di proprietà intellettuale.",
@@ -333,7 +333,7 @@ export default function TermsAndConditions() {
                 {t.intro}
               </p>
 
-              <CalloutBox>
+              <CalloutBox title="">
                 {t.callout}
               </CalloutBox>
 

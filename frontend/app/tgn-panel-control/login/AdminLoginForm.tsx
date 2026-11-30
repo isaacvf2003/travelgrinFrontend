@@ -116,8 +116,9 @@ export default function AdminLoginForm({ nextPath, defaultEmail }: AdminLoginFor
 
       setSuccess("Acceso verificado. Entrando al panel...");
       window.location.assign(destination);
-    } catch (err) {
-      setError("No se pudo verificar el codigo.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "No se pudo verificar el codigo.";
+      setError(msg);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

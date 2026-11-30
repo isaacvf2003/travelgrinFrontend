@@ -2,15 +2,17 @@
 
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Building2, ChevronDown, ChevronRight, FileSpreadsheet, FileText, ImageIcon, Languages, MapPinned, MessageSquareMore, Plus, RotateCw, Sparkles, Trash2, UserRound, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Building2, ChevronDown, ChevronRight, FileText, ImageIcon, Languages, MapPinned, MessageSquareMore, Plus, RotateCw, Sparkles, Trash2, UserRound, X } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText, type I18nRecord } from "@/app/lib/i18nContent";
-import { optimizeImageAssetList, uploadImageAsset, uploadRemoteImageAssetToCloudinary, type ImageAsset } from "@/app/lib/cloudinaryUpload";
+import { unpackPublicationList } from "@/app/lib/publicationListMedia";
+import { formatPublicationCode } from "@/app/lib/publicationCode";
+import { cleanAndRepairText } from "@/app/lib/encodingUtils";
+import { validatePublicationImages, uploadImageToCloudinary, optimizeImageAssetList, uploadImageAsset, uploadRemoteImageAssetToCloudinary, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 import CountryMultiSelect from "@/components/CountryMultiSelect";
 import RichTextEditor from "@/components/RichTextEditor";
 import AiScraperModal, { type ScrapedPublicationDraft } from "@/components/admin/AiScraperModal";
 import AiFieldRefineModal, { type RefineFieldType } from "@/components/AiFieldRefineModal";
-import BulkBlockUpdateModal from "@/components/admin/BulkBlockUpdateModal";
 import { ensurePublicationTranslations, isPublicationMissingTranslations, type TranslatablePublicationFields } from "@/app/lib/publicationTranslationHelper";
 import { type AdminSection } from "./AdminControlLayout";
 
@@ -282,6 +284,7 @@ type TravelServicePaymentItem = {
   provider: string;
   paymentType: "one_time" | "monthly";
   planType: "featured_120d" | "featured_monthly";
+  requestedPlan?: string | null;
   currency: string | null;
   amount: number | null;
   promoCode: string | null;
@@ -342,6 +345,7 @@ type DashboardDestinationSearch = {
 
 type Publication = {
   id: string;
+  codeNumber?: number | null;
   title: string;
   titleI18n?: I18nRecord | null;
   description: string;
@@ -366,6 +370,9 @@ type Publication = {
 
   languages?: string | null;
   images?: string | null;
+  imageAssets?: any;
+  providerLogo?: string | null;
+  providerLogoAsset?: any;
   website?: string | null;
   socialLinks?: Record<string, string> | null;
   expiration?: string | null;
@@ -376,7 +383,7 @@ type Publication = {
 };
 
 type LocationInput = { country: string; city: string; mapUrl: string };
-type SocialLinkDetail = { kind: string; label: string; url: string; labelI18n?: I18nRecord };
+type SocialLinkDetail = { kind: string; label: string; labelI18n?: I18nRecord; url: string };
 type PrestacionButton = { label: string; labelI18n?: I18nRecord; url: string; style: "primary" | "secondary"; bgColor?: string; textColor?: string };
 type PrestacionResource = {
   title: string;
@@ -523,7 +530,8 @@ function providerRootEmail(service: TravelService): string {
 }
 
 function normalizeVisibleText(value: string): string {
-  const raw = String(value ?? "");
+  if (/^(?:https?:\/\/|mailto:|tel:|data:|\/)/i.test(value)) return value;
+  const raw = cleanAndRepairText(String(value ?? ""));
   if (!raw) return "";
 
   const broken = "(?:[^A-Za-z\\s]{1,120})";
@@ -731,6 +739,10 @@ function normalizeVisibleText(value: string): string {
     .replace(/\uFFFD/g, "")
     .replace(/ÃƒÆ’Ã‚Â¯Ãƒâ€šÃ‚Â¿Ãƒâ€šÃ‚Â½/g, "")
     .replace(/ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â/g, "")
+    .replace(/(?:en\s+el\s+)(?:[áàâa]{1,6}\s*)+mbito/gi, "en el ámbito")
+    .replace(/(?:no\s+)(?:[áàâa]{1,6}\s*)+mbito/gi, "no âmbito")
+    .replace(/(?:[áàâa]{2,}|àà+|ââ+)\s*mbito/gi, "ámbito")
+    .replace(/(^|[\s,.:;("¿¡])[àâ]mbito(?=$|[\s,.:;)"?!])/gi, "$1ámbito")
     .replace(/publicaciónes/gi, "publicaciones")
     .replace(/prestaciónes/gi, "prestaciones")
     .replace(/opciónes/gi, "opciones")
@@ -783,10 +795,17 @@ function normalizeAdminDomTree(root: HTMLElement) {
 }
 
 function serviceEffectiveStatus(service: TravelService): string {
+  const extra = parseTravelServiceExtra(service);
+  const isPromoFree = Boolean(
+    extra?.isFreePromo === true ||
+    extra?.discountedPlanAmount === 0 ||
+    (extra?.promoMeta && typeof extra.promoMeta === "object" && ((extra.promoMeta as any).discountPercent === 100 || (extra.promoMeta as any).customPrice === 0))
+  );
   const raw = String(service.status ?? service.whatStop ?? "").trim().toLowerCase();
   if (["approved", "active", "activo"].includes(raw)) return "aprobado";
   if (raw === "rejected") return "rechazado";
   if (raw === "needs_info") return "falta info";
+  if (raw === "pendiente_pago" && (isPromoFree || extra?.paymentStatus === "paid")) return "pendiente";
   if (["pending", ""].includes(raw)) return "pendiente";
   return raw || "pendiente";
 }
@@ -795,11 +814,17 @@ function isReviewableTravelService(service: TravelService, extra?: Record<string
   const currentStatus = serviceEffectiveStatus(service);
   const wasResubmitted = String(extra?.resubmittedAt ?? "").trim().length > 0;
   const paymentStatus = String(extra?.paymentStatus ?? extra?.paymentReturnStatus ?? "").trim().toLowerCase();
-  const paymentReadyForAdminReview = extra?.paymentReadyForAdminReview === true || ["paid", "approved", "completed", "success", "ok"].includes(paymentStatus);
+  const isPromoFree = Boolean(
+    extra?.isFreePromo === true ||
+    extra?.discountedPlanAmount === 0 ||
+    (extra?.promoMeta && typeof extra.promoMeta === "object" && ((extra.promoMeta as any).discountPercent === 100 || (extra.promoMeta as any).customPrice === 0))
+  );
+  const paymentReadyForAdminReview = isPromoFree || extra?.paymentReadyForAdminReview === true || ["paid", "approved", "completed", "success", "ok"].includes(paymentStatus);
   return (
     currentStatus === "pendiente" ||
     currentStatus === "pending_review" ||
     currentStatus === "pendiente_revision" ||
+    currentStatus === "pendiente_pago" ||
     (currentStatus === "pendiente_pago" && paymentReadyForAdminReview) ||
     (currentStatus === "falta info" && wasResubmitted)
   );
@@ -843,15 +868,6 @@ function isActiveServiceLifecycle(status: unknown) {
   return ["aprobado", "active", "activo"].includes(normalized);
 }
 
-function booleanLike(value: unknown) {
-  if (typeof value === "string") {
-    const normalized = value.trim().toLowerCase();
-    if (["true", "1", "si", "sí", "yes", "on"].includes(normalized)) return true;
-    if (["false", "0", "no", "off", ""].includes(normalized)) return false;
-  }
-  return Boolean(value);
-}
-
 export function isPaidPublication(p: Publication | null | undefined): boolean {
   if (!p) return false;
   const fields = (p.fields && typeof p.fields === "object" ? p.fields : {}) as Record<string, any>;
@@ -879,9 +895,31 @@ export function isPaidPublication(p: Publication | null | undefined): boolean {
   return false;
 }
 
+function booleanLike(value: unknown) {
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (["true", "1", "si", "sí", "yes", "on"].includes(normalized)) return true;
+    if (["false", "0", "no", "off", ""].includes(normalized)) return false;
+  }
+  return Boolean(value);
+}
+
 function isActivePublicationLifecycle(status: unknown) {
   const normalized = normalizeLifecycleStatus(status);
   return ["active", "activo", "published", "publicado"].includes(normalized);
+}
+
+function readValidStoredAiApiKey(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = (window.localStorage.getItem("tgn_ai_custom_api_key") || "").trim();
+    if (!raw) return undefined;
+    if (/^AIza[0-9A-Za-z_-]{20,}$/.test(raw) || /^sk-(?:proj-)?[0-9A-Za-z_-]{20,}$/.test(raw)) {
+      return raw;
+    }
+    window.localStorage.removeItem("tgn_ai_custom_api_key");
+  } catch {}
+  return undefined;
 }
 
 function receivingModeLabel(mode: unknown): string {
@@ -1488,6 +1526,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [detailImageExpanded, setDetailImageExpanded] = useState<string | null>(null);
   const [publicationTab, setPublicationTab] = useState<"publicaciones" | "denuncias">("publicaciones");
   const [publicationSearch, setPublicationSearch] = useState("");
+  const [publicationStatusFilter, setPublicationStatusFilter] = useState<"todos" | "active" | "draft" | "paused" | "hidden" | "expired">("todos");
   const [publicationTypeFilter, setPublicationTypeFilter] = useState<"todas" | "publicacion" | "prestacion">("todas");
   const [publicationFeatureFilter, setPublicationFeatureFilter] = useState<"todas" | "destacadas" | "partner">("todas");
   const [publicationCountryFilter, setPublicationCountryFilter] = useState<string>("todos");
@@ -1499,7 +1538,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const countryDropdownRef = useRef<HTMLDivElement | null>(null);
   const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
   const typeDropdownRef = useRef<HTMLDivElement | null>(null);
-  const [selectedPublicationIds, setSelectedPublicationIds] = useState<Set<string>>(new Set());
+  const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
+  const statusDropdownRef = useRef<HTMLDivElement | null>(null);
+  const adminPubFiltersHydratedRef = useRef(false);
   const [translatingPubId, setTranslatingPubId] = useState<string | null>(null);
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
   const publicationsListContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1558,12 +1599,67 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [passportCountrySearch, setPassportCountrySearch] = useState("");
   const [showPublicationEditor, setShowPublicationEditor] = useState(isNewPublicationPage);
   const [aiModalOpen, setAiModalOpen] = useState(false);
-  const [bulkDocModalOpen, setBulkDocModalOpen] = useState(false);
-  const [bulkDocInitialBlock, setBulkDocInitialBlock] = useState("");
-  const [bulkDocInitialPubId, setBulkDocInitialPubId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!categoryDropdownOpen && !countryDropdownOpen && !typeDropdownOpen) return;
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem("tgn_admin_pub_filters_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const validStatus = ["todos", "active", "draft", "paused", "hidden", "expired"];
+          const validType = ["todas", "publicacion", "prestacion"];
+          const validFeature = ["todas", "destacadas", "partner"];
+          if (typeof parsed.status === "string" && validStatus.includes(parsed.status)) {
+            setPublicationStatusFilter(parsed.status as "todos" | "active" | "draft" | "paused" | "hidden" | "expired");
+          }
+          if (typeof parsed.type === "string" && validType.includes(parsed.type)) {
+            setPublicationTypeFilter(parsed.type as "todas" | "publicacion" | "prestacion");
+          }
+          if (typeof parsed.feature === "string" && validFeature.includes(parsed.feature)) {
+            setPublicationFeatureFilter(parsed.feature as "todas" | "destacadas" | "partner");
+          }
+          if (typeof parsed.country === "string" && parsed.country.trim()) {
+            setPublicationCountryFilter(parsed.country.trim().slice(0, 80));
+          }
+          if (typeof parsed.category === "string" && parsed.category.trim()) {
+            setPublicationCategoryFilter(parsed.category.trim().slice(0, 120));
+          }
+          if (typeof parsed.search === "string") {
+            setPublicationSearch(parsed.search.slice(0, 200));
+          }
+        }
+      }
+    } catch {}
+    adminPubFiltersHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !adminPubFiltersHydratedRef.current) return;
+    try {
+      window.localStorage.setItem(
+        "tgn_admin_pub_filters_v1",
+        JSON.stringify({
+          status: publicationStatusFilter,
+          type: publicationTypeFilter,
+          feature: publicationFeatureFilter,
+          country: publicationCountryFilter,
+          category: publicationCategoryFilter,
+          search: publicationSearch,
+        })
+      );
+    } catch {}
+  }, [
+    publicationStatusFilter,
+    publicationTypeFilter,
+    publicationFeatureFilter,
+    publicationCountryFilter,
+    publicationCategoryFilter,
+    publicationSearch,
+  ]);
+
+  useEffect(() => {
+    if (!categoryDropdownOpen && !countryDropdownOpen && !typeDropdownOpen && !statusDropdownOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (categoryDropdownOpen && categoryDropdownRef.current && !categoryDropdownRef.current.contains(target)) {
@@ -1575,24 +1671,34 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       if (typeDropdownOpen && typeDropdownRef.current && !typeDropdownRef.current.contains(target)) {
         setTypeDropdownOpen(false);
       }
+      if (statusDropdownOpen && statusDropdownRef.current && !statusDropdownRef.current.contains(target)) {
+        setStatusDropdownOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [categoryDropdownOpen, countryDropdownOpen, typeDropdownOpen]);
+  }, [categoryDropdownOpen, countryDropdownOpen, typeDropdownOpen, statusDropdownOpen]);
 
   useEffect(() => {
     const root = adminRootRef.current;
     if (!root) return;
 
     let scheduled = false;
+    let isNormalizing = false;
     const runNormalization = () => {
-      normalizeAdminDomTree(root);
+      if (isNormalizing) return;
+      isNormalizing = true;
+      try {
+        normalizeAdminDomTree(root);
+      } finally {
+        isNormalizing = false;
+      }
     };
 
     runNormalization();
 
     const observer = new MutationObserver(() => {
-      if (scheduled) return;
+      if (scheduled || isNormalizing) return;
       scheduled = true;
       window.requestAnimationFrame(() => {
         scheduled = false;
@@ -1776,7 +1882,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     customTitlePrompt?: string;
     customDescPrompt?: string;
   }>({});
-  const isManualForm = activeDraftQueueIndex === null && !Boolean(activeScrapedFactsRef.current.rawPageTitle);
+  const isManualForm = false;
   const [pProviderInfoI18n, setPProviderInfoI18n] = useState<I18nRecord>({ es: "" });
   const [pProviderRating, setPProviderRating] = useState("4");
   const [pProviderReviewCount, setPProviderReviewCount] = useState("0");
@@ -1899,15 +2005,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   };
 
   const linkKindOptions = [
-    { value: "phone", label: "Teléfono" },
-    { value: "whatsapp", label: "WhatsApp" },
-    { value: "web", label: "Web" },
-    { value: "email", label: "Email" },
-    { value: "instagram", label: "Instagram" },
-    { value: "facebook", label: "Facebook" },
-    { value: "youtube", label: "YouTube" },
-    { value: "tiktok", label: "TikTok" },
     { value: "linkedin", label: "LinkedIn" },
+    { value: "facebook", label: "Facebook" },
+    { value: "instagram", label: "Instagram" },
+    { value: "tiktok", label: "TikTok" },
+    { value: "youtube", label: "YouTube" },
+    { value: "whatsapp", label: "WhatsApp" },
+    { value: "email", label: "Email" },
+    { value: "web", label: "Web" },
     { value: "other", label: "Otro" },
   ];
 
@@ -1960,7 +2065,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const [cats, groups, pubs, services, reportsData, oferenteDestinations, dashboardHistory, promoCodesData, featuredPlanPricesData, dlocalSubscriptionPlansData, travelServicePaymentsData] = await Promise.all([
       api<{ ok: true; items: Category[] }>(`/api/categories?t=${Date.now()}`).then((d) => d.items),
       api<{ ok: true; groups: FilterGroup[] }>("/api/admin/filters").then((d) => d.groups),
-      api<{ ok: true; items: Publication[] }>("/api/admin/publications").then((d) => d.items),
+      api<{ ok: true; items: Publication[] }>("/api/admin/publications?media=compact").then((d) => unpackPublicationList(d).items),
       api<{ ok: true; items: TravelService[] }>("/api/travel-services").then((d) => d.items),
       api<{ ok: true; items: ReportItem[] }>("/api/reports").then((d) => d.items),
       api<{ ok: true; mode?: OferenteDestinationMode; countries?: string[] }>("/api/admin/oferente-destinations").catch(() => ({ ok: true, mode: "all", countries: [] })),
@@ -2811,21 +2916,41 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
   async function handleImageUpload(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const next = await Promise.all(Array.from(files).map((file) => fileToUploadAsset(file)));
+    const next = await Promise.all(Array.from(files).map((file) => uploadPublicationImage(file)));
     setPImageUploads((prev) => [...prev, ...next.map((asset) => asset.url)]);
     setPImageUploadAssets((prev) => [...prev, ...next]);
   }
 
   async function handleProviderLogoUpload(file: File | null) {
     if (!file) return;
-    const next = await fileToUploadAsset(file);
+    const next = await uploadPublicationImage(file);
     setPProviderLogo(next.url);
     setPFieldsBase((prev) => ({ ...prev, providerLogoAsset: next }));
+  }
+
+  useEffect(() => {
+    if (isNewPublicationPage || section !== "publicaciones") return;
+    const message = sessionStorage.getItem("publicationSaved");
+    if (message) {
+      setSaveMessage(message);
+      sessionStorage.removeItem("publicationSaved");
+    }
+  }, [isNewPublicationPage, section]);
+
+  async function uploadPublicationImage(file: File) {
+    try {
+      return await uploadImageToCloudinary(file, { folder: "admin/publications", maxSizeMB: 0.65, maxWidthOrHeight: 1600 });
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "No se pudo subir la imagen.");
+      throw error;
+    }
   }
 
   async function createPublication() {
     if (savingPublication || publicationLockRef.current) return;
     publicationLockRef.current = true;
+    const prestacionHeroTitle = firstNonEmptyI18n(pPrestacionHeroTitleI18n);
+    const isPrestacion = Boolean(pPrestacionCategory.trim() || prestacionHeroTitle || (editingId && pPrimaryGroupKey === "prestacion"));
     const fallbackPrestacionTitle = firstNonEmpty(
       pPrestacionResources[0]?.title,
       pPrestacionSteps[0]?.title,
@@ -2838,18 +2963,27 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       pPrestacionSteps[0]?.subtitle,
       "Contenido de prestación"
     );
-    const prestacionHeroTitle = firstNonEmptyI18n(pPrestacionHeroTitleI18n);
-    const title = pEditorMode === "prestacion"
+    const title = isPrestacion
       ? firstNonEmpty(pPrestacionHeroTitleI18n.es, prestacionHeroTitle, fallbackPrestacionTitle, pTitleI18n.es, pTitle)
       : firstNonEmpty(pTitleI18n.es, pTitle);
-    const titleI18n = pEditorMode === "prestacion"
+    const titleI18n = isPrestacion
       ? { ...pTitleI18n, ...pPrestacionHeroTitleI18n, es: title }
       : { ...pTitleI18n, es: title };
-    const description = pEditorMode === "prestacion"
-      ? firstNonEmpty(pDescriptionI18n.es, pDescription, fallbackPrestacionDescription)
+    const description = isPrestacion
+      ? firstNonEmpty(pPrestacionHeroSubtitleI18n.es, pDescriptionI18n.es, pDescription, fallbackPrestacionDescription)
       : firstNonEmpty(pDescriptionI18n.es, pDescription);
     if (!title || !description) {
-      setSaveMessage("Título y descripción en Español son obligatorios.");
+      setSaveMessage(pEditorMode === "prestacion" ? "Completá el título del hero o seleccioná la prestación vinculada." : "Título y descripción en Español son obligatorios.");
+      publicationLockRef.current = false;
+      return;
+    }
+    try {
+      if (isPrestacion) {
+        const localizedImages = [pPrestacionHeroImageI18n, ...pPrestacionResources.map(card => card.imageI18n), ...pPrestacionSteps.map(step => step.imageI18n)];
+        await validatePublicationImages([...localizedImages.flatMap(images => Object.values(images || {})), pPrestacionHeroImage, ...pPrestacionResources.map(card => card.image), ...pPrestacionSteps.map(step => step.image)]);
+      }
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "Revisá la imagen de la prestación.");
       publicationLockRef.current = false;
       return;
     }
@@ -2860,6 +2994,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     let effectiveTitleI18n = titleI18n;
     let effectiveDescI18n = {
       ...pDescriptionI18n,
+      ...(isPrestacion ? pPrestacionHeroSubtitleI18n : {}),
       es: description,
     };
     let effectiveProviderInfoI18n = pProviderInfoI18n;
@@ -2880,7 +3015,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setTranslatingAll(true);
       setSaveMessage("🌐 Traduciendo automáticamente a multilenguaje (EN, PT, IT)...");
       try {
-        const customKey = (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) || undefined;
+        const customKey = readValidStoredAiApiKey();
         const translated = await ensurePublicationTranslations(
           {
             title,
@@ -2959,7 +3094,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       const taxonomyType = normalizeComparable(String(group.taxonomyType ?? ""));
       return ["prestacion", "prestaciones"].includes(key) || ["prestacion", "prestaciones"].includes(taxonomyType);
     });
-    const selectedPrestacionesValues = pEditorMode === "prestacion"
+    const selectedPrestacionesValues = isPrestacion
       ? (pPrestacionCategory ? [pPrestacionCategory] : [])
       : pPrestaciones.filter(Boolean);
     if (prestacionGroup?.options?.length) {
@@ -2999,14 +3134,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const baseDestinationCountries = travelDestinations
       .map((dest) => dest.country)
       .filter(Boolean);
-    const destinationCountries = pEditorMode === "prestacion"
+    const destinationCountries = isPrestacion
       ? Array.from(new Set(pPrestacionDestinationCountries.map((country) => String(country ?? "").trim()).filter(Boolean)))
       : baseDestinationCountries;
 
-    const normalizedPrestacionCategory = pEditorMode === "prestacion"
+    const normalizedPrestacionCategory = isPrestacion
       ? firstNonEmpty(pPrestacionCategory)
       : "";
-    const selectedPrestacionRoot = pEditorMode === "prestacion"
+    const selectedPrestacionRoot = isPrestacion
       ? prestacionRoots.find((option) => normalizeComparable(option.description) === normalizeComparable(normalizedPrestacionCategory))
       : null;
     const selectedPrestacionCategoryI18n = normalizedPrestacionCategory
@@ -3038,6 +3173,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const effectiveCategorySelections = pCategorySelections.filter(Boolean);
     const effectiveSubcategorySelections = pSubcategorySelections.filter(Boolean);
 
+    const primaryRoot = effectiveCategorySelections.map(name => primaryCategoryRoots.find(root => root.description === name)).find(Boolean);
+    const primaryChild = effectiveSubcategorySelections.find(name =>
+      primaryRoot && categories.some(child => child.description === name && child.parentId === primaryRoot.id)
+    );
     const payload = {
       title,
       titleI18n: effectiveTitleI18n,
@@ -3047,26 +3186,26 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       status: pStatus,
       featured: pFeatured,
 
-      category: pEditorMode === "prestacion"
+      category: isPrestacion
         ? (normalizedPrestacionCategory || null)
-        : (pCategorySelections[0] || pCategory || null),
-      categoryI18n: pEditorMode === "prestacion"
+        : (primaryRoot?.description || (primaryCategoryRoots.length ? null : pCategory || null)),
+      categoryI18n: isPrestacion
         ? selectedPrestacionCategoryI18n
-        : (pCategoryI18n || null),
-      subcategory: pEditorMode === "prestacion"
+        : (primaryRoot?.descriptionI18n || (primaryRoot ? { es: primaryRoot.description } : null)),
+      subcategory: isPrestacion
         ? (normalizedPrestacionCategory || null)
-        : (pSubcategorySelections[0] || pSubcategory || null),
-      subcategoryI18n: pEditorMode === "prestacion"
+        : (primaryChild || (primaryCategoryRoots.length ? null : pSubcategory || null)),
+      subcategoryI18n: isPrestacion
         ? selectedPrestacionCategoryI18n
-        : (pSubcategoryI18n || null),
-      primaryGroupKey: pEditorMode === "prestacion" ? "prestacion" : "category",
+        : (primaryChild ? categories.find(child => child.parentId === primaryRoot?.id && child.description === primaryChild)?.descriptionI18n || { es: primaryChild } : null),
+      primaryGroupKey: isPrestacion ? "prestacion" : "category",
       contentLanguage: pContentLanguage || null,
 
       country: pCountry || null,
       headquarterCountry: primaryHeadquarter.country || headquarterLocations[0]?.country || null,
       city: pCity || null,
 
-      currency: pCurrency || null,
+      currency: /\d/.test(pPrice || "") ? pCurrency || null : null,
       price: pPrice || null,
 
       languages: languages.length ? languages : null,
@@ -3093,6 +3232,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         categorySelections: effectiveCategorySelections,
         subcategorySelections: effectiveSubcategorySelections,
         prestaciones: selectedPrestacionesValues,
+        prestationCategoryImage: isPrestacion ? selectedPrestacionRoot?.cardImageUrl || pFieldsBase.prestationCategoryImage || null : null,
         prestationHeroImage: firstNonEmptyI18n(pPrestacionHeroImageI18n, pPrestacionHeroImage) || null,
         prestationHeroImageI18n: pPrestacionHeroImageI18n,
         prestationHeroTitle: firstNonEmptyI18n(pPrestacionHeroTitleI18n),
@@ -3137,7 +3277,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         receivingCountries: pReceivingCountriesMode === "all" ? [] : pReceivingCountries,
         receivingCountriesAll: pReceivingCountriesMode === "all",
         receivingCountriesMode: pReceivingCountriesMode,
-        travelDestinations: pEditorMode === "prestacion"
+        travelDestinations: isPrestacion
           ? destinationCountries.map((country) => ({ country, city: "", mapUrl: "" }))
           : travelDestinations,
         headquarterLocations,
@@ -3146,12 +3286,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           .map((d) => {
             const title = firstNonEmpty(d.titleI18n?.es, d.titleI18n?.[pLang], d.title);
             const body = firstNonEmpty(d.bodyI18n?.es, d.bodyI18n?.[pLang], d.body);
+            const blockPrompt = typeof (d as any)?.prompt === "string" ? String((d as any).prompt).trim().slice(0, 1500) : "";
             return {
               title,
               body,
               titleI18n: { ...d.titleI18n, es: firstNonEmpty(d.titleI18n?.es, title) },
               bodyI18n: { ...d.bodyI18n, es: firstNonEmpty(d.bodyI18n?.es, body) },
               visibleInCard: booleanLike(d.visibleInCard),
+              ...(blockPrompt ? { prompt: blockPrompt } : {}),
             };
           })
           .filter((d) => d.title || d.body),
@@ -3162,6 +3304,33 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       // dynamic groups via many-to-many
       filterOptionIds: Array.from(selectedGroupOptionIds),
     };
+    const existingAiMeta =
+      pFieldsBase?.aiScraperMeta && typeof pFieldsBase.aiScraperMeta === "object"
+        ? (pFieldsBase.aiScraperMeta as Record<string, any>)
+        : null;
+    const scrapedFacts = activeScrapedFactsRef.current;
+    const savedTitlePrompt = String(scrapedFacts.customTitlePrompt || existingAiMeta?.customTitlePrompt || "").trim().slice(0, 1200);
+    const savedDescPrompt = String(scrapedFacts.customDescPrompt || existingAiMeta?.customDescPrompt || "").trim().slice(0, 2000);
+    const savedRawPageTitle = String(scrapedFacts.rawPageTitle || existingAiMeta?.rawPageTitle || "").trim().slice(0, 300);
+    const savedScrapedHeadings = (scrapedFacts.scrapedHeadings?.length ? scrapedFacts.scrapedHeadings : existingAiMeta?.scrapedHeadings || [])
+      .slice(0, 20)
+      .map((h: unknown) => String(h ?? "").trim().slice(0, 200))
+      .filter(Boolean);
+    const savedScrapedParagraphs = (scrapedFacts.scrapedParagraphs?.length ? scrapedFacts.scrapedParagraphs : existingAiMeta?.scrapedParagraphs || [])
+      .slice(0, 10)
+      .map((p: unknown) => String(p ?? "").trim().slice(0, 500))
+      .filter(Boolean);
+    const savedScrapedText = String(scrapedFacts.scrapedTextContent || existingAiMeta?.scrapedTextContent || "").trim().slice(0, 4000);
+    if (savedTitlePrompt || savedDescPrompt || savedRawPageTitle || savedScrapedText || savedScrapedHeadings.length || savedScrapedParagraphs.length) {
+      (payload.fields as Record<string, any>).aiScraperMeta = {
+        ...(savedTitlePrompt ? { customTitlePrompt: savedTitlePrompt } : {}),
+        ...(savedDescPrompt ? { customDescPrompt: savedDescPrompt } : {}),
+        ...(savedRawPageTitle ? { rawPageTitle: savedRawPageTitle } : {}),
+        ...(savedScrapedHeadings.length ? { scrapedHeadings: savedScrapedHeadings } : {}),
+        ...(savedScrapedParagraphs.length ? { scrapedParagraphs: savedScrapedParagraphs } : {}),
+        ...(savedScrapedText ? { scrapedTextContent: savedScrapedText } : {}),
+      };
+    }
     if (socialLinksDetailed.length) {
       (payload.fields as Record<string, any>).socialLinksDetailed = socialLinksDetailed;
     }
@@ -3275,10 +3444,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         } catch {}
         setActiveDraftQueueIndex(null);
       }
-      await refresh();
+      await refresh().catch(() => {});
       setPublicationTab("publicaciones");
       setPublicationSearch("");
       if (isNewPublicationPage) {
+        sessionStorage.setItem("publicationSaved", editingId ? "Cambios guardados." : "Publicación creada.");
         router.push(`${basePath}?section=publicaciones`);
       } else {
         setShowPublicationEditor(false);
@@ -3307,7 +3477,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     };
     const cleanTitleStr = (s: string) => {
       if (!s) return "";
-      let res = s
+      const res = s
         .replace(/\s*[-–—|]\s*(?:Home|Inicio|Portada|Bienvenidos?|Sitio Oficial|Página Oficial|Web Oficial|Portal Oficial|Principal|Oficial)\s*$/i, "")
         .replace(/^(?:Home|Inicio|Portada|Bienvenidos?|Sitio Oficial|Página Oficial|Web Oficial|Portal Oficial|Principal|Oficial)\s*[-–—|]\s*/i, "")
         .trim();
@@ -3425,8 +3595,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPProviderReviewCount(draft.providerReviewCount ?? "0");
     setPProviderCommentsUrl(draft.providerCommentsUrl || "");
 
-    const BAD_GFX = /(?:^|\/|[._-])(?:icons?|iconos?|ico|glyphs?|pictos?|pictograms?|pictogramas?|simbolos?|symbols?|vectores?|vectors?|cliparts?|illustrations?|ilustracions?|ilustraciones|drawings?|dibujos?|emojis?|stickers?|stamps?|badge|badges|button|buttons|boton|botones|btn|avatar|avatars|bullet|bullets|star|stars|rating|estrella|estrellas|check|tick|arrow|arrows|flecha|flechas|chevron|spinner|loader|loading|receipt|placeholder|megaphone|megafono|pixel|spacer|1x1|transparent|fav-?icon|flaticon|fontawesome|dashicons|material-icons|ionicons|app-store|google-play|visa|mastercard|amex|paypal|mercadopago|afip|data-fiscal|qr|qr-code|facebook|instagram|twitter|tiktok|youtube|whatsapp|linkedin|social|redes-sociales|telemedicina|turnos|residencias|citas|chat|contacto|mail|correo|envelope|telefono|phone|call|ubicacion|location|marker|pin|map-pin|map_pin|mapa-?small|static-?map|map-?thumbnail|calendar|calendario|clock|reloj|user|usuario|paciente|patient|doctor-icon|med-icon|medical-icon|hospital-icon|school-icon|edu-icon|iosfa|iosfared|pami|ioma|osde|swissmedical|galeno|medife|omint|logo|logos|brand|brands|isologo|isologos|isotipo|isotipos|escudo|escudos|shield|shields|emblem|emblema|emblemas|sello|sellos)(?:[/._-]|\.[a-z0-9]{3,4}(?:\?|$))|\.svg(?:\?|$|\b)|\.ico(?:\?|$|\b)/i;
-    // For oferente logo, allow valid logos (including .svg, .ico, logo filename, favicons); only reject 1x1 pixels or spinners
+    const BAD_GFX = /(?:^|\/|[._-])(?:icons?|iconos?|ico|glyphs?|pictos?|pictograms?|pictogramas?|simbolos?|symbols?|vectores?|vectors?|cliparts?|illustrations?|ilustracions?|ilustraciones|drawings?|dibujos?|emojis?|stickers?|stamps?|badge|badges|button|buttons|boton|botones|btn|avatar|avatars|bullet|bullets|star|stars|rating|estrella|estrellas|check|tick|arrow|arrows|flecha|flechas|chevron|spinner|loader|loading|receipt|placeholder|megaphone|megafono|pixel|spacer|1x1|transparent|fav-?icon|flaticon|fontawesome|dashicons|material-icons|ionicons|app-store|google-play|visa|mastercard|amex|paypal|mercadopago|afip|data-fiscal|qr|qr-code|facebook|instagram|twitter|tiktok|youtube|whatsapp|linkedin|social|redes-sociales|telemedicina|turnos|residencias|citas|chat|contacto|mail|correo|envelope|telefono|phone|call|ubicacion|location|marker|pin|map-pin|map_pin|mapa-?small|static-?map|map-?thumbnail|calendar|calendario|clock|reloj|default[-_]?user|user[-_]?(?:avatar|icon|placeholder|thumb|profile)|usuario[-_]?(?:avatar|icono|placeholder|perfil)|patient[-_]?(?:icon|avatar)|paciente[-_]?(?:icono|avatar)|doctor-icon|med-icon|medical-icon|hospital-icon|school-icon|edu-icon|iosfa|iosfared|pami|ioma|osde|swissmedical|galeno|medife|omint|logo|logos|brand|brands|isologo|isologos|isotipo|isotipos|escudo|escudos|shield|shields|emblem|emblema|emblemas|sello|sellos)(?:[/._-]|\.[a-z0-9]{3,4}(?:\?|$))|\.svg(?:\?|$|\b)|\.ico(?:\?|$|\b)/i;
     const BAD_LOGO = /(?:^|\/|[._-])(?:pixel|spacer|1x1|transparent|spinner|loader|receipt|placeholder)(?:[/._-]|\.[a-z0-9]{3,4}(?:\?|$))/i;
     let cleanLogo = draft.providerLogo && !BAD_LOGO.test(draft.providerLogo) ? draft.providerLogo.trim() : "";
     if (!cleanLogo) {
@@ -3443,33 +3612,43 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       const cleanImages = draft.images.filter((img) => img && !BAD_GFX.test(img));
       setPImageUrls(cleanImages.join("\n"));
     }
-    if (draft.status) setPStatus(draft.status);
+    setEditingId(null);
+    setPFilterOptionIds([]);
+    setPStatus(draft.status || "draft");
+    setPPrimaryGroupKey("category");
+    setPPrestacionHeroTitleI18n({ es: "" });
+    setPPrestacionHeroSubtitleI18n({ es: "" });
+    setPFieldsBase({ applicationDeadline: draft.applicationDeadline || null });
+    setPExpirationDate("");
+    setPExpirationTime("");
+    setPPrestacionCategory("");
+    setPEditorMode("publicacion");
 
     const headquarterRaw = Array.isArray(draft.headquarterLocations) && draft.headquarterLocations.length > 0
       ? draft.headquarterLocations
       : [
           {
-            country: draft.headquarterCountry || draft.country || "Argentina",
-            city: draft.headquarterCity || draft.city || "Buenos Aires",
+            country: draft.headquarterCountry || "",
+            city: draft.headquarterCity || "",
             mapUrl: draft.locationAddress || "",
           },
         ];
 
     const primaryHq = headquarterRaw[0] || {
-      country: draft.headquarterCountry || draft.country || "Argentina",
-      city: draft.headquarterCity || draft.city || "Buenos Aires",
+      country: draft.headquarterCountry || "",
+      city: draft.headquarterCity || "",
       mapUrl: draft.locationAddress || "",
     };
 
-    const effectiveCountry = draft.headquarterCountry || draft.country || primaryHq.country || "Argentina";
-    const effectiveCity = draft.headquarterCity || draft.city || primaryHq.city || "Buenos Aires";
+    const effectiveCountry = draft.country || "";
+    const effectiveCity = draft.city || "";
 
     setPCountry(effectiveCountry);
     setPCity(effectiveCity);
-    setPHeadquarterCountry(primaryHq.country || effectiveCountry);
-    setPHeadquarterCity(primaryHq.city || effectiveCity);
+    setPHeadquarterCountry(primaryHq.country || "");
+    setPHeadquarterCity(primaryHq.city || "");
     setPHeadquarterMapUrl(primaryHq.mapUrl || draft.locationAddress || "");
-    setPLocationAddress(primaryHq.mapUrl || draft.locationAddress || "");
+    setPLocationAddress("");
     setPHeadquarterExtras(
       headquarterRaw.slice(1).map((loc: any) => ({
         country: loc.country || primaryHq.country || effectiveCountry,
@@ -3482,9 +3661,21 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setPPrestacionDestinationCountries(draft.destinationCountries);
     }
 
-    setPCurrency(draft.currency || "USD");
-    setPPrice(draft.price || "");
-    setPPricePeriod(draft.pricePeriod || "");
+    const draftReceivingList = Array.isArray(draft.receivingCountries)
+      ? draft.receivingCountries.map((c) => String(c ?? "").trim()).filter(Boolean)
+      : [];
+    const draftReceivingMode: "all" | "only" | "except" =
+      (draft.receivingCountriesMode === "only" || draft.receivingCountriesMode === "except") &&
+      draftReceivingList.length > 0
+        ? draft.receivingCountriesMode
+        : "all";
+    setPReceivingCountriesMode(draftReceivingMode);
+    setPReceivingCountries(draftReceivingMode === "all" ? [] : draftReceivingList);
+
+    const hasNumericDraftPrice = Boolean(draft.price && /\d/.test(String(draft.price)));
+    setPCurrency(hasNumericDraftPrice ? (draft.currency || "") : "");
+    setPPrice(hasNumericDraftPrice ? String(draft.price).trim() : "Precio a convenir");
+    setPPricePeriod(hasNumericDraftPrice ? (draft.pricePeriod || "") : "");
     const resolvedLangs = new Set<string>();
     const rawLangs = (draft.languages || "Español")
       .split(",")
@@ -3525,7 +3716,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const linkMap = new Map<string, SocialLinkDetail>();
     [...draftSocials, ...parsedSocialLinks].forEach((entry) => {
       if (entry && entry.url) {
-        let kind = String(entry.kind || "web").toLowerCase().trim();
+        const kind = String(entry.kind || "web").toLowerCase().trim();
         let u = String(entry.url).trim();
         if (kind === "phone" && !u.startsWith("tel:")) {
           u = `tel:${u.replace(/[^\d+]/g, "")}`;
@@ -3543,159 +3734,39 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       }
     });
     setPSocialLinksDetailed(Array.from(linkMap.values()));
-    // Smart resolution of categories and subcategories against loaded database roots
-    const byId = new Map<string, Category>(categories.map((c) => [c.id, c]));
-    const resolveRoot = (cat: Category): Category => {
-      let current: Category | undefined = cat;
-      let depth = 0;
-      while (current?.parentId && depth < 10) {
-        current = byId.get(current.parentId);
-        depth += 1;
-      }
-      return current ?? cat;
-    };
 
-    const validRootsSet = new Set(publicationCategoryRoots.map((r) => r.description));
-    const allRootsWithNorm = publicationCategoryRoots.map((r) => ({
-      original: r.description,
-      norm: r.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(),
-      id: r.id,
-    }));
-
-    const rawInputCategories = [
-      ...(Array.isArray(draft.categorySelections) ? draft.categorySelections : []),
-      draft.category || "",
-    ].filter(Boolean);
-
-    const rawInputSubcategories = [
-      ...(Array.isArray(draft.subcategorySelections) ? draft.subcategorySelections : []),
-      draft.subcategory || "",
-    ].filter(Boolean);
-
-    const resolvedCategoryRoots = new Set<string>();
-    const resolvedSubcategories = new Set<string>();
-
-    for (const inputCat of rawInputCategories) {
-      const inputNorm = inputCat.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!inputNorm) continue;
-
-      // 1. Direct root match
-      const exactRoot = allRootsWithNorm.find((r) => r.original === inputCat || r.norm === inputNorm);
-      if (exactRoot) {
-        resolvedCategoryRoots.add(exactRoot.original);
-        continue;
-      }
-
-      // 2. Subcategory match in DB
-      const matchedCatInDb = categories.find((c) => {
-        const cNorm = c.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return c.description === inputCat || cNorm === inputNorm;
-      });
-      if (matchedCatInDb) {
-        const root = resolveRoot(matchedCatInDb);
-        if (validRootsSet.has(root.description)) {
-          resolvedCategoryRoots.add(root.description);
-          if (matchedCatInDb.parentId) {
-            resolvedSubcategories.add(matchedCatInDb.description);
-          }
-          continue;
-        }
-      }
-
-      // 3. Substring match
-      const substringRoot = allRootsWithNorm.find((r) => r.norm.includes(inputNorm) || inputNorm.includes(r.norm));
-      if (substringRoot) {
-        resolvedCategoryRoots.add(substringRoot.original);
-        continue;
-      }
-
-      // 4. Token match
-      const tokens = inputNorm.split(/\s+/).filter((t) => t.length > 3 && !/^(?:para|sobre|centro|centros|general|generales|explorando|explorar|paso|pasos|inicio|inicios|bienvenida|bienvenido|bienvenidos|etapa|etapas)$/i.test(t));
-      const tokenRoot = allRootsWithNorm.find((r) => tokens.some((tok) => r.norm.includes(tok)));
-      if (tokenRoot) {
-        resolvedCategoryRoots.add(tokenRoot.original);
-        continue;
-      }
-    }
-
-    for (const inputSub of rawInputSubcategories) {
-      const subNorm = inputSub.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!subNorm) continue;
-
-      const matchedSubInDb = categories.find((c) => {
-        if (!c.parentId) return false;
-        const cNorm = c.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return c.description === inputSub || cNorm === subNorm || cNorm.includes(subNorm) || subNorm.includes(cNorm);
-      });
-
-      if (matchedSubInDb) {
-        const root = resolveRoot(matchedSubInDb);
-        if (validRootsSet.has(root.description)) {
-          resolvedCategoryRoots.add(root.description);
-          resolvedSubcategories.add(matchedSubInDb.description);
-        }
-      }
-    }
-
-
-
-    // If subcategories were not resolved yet, automatically pick matching children from resolved roots
-    if (resolvedSubcategories.size === 0 && resolvedCategoryRoots.size > 0) {
-      for (const rootName of resolvedCategoryRoots) {
-        const rootObj = publicationCategoryRoots.find((r) => r.description === rootName);
-        if (!rootObj) continue;
-        const children = childrenBy.get(rootObj.id) || [];
-        for (const child of children) {
-          const childNorm = child.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-          if (rawInputSubcategories.some((s) => s.toLowerCase().includes(childNorm) || childNorm.includes(s.toLowerCase()))) {
-            resolvedSubcategories.add(child.description);
-          }
-        }
-      }
-    }
+    const categoryNames = Array.from(new Set([draft.category, ...(draft.categorySelections || [])].filter(Boolean).map(normalizeComparable)));
+    const subcategoryNames = Array.from(new Set([draft.subcategory, ...(draft.subcategorySelections || [])].filter(Boolean).map(normalizeComparable)));
+    const root = categoryNames
+      .map((name) => (primaryCategoryRoots.length ? primaryCategoryRoots : publicationCategoryRoots).find((r) => normalizeComparable(r.description) === name))
+      .find(Boolean);
+    const otherSelections = publicationCategoryRoots.filter(
+      (candidate) =>
+        candidate !== root &&
+        !primaryCategoryRoots.includes(candidate) &&
+        categoryNames.includes(normalizeComparable(candidate.description))
+    );
+    const finalCatSel = Array.from(new Set([...(root ? [root.description] : []), ...otherSelections.map((candidate) => candidate.description)]));
+    const finalSubcatSel = root
+      ? Array.from(
+          new Set(
+            categories
+              .filter((c) => c.parentId === root.id && subcategoryNames.includes(normalizeComparable(c.description)))
+              .map((c) => c.description)
+          )
+        )
+      : [];
 
     const isEduDraft =
       !/\b(deportv|televisi[oó]n|streaming|canal de tv|deportes?|f[uú]tbol|automovilismo|tc|turismo carretera|noticias|radio)\b/i.test(`${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()) &&
       /universidad|facultad|instituto universitario|colegio|escuela|academia/i.test(
         `${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()
       );
-    const isOngDraft =
-      /\b(?:ong|ongs|fundaci[oó]n|asociaci[oó]n civil|sin fines de lucro|sin [aá]nimo de lucro|tercer sector|voluntariado)\b/i.test(`${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()) &&
-      !isEduDraft;
-
-    if (isEduDraft) {
-      const studentRoot = allRootsWithNorm.find((r) => /\bestudiant\w*/i.test(r.norm));
-      if (studentRoot) {
-        resolvedCategoryRoots.add(studentRoot.original);
-      }
-      resolvedCategoryRoots.delete("Profesional");
-    }
-
-    if (isOngDraft) {
-      const ongCat = allRootsWithNorm.find((r) => /\b(?:ong|voluntari|ayuda social|donaci|comunitari)\b/i.test(r.norm));
-      if (ongCat) resolvedCategoryRoots.add(ongCat.original);
-    }
-
+    const isOngDraft = !isEduDraft && /\b(ong|voluntariado|fundación|asociación civil)\b/i.test(draft.title + " " + draft.publisherName);
     const draftTextFull = `${draft.title} ${draft.publisherName || ""} ${draft.url || ""} ${draft.description || ""}`.toLowerCase();
     const isSportsGymDraft =
       /\b(gimnasio|gym|fitness|crossfit|natatorio|nataci[oó]n|aquagym|pileta|hockey|polideportivo|club\s+deportivo|musculaci[oó]n)\b/i.test(draftTextFull) ||
       /gimnasio|gym|fitness/i.test(draft.url || "");
-
-    if (isSportsGymDraft) {
-      for (const cat of Array.from(resolvedCategoryRoots)) {
-        if (/explorando\s*opciones|migra|visas?|residencia|ciudadan/i.test(cat)) {
-          resolvedCategoryRoots.delete(cat);
-        }
-      }
-      for (const sub of Array.from(resolvedSubcategories)) {
-        if (/explorando\s*opciones|migra|visas?|residencia|ciudadan/i.test(sub)) {
-          resolvedSubcategories.delete(sub);
-        }
-      }
-    }
-
-    const finalCatSel = Array.from(resolvedCategoryRoots);
-    const finalSubcatSel = Array.from(resolvedSubcategories);
 
     setPCategorySelections(finalCatSel);
     setPCategory(finalCatSel[0] || "");
@@ -3703,34 +3774,19 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPSubcategorySelections(finalSubcatSel);
     setPSubcategory(finalSubcatSel[0] || "");
 
-    // 1.b Resolve Prestaciones against DB prestacionRoots
-    const resolvedPrestaciones = new Set<string>();
-    const rawInputPrestaciones = [
-      ...(Array.isArray((draft as any).prestaciones) ? (draft as any).prestaciones : []),
-      ...rawInputCategories,
-    ].filter(Boolean);
-    for (const rawPres of rawInputPrestaciones) {
-      const presNorm = String(rawPres).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!presNorm) continue;
-      const matchPres = prestacionRoots.find((r) => {
-        const rNorm = r.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return rNorm === presNorm;
-      });
-      if (matchPres) {
-        resolvedPrestaciones.add(matchPres.description);
-      }
-    }
-    const isHotelOrLodgingDraft =
-      !isEduDraft &&
-      !isSportsGymDraft &&
-      /\b(hotel|hostel|apart\s*hotel|posada|alojamiento|hospedaje|resort|caba[ñn]as)\b/i.test(draftTextFull);
-    if (isHotelOrLodgingDraft) {
-      const alojPres = prestacionRoots.find((r) => /alojamiento|hospedaje/i.test(r.description.toLowerCase()));
-      if (alojPres) resolvedPrestaciones.add(alojPres.description);
-    }
-    setPPrestaciones(Array.from(resolvedPrestaciones));
+    const resolvedPrestaciones = Array.from(
+      new Set(
+        (draft.prestaciones || [])
+          .map((raw) => {
+            const norm = normalizeComparable(raw);
+            if (!norm) return "";
+            return prestacionRoots.find((r) => normalizeComparable(r.description) === norm)?.description || "";
+          })
+          .filter(Boolean)
+      )
+    );
+    setPPrestaciones(resolvedPrestaciones);
 
-    // 2. Resolve Provider Activities directly against DB actividadRoots
     const resolvedActivities = new Set<string>();
     const rawActivities = Array.isArray(draft.providerActivities) && draft.providerActivities.length > 0
       ? draft.providerActivities
@@ -3792,7 +3848,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPProviderActivities(actSel);
     setPProviderActivity(actSel[0] || "");
 
-    // 3. Resolve Provider Types against DB tipoRoots
     const resolvedTypes = new Set<string>();
     const rawTypes = Array.isArray(draft.providerTypes) && draft.providerTypes.length > 0
       ? draft.providerTypes
@@ -3875,8 +3930,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
   const handleApproveAiDraftDirectly = async (draft: ScrapedPublicationDraft): Promise<boolean> => {
     try {
-      const customKey = (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) || undefined;
-      // Traducir automáticamente a multilenguaje (EN, PT, IT) si faltaban traducciones en el borrador
+      const customKey = readValidStoredAiApiKey();
       const targetDraft = isPublicationMissingTranslations(draft as any)
         ? await ensurePublicationTranslations(draft as any, { apiKey: customKey })
         : draft;
@@ -3900,29 +3954,53 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         });
       });
 
+      const root = [targetDraft.category, ...(targetDraft.categorySelections || [])]
+        .map(name => primaryCategoryRoots.find(candidate => normalizeComparable(candidate.description) === normalizeComparable(name || ""))).find(Boolean);
+      const children = root ? categories.filter(child => child.parentId === root.id) : [];
+      const selectedChildren = Array.from(new Set([targetDraft.subcategory, ...(targetDraft.subcategorySelections || [])]
+        .map(name => children.find(child => normalizeComparable(child.description) === normalizeComparable(name || ""))?.description)
+        .filter((name): name is string => Boolean(name))));
+      const hasNumericDirectPrice = Boolean(targetDraft.price && /\d/.test(String(targetDraft.price)));
+      const directReceivingList = Array.isArray((targetDraft as any).receivingCountries)
+        ? (targetDraft as any).receivingCountries.map((c: unknown) => String(c ?? "").trim()).filter(Boolean)
+        : [];
+      const directReceivingMode: "all" | "only" | "except" =
+        ((targetDraft as any).receivingCountriesMode === "only" || (targetDraft as any).receivingCountriesMode === "except") &&
+        directReceivingList.length > 0
+          ? (targetDraft as any).receivingCountriesMode
+          : "all";
       const payload = {
         title: targetDraft.title,
         titleI18n: targetDraft.titleI18n,
         description: targetDraft.description,
         descriptionI18n: targetDraft.descriptionI18n,
         publisherName: targetDraft.publisherName || null,
-        status: "active",
+        status: targetDraft.status || "draft",
+        headquarterCountry: targetDraft.headquarterCountry || null,
         featured: false,
-        category: targetDraft.category || null,
-        subcategory: targetDraft.subcategory || null,
+        category: root?.description || (primaryCategoryRoots.length ? null : targetDraft.category || null),
+        subcategory: selectedChildren[0] || (primaryCategoryRoots.length ? null : targetDraft.subcategory || null),
         primaryGroupKey: "category",
         country: targetDraft.country || null,
         city: targetDraft.city || null,
-        currency: targetDraft.currency || "USD",
-        price: targetDraft.price || null,
-        pricePeriod: targetDraft.pricePeriod || null,
+        currency: hasNumericDirectPrice ? (targetDraft.currency || null) : null,
+        price: hasNumericDirectPrice ? String(targetDraft.price).trim() : "Precio a convenir",
+        pricePeriod: hasNumericDirectPrice ? (targetDraft.pricePeriod || null) : null,
         languages: targetDraft.languages ? targetDraft.languages.split(",").map((s: string) => s.trim()).filter(Boolean) : null,
         images: targetDraft.images && targetDraft.images.length ? targetDraft.images : null,
         website: targetDraft.website || null,
         filterOptionIds: matchedFilterOptionIds,
         fields: {
-          locationAddress: targetDraft.locationAddress || null,
-          headquarterLocations: targetDraft.headquarterLocations || [],
+          applicationDeadline: targetDraft.applicationDeadline || null,
+          destinationCountries: targetDraft.country ? [targetDraft.country] : [],
+          travelDestinations: targetDraft.country || targetDraft.city ? [{ country: targetDraft.country, city: targetDraft.city }] : [],
+          receivingCountries: directReceivingMode === "all" ? [] : directReceivingList,
+          receivingCountriesAll: directReceivingMode === "all",
+          receivingCountriesMode: directReceivingMode,
+          pricePeriod: hasNumericDirectPrice ? (targetDraft.pricePeriod || null) : null,
+          locationAddress: null,
+          headquarterLocations: targetDraft.headquarterLocations?.length ? targetDraft.headquarterLocations :
+            (targetDraft.headquarterCity || targetDraft.headquarterCountry ? [{ city: targetDraft.headquarterCity || "", country: targetDraft.headquarterCountry || "", mapUrl: targetDraft.locationAddress || "" }] : []),
           providerInfoI18n: targetDraft.providerInfoI18n || null,
           providerRating: targetDraft.providerRating || null,
           providerReviewCount: targetDraft.providerReviewCount || null,
@@ -3932,11 +4010,34 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           socialLinksDetailed: targetDraft.socialLinksDetailed || [],
           providerLogo: targetDraft.providerLogo || null,
           categorySelections: targetDraft.categorySelections || (targetDraft.category ? [targetDraft.category] : []),
-          subcategorySelections: targetDraft.subcategorySelections || (targetDraft.subcategory ? [targetDraft.subcategory] : []),
+          subcategorySelections: primaryCategoryRoots.length ? selectedChildren : targetDraft.subcategorySelections || [],
           providerActivities: targetDraft.providerActivities || [],
           providerTypes: targetDraft.providerTypes || [],
           providerModalities: targetDraft.providerModalities || [],
           prestaciones: draftPrestaciones,
+          ...(() => {
+            const tPrompt = String((targetDraft as any).customTitlePrompt || "").trim().slice(0, 1200);
+            const dPrompt = String((targetDraft as any).customDescriptionPrompt || (targetDraft as any).customDescPrompt || "").trim().slice(0, 2000);
+            const rTitle = String((targetDraft as any).rawPageTitle || "").trim().slice(0, 300);
+            const sHeadings = Array.isArray((targetDraft as any).scrapedHeadings)
+              ? (targetDraft as any).scrapedHeadings.slice(0, 20).map((h: unknown) => String(h ?? "").trim().slice(0, 200)).filter(Boolean)
+              : [];
+            const sParas = Array.isArray((targetDraft as any).scrapedParagraphs)
+              ? (targetDraft as any).scrapedParagraphs.slice(0, 10).map((p: unknown) => String(p ?? "").trim().slice(0, 500)).filter(Boolean)
+              : [];
+            const sText = String((targetDraft as any).scrapedTextContent || "").trim().slice(0, 4000);
+            if (!tPrompt && !dPrompt && !rTitle && !sText && !sHeadings.length && !sParas.length) return {};
+            return {
+              aiScraperMeta: {
+                ...(tPrompt ? { customTitlePrompt: tPrompt } : {}),
+                ...(dPrompt ? { customDescPrompt: dPrompt } : {}),
+                ...(rTitle ? { rawPageTitle: rTitle } : {}),
+                ...(sHeadings.length ? { scrapedHeadings: sHeadings } : {}),
+                ...(sParas.length ? { scrapedParagraphs: sParas } : {}),
+                ...(sText ? { scrapedTextContent: sText } : {}),
+              },
+            };
+          })(),
         },
       };
 
@@ -3965,7 +4066,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     reformulateCountersRef.current[fieldTypeKey] = (reformulateCountersRef.current[fieldTypeKey] || 0) + 1;
     const variationIndex = reformulateCountersRef.current[fieldTypeKey];
     const sourceLang = pLang || "es";
-    const customKey = (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) || undefined;
+    const customKey = readValidStoredAiApiKey();
 
     try {
       let fieldType: RefineFieldType = "description";
@@ -3981,6 +4082,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           activeScrapedFactsRef.current.customTitlePrompt ||
           (typeof window !== "undefined" ? window.localStorage.getItem("tgn_custom_title_prompt") : null) ||
           "";
+        activeScrapedFactsRef.current.customTitlePrompt = savedTitlePrompt;
         promptToUse = savedTitlePrompt || "Reformular el título de manera comercial, atractiva, clara y profesional sin plantillas";
       } else if (target === "description") {
         fieldType = "description";
@@ -3989,6 +4091,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           activeScrapedFactsRef.current.customDescPrompt ||
           (typeof window !== "undefined" ? window.localStorage.getItem("tgn_custom_desc_prompt") : null) ||
           "";
+        activeScrapedFactsRef.current.customDescPrompt = savedDescPrompt;
         promptToUse = savedDescPrompt || "Reformular la descripción en párrafos HTML <p> fluidos, profesionales y naturales, destacando la propuesta de valor sin plantillas rígidas";
       } else if (target === "provider_info") {
         fieldType = "provider_info";
@@ -4130,7 +4233,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     if (translatingAll) return;
     setTranslatingAll(true);
     try {
-      const customKey = (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) || undefined;
+      const customKey = readValidStoredAiApiKey();
       const translated = await ensurePublicationTranslations(
         {
           title: pTitle,
@@ -4164,7 +4267,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       let queue: ScrapedPublicationDraft[] = stored ? JSON.parse(stored) : [];
       if (!Array.isArray(queue)) queue = [];
 
-      // Si faltaban traducciones al guardar en la lista, asegurar traducción multilenguaje automática (EN, PT, IT)
       let currentTitleI18n = { ...pTitleI18n, es: pTitleI18n.es || pTitle };
       let currentDescI18n = { ...pDescriptionI18n, es: pDescriptionI18n.es || pDescription };
       let currentExtraDescriptions = pExtraDescriptions.map((d) => ({
@@ -4183,7 +4285,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
       if (needsTranslation) {
         try {
-          const customKey = (typeof window !== "undefined" ? window.localStorage.getItem("tgn_ai_custom_api_key") : null) || undefined;
+          const customKey = readValidStoredAiApiKey();
           const translated = await ensurePublicationTranslations(
             {
               title: currentTitleI18n.es,
@@ -4213,7 +4315,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         }
       }
 
-      // Las imágenes deben ser exactamente las de imageList (respetando fotos eliminadas y orden actual)
       const currentImages = Array.isArray(imageList) && imageList.length > 0
         ? imageList
         : pImageUrls.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -4249,7 +4350,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         images: currentImages,
         socialLinksDetailed: pSocialLinksDetailed,
         extraDescriptions: currentExtraDescriptions,
-        status: (pStatus as any) || "active",
+        applicationDeadline: pFieldsBase.applicationDeadline || undefined,
+        prestaciones: pPrestaciones,
+        status: (pStatus as any) || "draft",
       };
 
       if (activeDraftQueueIndex !== null && activeDraftQueueIndex >= 0 && activeDraftQueueIndex < queue.length) {
@@ -4480,7 +4583,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       message: `¿Seguro que querés eliminar la ${label} ${title}? Esta acción no se puede deshacer.`,
       onConfirm: async () => {
         setPublications((prev) => prev.filter((p) => p.id !== id));
-        setConfirmDeleteModal((prev) => ({ ...prev, isOpen: false }));
+        setConfirmDeleteModal({ isOpen: false, title: "", message: "", onConfirm: () => {} });
         await api(`/api/admin/publications?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
         await refresh();
       },
@@ -4506,7 +4609,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           setDetailTravelService(null);
           setDetailImageExpanded(null);
         }
-        setConfirmDeleteModal((prev) => ({ ...prev, isOpen: false }));
+        setConfirmDeleteModal({ isOpen: false, title: "", message: "", onConfirm: () => {} });
         await api(`/api/travel-services?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
         await refresh();
       },
@@ -4558,7 +4661,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       : [];
     setPCategorySelections(fieldCategorySelections.length ? fieldCategorySelections : (pub.category ? [pub.category] : []));
     setPSubcategorySelections(fieldSubcategorySelections.length ? fieldSubcategorySelections : (pub.subcategory ? [pub.subcategory] : []));
-    setPPrimaryGroupKey("category");
+    setPPrimaryGroupKey(pub.primaryGroupKey || "category");
     setPCategoryOptionId("");
     setPSubcategoryOptionId("");
     setPContentLanguage(pub.contentLanguage ?? "es");
@@ -4582,7 +4685,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPHeadquarterMapUrl(primaryHeadquarter.mapUrl);
     setPHeadquarterExtras(headquarterRaw.slice(1));
     setPCity(pub.city ?? "");
-    setPCurrency(pub.currency ?? "ARS");
+    setPCurrency(pub.currency ?? "");
     setPPrice(pub.price ?? "");
     setPPricePeriod((pub.fields as any)?.pricePeriod ?? "month");
     const normalizedPriceByCurrency = Array.isArray((pub.fields as any)?.priceByCurrency)
@@ -4615,6 +4718,20 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPImageUploadAssets(imageAssets);
     setPWebsite(pub.website ?? "");
     setPFieldsBase((pub.fields as Record<string, any>) ?? {});
+    const savedAiMeta =
+      (pub.fields as any)?.aiScraperMeta && typeof (pub.fields as any).aiScraperMeta === "object"
+        ? (pub.fields as any).aiScraperMeta
+        : null;
+    activeScrapedFactsRef.current = savedAiMeta
+      ? {
+          scrapedHeadings: Array.isArray(savedAiMeta.scrapedHeadings) ? savedAiMeta.scrapedHeadings : undefined,
+          scrapedParagraphs: Array.isArray(savedAiMeta.scrapedParagraphs) ? savedAiMeta.scrapedParagraphs : undefined,
+          scrapedTextContent: typeof savedAiMeta.scrapedTextContent === "string" ? savedAiMeta.scrapedTextContent : undefined,
+          rawPageTitle: typeof savedAiMeta.rawPageTitle === "string" ? savedAiMeta.rawPageTitle : undefined,
+          customTitlePrompt: typeof savedAiMeta.customTitlePrompt === "string" ? savedAiMeta.customTitlePrompt : "",
+          customDescPrompt: typeof savedAiMeta.customDescPrompt === "string" ? savedAiMeta.customDescPrompt : "",
+        }
+      : {};
     setPLocationAddress((pub.fields as any)?.locationAddress ?? "");
     const destinationRaw = Array.isArray((pub.fields as any)?.travelDestinations)
       ? (pub.fields as any).travelDestinations
@@ -4695,15 +4812,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         ? (pub.fields as any).prestaciones.map((entry: any) => String(entry))
         : []
     );
-    const resolvedPrestacionCategory =
+    const linkedPrestacionCategory =
       String((pub.fields as any)?.prestationResources?.[0]?.prestationRef ?? "").trim() ||
       String((pub.fields as any)?.prestationSteps?.[0]?.prestationRef ?? "").trim() ||
       String((pub.fields as any)?.prestationFaqs?.[0]?.prestationRef ?? "").trim() ||
-      String((pub.fields as any)?.prestationColorBlocks?.[0]?.prestationRef ?? "").trim() ||
+      String((pub.fields as any)?.prestationColorBlocks?.[0]?.prestationRef ?? "").trim();
+    const resolvedPrestacionCategory = linkedPrestacionCategory ||
       (Array.isArray((pub.fields as any)?.prestaciones) && (pub.fields as any).prestaciones.length
         ? String((pub.fields as any).prestaciones[0] ?? "").trim()
         : "");
-    setPPrestacionCategory(resolvedPrestacionCategory);
+    setPPrestacionCategory(pub.primaryGroupKey === "prestacion" ? resolvedPrestacionCategory : linkedPrestacionCategory);
     setPPrestacionDestinationCountries(
       Array.isArray((pub.fields as any)?.destinationCountries)
         ? (pub.fields as any).destinationCountries.map((entry: any) => String(entry ?? "")).filter(Boolean)
@@ -4819,6 +4937,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               bodyI18n: bodyI18n ?? { es: fallbackBody },
               lang: "es" as Lang,
               visibleInCard: booleanLike(d?.visibleInCard),
+              ...(typeof d?.prompt === "string" && d.prompt ? { prompt: d.prompt } : {}),
             };
           })
         : []
@@ -4829,6 +4948,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           .map((entry: any) => ({
             kind: String(entry?.kind ?? ""),
             label: String(entry?.label ?? ""),
+            ...(entry?.labelI18n ? { labelI18n: entry.labelI18n as I18nRecord } : {}),
             url: String(entry?.url ?? ""),
           }))
           .filter((entry: any) => entry.kind && entry.url)
@@ -4881,7 +5001,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   }
 
   function cancelEdit() {
+    setPPrestacionHeroTitleI18n({ es: "" });
+    setPPrestacionHeroSubtitleI18n({ es: "" });
+    setPEditorMode("publicacion");
+    setPPrestacionCategory("");
     setActiveDraftQueueIndex(null);
+    activeScrapedFactsRef.current = {};
     setEditingId(null);
     setSaveMessage("");
     setPTitle("");
@@ -5080,6 +5205,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     [validRoots, categories, filterGroups]
   );
 
+  const primaryCategoryRoots = publicationCategoryRoots.filter(root => {
+    const group = filterGroupById.get(resolveCategoryBlockId(root) || "");
+    return [group?.key, group?.label].some(value => /^(category|categories|categorias?)$/.test(normalizeComparable(value || "")));
+  });
+
   const groupCategoriesForPublicationPicker = (items: Category[]) => {
     const groups = new Map<string, { label: string; items: Category[] }>();
     items.forEach((category) => {
@@ -5160,7 +5290,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       id: r.id,
     }));
 
-    let mappedCategories: string[] = [];
+    const mappedCategories: string[] = [];
     for (const val of pCategorySelections) {
       if (validCategorySet.has(val)) {
         if (!mappedCategories.includes(val)) mappedCategories.push(val);
@@ -5173,8 +5303,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         mappedCategories.push(matched.original);
       }
     }
-
-
 
     const categoriesChanged = mappedCategories.length !== pCategorySelections.length || mappedCategories.some((v, i) => v !== pCategorySelections[i]);
     if (categoriesChanged) {
@@ -5198,7 +5326,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       norm: c.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(),
     }));
 
-    let mappedSubcategories: string[] = [];
+    const mappedSubcategories: string[] = [];
     for (const val of pSubcategorySelections) {
       if (allowedSubcatSet.has(val)) {
         if (!mappedSubcategories.includes(val)) mappedSubcategories.push(val);
@@ -5694,11 +5822,22 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     return date.getMonth() === today.getMonth() && date.getFullYear() === today.getFullYear();
   };
 
-  const activePublicationHistory = dashboardPublicationHistory.filter(
-    (item) => !item.isDeleted && isActivePublicationLifecycle(item.status)
+  const isItemExpiredNow = (item?: Publication | null) => {
+    if (!item?.expiration) return false;
+    const expTime = new Date(item.expiration).getTime();
+    return !Number.isNaN(expTime) && expTime < Date.now();
+  };
+  const isHomeHowItem = (item?: Publication | null) =>
+    String(item?.category ?? "").trim().toLowerCase() === "home-how-it-works" ||
+    String(item?.primaryGroupKey ?? "").trim().toLowerCase() === "home-how-it-works";
+  const isPrestacionItem = (item?: Publication | null) =>
+    String(item?.primaryGroupKey ?? "").trim().toLowerCase() === "prestacion";
+  const offerPublications = publications.filter((item) => !isHomeHowItem(item) && !isPrestacionItem(item));
+  const prestacionPublications = publications.filter((item) => !isHomeHowItem(item) && isPrestacionItem(item));
+  const activePublications = offerPublications.filter(
+    (item) => String(item.status ?? "").toLowerCase().trim() === "active" && !isItemExpiredNow(item)
   );
-  const activePublications = activePublicationHistory;
-  const monthlyActivePublications = activePublicationHistory.filter((item) => isCurrentMonthDate(item.createdAt)).length;
+  const monthlyActivePublications = activePublications.filter((item) => isCurrentMonthDate(item.createdAt)).length;
 
   const isPanelSection = section === "panel";
   const isUsersSection = section === "usuarios";
@@ -5711,8 +5850,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
 
   const HOME_HOW_TAG = "home-how-it-works";
-  const isHomeHowPublication = (item?: Publication | null) => String(item?.category ?? "") === HOME_HOW_TAG;
-  const homeHowPublication = publications.find((item) => String(item.category ?? "") === HOME_HOW_TAG);
+  const isHomeHowPublication = (item?: Publication | null) =>
+    String(item?.category ?? "").trim().toLowerCase() === HOME_HOW_TAG ||
+    String(item?.primaryGroupKey ?? "").trim().toLowerCase() === HOME_HOW_TAG;
+  const isPrestacionRecord = (item?: Publication | null) =>
+    String(item?.primaryGroupKey ?? "").trim().toLowerCase() === "prestacion";
+  const isOfferPublication = (item?: Publication | null) =>
+    !isHomeHowPublication(item) && !isPrestacionRecord(item);
+  const homeHowPublication = publications.find((item) => isHomeHowPublication(item));
   const [homeHowTitle, setHomeHowTitle] = useState("Cómo funciona");
   const [homeHowTitleI18n, setHomeHowTitleI18n] = useState<I18nRecord>({ es: "Cómo funciona" });
   const [homeHowSteps, setHomeHowSteps] = useState<any[]>([{ title: "", titleI18n: { es: "" }, subtitle: "", subtitleI18n: { es: "" }, image: "", imageI18n: { es: "" } }]);
@@ -5787,8 +5932,8 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setHomeHowSaveMessage("No se pudo guardar. Intenta nuevamente.");
     } finally { setHomeHowSaving(false); }
   };
-  const paidPublications = publications.filter((item) => !isHomeHowPublication(item) && isPaidPublication(item));
-  const freePublicationsList = publications.filter((item) => !isHomeHowPublication(item) && !isPaidPublication(item));
+  const paidPublications = publications.filter((item) => isOfferPublication(item) && isPaidPublication(item));
+  const freePublicationsList = publications.filter((item) => isOfferPublication(item) && !isPaidPublication(item));
   const freePublications = freePublicationsList.length;
 
   const userOferentes = travelServices.filter((item) => String(item.taxonomyType ?? "").toLowerCase() === "oferente");
@@ -6124,15 +6269,15 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       seriesFromDates(
         toDates(
           publications
-            .filter((item) => !isHomeHowPublication(item) && isPaidPublication(item))
+            .filter((item) => isOfferPublication(item) && isPaidPublication(item))
             .map((item) => item.createdAt)
         ),
         toDates(
           publications
-            .filter((item) => !isHomeHowPublication(item) && !isPaidPublication(item))
+            .filter((item) => isOfferPublication(item) && !isPaidPublication(item))
             .map((item) => item.createdAt)
         )
-      ),
+    ),
     [publications]
   );
   const feedbackReports = useMemo(
@@ -6501,7 +6646,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
     if ((images.length === 0 || imagesAreIdentical) && existingPub && Array.isArray(existingPub.images)) {
       images = existingPub.images.map(String);
-      imageAssets = Array.isArray((existingPub as any).imageAssets) ? ((existingPub as any).imageAssets as ImageAsset[]) : [];
+      imageAssets = Array.isArray(existingPub.imageAssets) ? (existingPub.imageAssets as ImageAsset[]) : [];
     }
 
     const priceByCurrency = Array.isArray(extra.priceByCurrency)
@@ -6513,10 +6658,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     let providerLogo = String(extra.providerLogo ?? "").trim();
     let providerLogoAsset = (extra.providerLogoAsset as ImageAsset | undefined) ?? null;
 
-    const existingLogo = existingPub ? String((existingPub as any).providerLogo ?? "").trim() : "";
-    if ((!providerLogo || providerLogo === existingLogo) && existingPub && (existingPub as any).providerLogo) {
-      providerLogo = String((existingPub as any).providerLogo).trim();
-      providerLogoAsset = ((existingPub as any).providerLogoAsset as ImageAsset | undefined) ?? null;
+    const existingLogo = existingPub ? String(existingPub.providerLogo ?? "").trim() : "";
+    if ((!providerLogo || providerLogo === existingLogo) && existingPub && existingPub.providerLogo) {
+      providerLogo = String(existingPub.providerLogo).trim();
+      providerLogoAsset = (existingPub.providerLogoAsset as ImageAsset | undefined) ?? null;
     }
 
     const explicitLinks = [
@@ -6543,8 +6688,31 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const titleVal = String(extra.publicationTitle ?? "").trim();
     setPTitle(titleVal);
     setPTitleI18n({ es: titleVal });
-    const selectedPlanRaw = String(extra.requestedPlan ?? extra.publicationPlan ?? selected.publicationPlan ?? "").trim().toLowerCase();
-    const isSelectedPaidPlan = ["featured", "featured_120d", "monthly", "featured_monthly"].includes(selectedPlanRaw);
+    const planCandidate = String(
+      extra.planType ??
+      extra.publicationPlan ??
+      extra.requestedPlan ??
+      selected.publicationPlan ??
+      ""
+    ).trim().toLowerCase();
+    const rawDurationDays = Number(
+      extra.planDurationDays ??
+      (extra.promoMeta as any)?.durationDays ??
+      (selected as any).durationDays ??
+      (extra.fields as any)?.planDurationDays ??
+      0
+    );
+    const matchDays = planCandidate.match(/(\d+)\s*(días|dias|d)/i);
+    const parsedDaysFromPlan = matchDays && matchDays[1] ? Number(matchDays[1]) : 0;
+    const effectiveDays = rawDurationDays > 0 ? rawDurationDays : parsedDaysFromPlan;
+
+    const isSelectedPaidPlan =
+      ["featured", "featured_120d", "featured_180d", "monthly", "featured_monthly"].includes(planCandidate) ||
+      planCandidate.includes("destacad") ||
+      planCandidate.includes("featured") ||
+      planCandidate.includes("mensual") ||
+      planCandidate.includes("monthly") ||
+      Boolean(effectiveDays > 0 && !planCandidate.includes("gratis") && !planCandidate.includes("free") && !planCandidate.includes("basic"));
     const isPartnerPromo = extra.promoMeta && typeof extra.promoMeta === "object" && (extra.promoMeta as any).scope === "partners";
     const isPaidDetected = Boolean(isSelectedPaidPlan || extra.isPaid === true || extra.billingType === "paga" || isPartnerPromo);
     setPFeatured(Boolean(isSelectedPaidPlan || isPartnerPromo));
@@ -6559,10 +6727,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       requestKind: String(extra.requestKind ?? "").trim() || null,
       previousPlan: String(extra.previousPlan ?? "").trim() || null,
       requestedPlan: String(extra.requestedPlan ?? extra.publicationPlan ?? selected.publicationPlan ?? "").trim() || null,
+      planDurationDays: effectiveDays > 0 ? effectiveDays : null,
       publicationPlan:
-        ["monthly", "featured_monthly"].includes(selectedPlanRaw)
+        planCandidate.includes("monthly") || planCandidate.includes("mensual")
           ? "monthly"
-          : ["featured", "featured_120d"].includes(selectedPlanRaw)
+          : isSelectedPaidPlan
             ? "featured"
             : "basic_free",
     }));
@@ -6573,29 +6742,63 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     }
 
     const newExtraDescriptions: ExtraDescription[] = [];
-    if (isSelectedPaidPlan) {
-      const includedText = String(extra.included || "").trim();
-      if (includedText) {
-        newExtraDescriptions.push({
-          title: "Incluye",
-          body: includedText,
-          titleI18n: { es: "Incluye" },
-          bodyI18n: { es: includedText },
-          lang: "es",
-          visibleInCard: false,
-        });
-      }
-      const notIncludedText = String(extra.notIncluded || "").trim();
-      if (notIncludedText) {
-        newExtraDescriptions.push({
-          title: "No incluye",
-          body: notIncludedText,
-          titleI18n: { es: "No incluye" },
-          bodyI18n: { es: notIncludedText },
-          lang: "es",
-          visibleInCard: false,
-        });
-      }
+    const includedText = String(extra.included ?? (selected as any).included ?? (extra as any).fields?.included ?? "").trim();
+    if (includedText) {
+      newExtraDescriptions.push({
+        title: "Incluye",
+        body: includedText,
+        titleI18n: { es: "Incluye" },
+        bodyI18n: { es: includedText },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+    const notIncludedText = String(extra.notIncluded ?? (selected as any).notIncluded ?? (extra as any).fields?.notIncluded ?? "").trim();
+    if (notIncludedText) {
+      newExtraDescriptions.push({
+        title: "No incluye",
+        body: notIncludedText,
+        titleI18n: { es: "No incluye" },
+        bodyI18n: { es: notIncludedText },
+        lang: "es",
+        visibleInCard: false,
+      });
+    }
+
+    const incomingExtraDescriptions = Array.isArray(extra.extraDescriptions)
+      ? extra.extraDescriptions
+      : Array.isArray((selected as any).extraDescriptions)
+        ? (selected as any).extraDescriptions
+        : Array.isArray((extra as any).fields?.extraDescriptions)
+          ? (extra as any).fields.extraDescriptions
+          : [];
+
+    if (incomingExtraDescriptions.length) {
+      incomingExtraDescriptions.forEach((d: any) => {
+        const title = String(d?.title ?? "").trim();
+        const body = String(d?.body ?? "").trim();
+        const titleLower = title.toLowerCase();
+        if (
+          (titleLower === "incluye" && includedText) ||
+          ((titleLower === "no incluye" || titleLower === "no_incluye") && notIncludedText)
+        ) {
+          return;
+        }
+        if (title || body) {
+          const titleI18n = (d?.titleI18n ?? null) as I18nRecord | null;
+          const bodyI18n = (d?.bodyI18n ?? null) as I18nRecord | null;
+          const fallbackTitle = titleI18n?.es ?? title;
+          const fallbackBody = bodyI18n?.es ?? body;
+          newExtraDescriptions.push({
+            title: fallbackTitle,
+            body: fallbackBody,
+            titleI18n: titleI18n ?? { es: fallbackTitle },
+            bodyI18n: bodyI18n ?? { es: fallbackBody },
+            lang: "es" as Lang,
+            visibleInCard: booleanLike(d?.visibleInCard),
+          });
+        }
+      });
     }
     setPExtraDescriptions(newExtraDescriptions);
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
@@ -6632,15 +6835,22 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     if (primaryCurrency) setPCurrency(primaryCurrency);
     setPExtraPrices(priceByCurrency.filter((entry, index) => index > 0 || entry.currency !== primaryCurrency));
     const selectedExpirationRaw = String((selected as any).expirationAt || extra.expirationAt || "").trim();
+    let resolvedExpirationDate: Date | null = null;
     if (selectedExpirationRaw) {
-      const selectedExpiration = new Date(selectedExpirationRaw);
-      if (!Number.isNaN(selectedExpiration.getTime())) {
-        setPExpirationDate(`${selectedExpiration.getFullYear()}-${String(selectedExpiration.getMonth() + 1).padStart(2, "0")}-${String(selectedExpiration.getDate()).padStart(2, "0")}`);
-        setPExpirationTime(`${String(selectedExpiration.getHours()).padStart(2, "0")}:${String(selectedExpiration.getMinutes()).padStart(2, "0")}`);
-      } else {
-        setPExpirationDate("");
-        setPExpirationTime("");
-      }
+      const parsed = new Date(selectedExpirationRaw);
+      if (!Number.isNaN(parsed.getTime())) resolvedExpirationDate = parsed;
+    }
+    if (!resolvedExpirationDate && effectiveDays > 0) {
+      const now = new Date();
+      resolvedExpirationDate = new Date(now.getTime() + effectiveDays * 24 * 60 * 60 * 1000);
+    }
+    if (resolvedExpirationDate) {
+      setPExpirationDate(
+        `${resolvedExpirationDate.getFullYear()}-${String(resolvedExpirationDate.getMonth() + 1).padStart(2, "0")}-${String(resolvedExpirationDate.getDate()).padStart(2, "0")}`
+      );
+      setPExpirationTime(
+        `${String(resolvedExpirationDate.getHours()).padStart(2, "0")}:${String(resolvedExpirationDate.getMinutes()).padStart(2, "0")}`
+      );
     } else {
       setPExpirationDate("");
       setPExpirationTime("");
@@ -6771,7 +6981,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   <div><b>Estado:</b> {paymentStatusLabel(detailCurrentPayment?.status ?? detailExtra?.paymentStatus ?? "-")}</div>
                   <div><b>{t("admin.request.paymentReference")}:</b> {detailCurrentPayment?.externalReference || "-"}</div>
                   <div><b>Monto:</b> {String(detailCurrentPayment?.currency ?? "-")} {String(detailCurrentPayment?.amount ?? "-")}</div>
-                  <div><b>CupÃ³n:</b> {String(detailCurrentPayment?.promoCode ?? detailExtra?.promoCode ?? "").trim() || "-"}</div>
+                  <div>
+                    <b>Cupón:</b> {String(detailCurrentPayment?.promoCode ?? detailExtra?.promoCode ?? "").trim() || "-"}
+                    {detailExtra?.promoMeta && typeof detailExtra.promoMeta === "object" ? (
+                      <span className="ml-1 text-xs text-slate-500">
+                        ({(detailExtra.promoMeta as any).customPrice !== null && (detailExtra.promoMeta as any).customPrice !== undefined ? `Base: $${(detailExtra.promoMeta as any).customPrice}, ` : ""}
+                        {(detailExtra.promoMeta as any).discountPercent ? `${(detailExtra.promoMeta as any).discountPercent}% desc` : ""}
+                        {(detailExtra.promoMeta as any).durationDays ? `, ${(detailExtra.promoMeta as any).durationDays} días` : ""})
+                      </span>
+                    ) : null}
+                  </div>
                   <div><b>dLocal payment id:</b> {detailCurrentPayment?.providerPaymentId || "-"}</div>
                 </div>
                 {String(detailTravelService.status ?? "").trim().toLowerCase() === "needs_info" && detailResumeUrl ? (
@@ -6870,45 +7089,15 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       {detailExtra?.providerLogo ? (
                         <div className="text-center">
                           <div className="text-[10px] text-slate-500 font-medium mb-1">Propuesto:</div>
-                          <div
-                            className="h-16 w-16 overflow-hidden rounded-xl border border-slate-300 bg-slate-100 flex items-center justify-center shadow-xs"
-                            style={{
-                              backgroundImage:
-                                "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)",
-                              backgroundSize: "8px 8px",
-                              backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0px",
-                            }}
-                          >
-                            <img
-                              src={String(detailExtra.providerLogo)}
-                              alt="Logo propuesto"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-contain p-1 drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.7)]"
-                            />
-                          </div>
+                          <img src={String(detailExtra.providerLogo)} alt="Logo propuesto" className="h-16 w-16 rounded-xl border border-slate-200 object-cover" />
                         </div>
                       ) : (
                         <span className="text-slate-500 text-xs">- (Sin logo propuesto)</span>
                       )}
-                      {originalPub && (originalPub as any).providerLogo && String((originalPub as any).providerLogo).trim() !== String(detailExtra?.providerLogo ?? "").trim() && (
+                      {originalPub && originalPub.providerLogo && String(originalPub.providerLogo).trim() !== String(detailExtra?.providerLogo ?? "").trim() && (
                         <div className="text-center border-l border-rose-200 pl-4">
                           <div className="text-[10px] text-rose-600 font-medium mb-1">Actual:</div>
-                          <div
-                            className="h-16 w-16 overflow-hidden rounded-xl border border-rose-200 bg-slate-100 flex items-center justify-center opacity-60 line-through shadow-xs"
-                            style={{
-                              backgroundImage:
-                                "linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)",
-                              backgroundSize: "8px 8px",
-                              backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0px",
-                            }}
-                          >
-                            <img
-                              src={String((originalPub as any).providerLogo)}
-                              alt="Logo actual"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-contain p-1 drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.7)]"
-                            />
-                          </div>
+                          <img src={String(originalPub.providerLogo)} alt="Logo actual" className="h-16 w-16 rounded-xl border border-rose-200 object-cover opacity-60 line-through" />
                         </div>
                       )}
                     </div>
@@ -6960,6 +7149,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                     const metrics = readPublicationAnalytics(publication);
                     return (
                       <div key={`linked-${publication.id}`}>
+                        <strong className="font-mono font-bold text-slate-900">{formatPublicationCode(publication)}</strong>{" "}
                         [{normalizeVisibleText(linkedPublicationPlanLabel(publication))}] {normalizeVisibleText(publication.title || "Sin título")} - {normalizeVisibleText(publication.publisherName || "Sin oferente")} | Visitas: {metrics.views} - Leads: {metrics.leads} - Favoritos: {metrics.favorites} - Compartidos: {metrics.shares}
                       </div>
                     );
@@ -7375,14 +7565,23 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       const normalizedExpiresAt = promoExpiresDraft
         ? (/^\d{4}-\d{2}-\d{2}$/.test(promoExpiresDraft) ? `${promoExpiresDraft}T00:00` : promoExpiresDraft)
         : null;
+      const cleanNum = (val: string) => {
+        const cleaned = String(val ?? "").replace(/[^0-9.]/g, "");
+        return cleaned !== "" && Number.isFinite(Number(cleaned)) ? Number(cleaned) : null;
+      };
+      const cleanInt = (val: string) => {
+        const cleaned = String(val ?? "").replace(/[^0-9]/g, "");
+        return cleaned !== "" && Number.isFinite(Number(cleaned)) ? parseInt(cleaned, 10) : null;
+      };
+
       const payload = {
         id: promoEditId ?? undefined,
-        code: promoCodeDraft,
-        discountPercent: Number(promoDiscountDraft || 0),
-        durationDays: promoDurationDaysDraft ? Number(promoDurationDaysDraft) : null,
-        customPrice: promoCustomPriceDraft !== "" ? Number(promoCustomPriceDraft) : null,
+        code: promoCodeDraft.trim().toUpperCase(),
+        discountPercent: cleanNum(promoDiscountDraft) ?? 0,
+        durationDays: cleanInt(promoDurationDaysDraft),
+        customPrice: cleanNum(promoCustomPriceDraft),
         expiresAt: normalizedExpiresAt,
-        maxUses: promoMaxUsesDraft || null,
+        maxUses: cleanInt(promoMaxUsesDraft),
         scope: promoScopeDraft,
         isActive: promoActiveDraft,
       };
@@ -7777,7 +7976,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-white px-2 py-1 font-semibold">{item.code}</span>
-                  <span>{item.customPrice !== null && item.customPrice !== undefined ? `Precio fijo: $${item.customPrice}` : `${item.discountPercent}% desc`}</span>
+                  <span>{item.customPrice !== null && item.customPrice !== undefined ? `Precio fijo: $${item.customPrice}${item.discountPercent > 0 ? ` (${item.discountPercent}% desc)` : ""}` : `${item.discountPercent}% desc`}</span>
                   {item.durationDays ? <span className="rounded-full bg-cyan-50 px-2 py-0.5 font-medium text-cyan-800">{item.durationDays} días</span> : null}
                   <span>Usos: {item.usedCount}{item.maxUses !== null ? `/${item.maxUses}` : ""}</span>
                   <span>Disponibles: {remaining}</span>
@@ -7873,9 +8072,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       </div>
                       {latest ? (
                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                          <div><span className="font-semibold text-slate-800">Último plan:</span> {latest.planType === "featured_monthly" ? "Plan mensual" : "Destacado 120 días"}</div>
-                          <div><span className="font-semibold text-slate-800">Último estado:</span> {paymentStatusLabel(latest.status)}</div>
-                          <div><span className="font-semibold text-slate-800">Último monto:</span> {latest.currency || "-"} {latest.amount ?? "-"}</div>
+                          <div><span className="font-semibold text-slate-800">Último plan:</span> {latest.planType === "featured_monthly" ? "Plan mensual" : (latest.requestedPlan || (latest.planType === "featured_120d" ? "Destacado 120 días" : latest.planType || "Destacado"))}</div>
+                          <div><span className="font-semibold text-slate-800">Último estado:</span> {latest.provider === "promo_code" || Number(latest.amount) === 0 ? "Aceptado (Cupón 100%)" : paymentStatusLabel(latest.status)}</div>
+                          <div><span className="font-semibold text-slate-800">Último monto:</span> {latest.provider === "promo_code" || Number(latest.amount) === 0 ? "USD 0 (Cupón 100%)" : `${latest.currency || "-"} ${latest.amount ?? "-"}`}</div>
                           <div><span className="font-semibold text-slate-800">Último movimiento:</span> {latest.createdAt ? new Date(latest.createdAt).toLocaleString("es-AR") : "-"}</div>
                         </div>
                       ) : null}
@@ -7968,8 +8167,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             <p className="font-bold text-slate-700 text-[11px] uppercase tracking-wide">
                               Solicitudes cargadas ({allUserServices.length}):
                             </p>
-                            <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
-                              {allUserServices.map((subService) => {
+                            {allUserServices.map((subService) => {
                               const subExtra = parseTravelServiceExtra(subService);
                               const subStatus = serviceEffectiveStatus(subService);
                               const subTitle = String(subExtra.publicationTitle ?? "").trim() || "Sin título propuesto";
@@ -8013,7 +8211,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                                 </div>
                               );
                             })}
-                            </div>
                           </div>
                         );
                       })()}
@@ -8118,7 +8315,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const availablePublicationCountries = useMemo(() => {
     const counts = new Map<string, number>();
     publications.forEach((p) => {
-      if (isHomeHowPublication(p)) return;
+      if (!isOfferPublication(p)) return;
       const c = String(p.country ?? "").trim();
       if (c) {
         counts.set(c, (counts.get(c) ?? 0) + 1);
@@ -8157,7 +8354,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const getCategoryPubCount = useCallback((catName: string) => {
     const target = catName.toLowerCase().trim();
     return publications.filter((p) => {
-      if (isHomeHowPublication(p)) return false;
+      if (!isOfferPublication(p)) return false;
       if (String(p.category ?? "").trim().toLowerCase() === target) return true;
       if (String(p.subcategory ?? "").trim().toLowerCase() === target) return true;
       if (Array.isArray(p.filterOptions)) {
@@ -8178,19 +8375,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       return false;
     }).length;
   }, [publications]);
-
-  const toggleSelectPublication = useCallback((id: string) => {
-    setSelectedPublicationIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const handleDeselectAll = useCallback(() => {
-    setSelectedPublicationIds(new Set());
-  }, []);
 
   const handleTranslateSinglePublication = useCallback(async (pub: Publication) => {
     if (translatingPubId) return;
@@ -8215,7 +8399,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         force: true,
       });
 
-      const res = await api("/api/admin/publications", {
+      const res = await api<{ ok?: boolean; error?: string }>("/api/admin/publications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -8241,17 +8425,17 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
             if (item.id !== pub.id) return item;
             return {
               ...item,
-              titleI18n: translated.titleI18n,
-              descriptionI18n: translated.descriptionI18n,
-              categoryI18n: translated.categoryI18n,
-              subcategoryI18n: translated.subcategoryI18n,
+              titleI18n: translated.titleI18n as Record<string, string>,
+              descriptionI18n: translated.descriptionI18n as Record<string, string>,
+              categoryI18n: translated.categoryI18n as Record<string, string>,
+              subcategoryI18n: translated.subcategoryI18n as Record<string, string>,
               fields: {
                 ...(typeof item.fields === "object" && item.fields ? item.fields : {}),
                 providerInfoI18n: translated.providerInfoI18n,
                 extraDescriptions: translated.extraDescriptions,
                 socialLinksDetailed: translated.socialLinksDetailed,
               },
-              languages: ["es", "en", "pt", "it"],
+              languages: ["es", "en", "pt", "it"] as any,
             };
           })
         );
@@ -8264,11 +8448,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     } finally {
       setTranslatingPubId(null);
     }
-  }, [translatingPubId, api]);
+  }, [translatingPubId]);
 
   const baseFilteredByCountry = useMemo(() => {
     return publications.filter((p) => {
-      if (isHomeHowPublication(p)) return false;
+      if (!isOfferPublication(p)) return false;
       if (publicationCountryFilter === "todos") return true;
       const itemCountry = String(p.country ?? "").trim().toLowerCase();
       const targetCountry = publicationCountryFilter.toLowerCase().trim();
@@ -8279,12 +8463,21 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   }, [publications, publicationCountryFilter]);
 
   const typeFilterCounts = useMemo(() => {
-    let all = 0;
     let pub = 0;
     let prest = 0;
-    baseFilteredByCountry.forEach((item) => {
+    const targetCountry = publicationCountryFilter.toLowerCase().trim();
+    const targetCat = publicationCategoryFilter.toLowerCase().trim();
+    publications.forEach((item) => {
+      if (isHomeHowPublication(item)) return;
+      if (publicationCountryFilter !== "todos") {
+        const itemCountry = String(item.country ?? "").trim().toLowerCase();
+        const hqs = Array.isArray((item.fields as any)?.headquarterLocations) ? (item.fields as any).headquarterLocations : [];
+        const matchesCountry =
+          itemCountry === targetCountry ||
+          hqs.some((hq: any) => String(hq.country ?? "").trim().toLowerCase() === targetCountry);
+        if (!matchesCountry) return;
+      }
       if (publicationCategoryFilter !== "todas") {
-        const targetCat = publicationCategoryFilter.toLowerCase().trim();
         const matchesCategory =
           String(item.category ?? "").trim().toLowerCase() === targetCat ||
           String(item.subcategory ?? "").trim().toLowerCase() === targetCat ||
@@ -8299,18 +8492,57 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
              String((item.fields as any).subcategory ?? "").trim().toLowerCase() === targetCat));
         if (!matchesCategory) return;
       }
-      all++;
-      if (item.primaryGroupKey === "prestacion") prest++;
+      if (isPrestacionRecord(item)) prest++;
       else pub++;
     });
-    return { all, pub, prest };
-  }, [baseFilteredByCountry, publicationCategoryFilter]);
+    return { all: pub, pub, prest };
+  }, [publications, publicationCountryFilter, publicationCategoryFilter]);
+
+  const isPublicationExpired = (item: Publication) => {
+    if (!item.expiration) return false;
+    const expTime = new Date(item.expiration).getTime();
+    return !Number.isNaN(expTime) && expTime < Date.now();
+  };
+
+  const statusFilterCounts = useMemo(() => {
+    const counts = { todos: 0, active: 0, draft: 0, paused: 0, hidden: 0, expired: 0 };
+    publications.forEach((item) => {
+      if (publicationTypeFilter === "prestacion") {
+        if (isHomeHowPublication(item) || !isPrestacionRecord(item)) return;
+      } else {
+        if (!isOfferPublication(item)) return;
+      }
+      counts.todos += 1;
+      const st = String(item.status ?? "").toLowerCase().trim();
+      const expired = isPublicationExpired(item);
+      if (expired) counts.expired += 1;
+      if (st === "active" && !expired) counts.active += 1;
+      else if (st === "draft") counts.draft += 1;
+      else if (st === "paused") counts.paused += 1;
+      else if (st === "hidden") counts.hidden += 1;
+    });
+    return counts;
+  }, [publications, publicationTypeFilter]);
 
   const filteredPublications = publications
     .filter((item) => {
       if (isHomeHowPublication(item)) return false;
+      const itemStatus = String(item.status ?? "").toLowerCase().trim();
+      const itemExpired = isPublicationExpired(item);
+      const matchesStatus =
+        publicationStatusFilter === "todos"
+          ? true
+          : publicationStatusFilter === "expired"
+            ? itemExpired
+            : publicationStatusFilter === "active"
+              ? itemStatus === "active" && !itemExpired
+              : itemStatus === publicationStatusFilter;
+      if (!matchesStatus) return false;
       const query = publicationSearch.toLowerCase().trim();
+      const pubCode = formatPublicationCode(item);
       const matchesSearch = !query || [
+        pubCode,
+        item.codeNumber != null ? String(item.codeNumber) : null,
         item.title,
         item.id,
         item.publisherName,
@@ -8326,8 +8558,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
       const matchesType =
-        publicationTypeFilter === "todas"
-          || (publicationTypeFilter === "prestacion" ? item.primaryGroupKey === "prestacion" : item.primaryGroupKey !== "prestacion");
+        publicationTypeFilter === "prestacion"
+          ? isPrestacionRecord(item)
+          : !isPrestacionRecord(item);
 
       const isFeatured = isFeaturedPublication(item);
       const isPartner = isPartnerPublication(item);
@@ -8389,18 +8622,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       return String(b.id || "").localeCompare(String(a.id || ""));
     });
 
-  const handleToggleSelectAll = useCallback(() => {
-    setSelectedPublicationIds((prev) => {
-      const allSelected =
-        filteredPublications.length > 0 &&
-        filteredPublications.every((p) => prev.has(p.id));
-      if (allSelected) {
-        return new Set();
-      }
-      return new Set(filteredPublications.map((p) => p.id));
-    });
-  }, [filteredPublications]);
-
   const totalPublicationPages = Math.max(1, Math.ceil(filteredPublications.length / PUBLICATIONS_PER_PAGE));
   const safePublicationPage = Math.min(Math.max(1, publicationCurrentPage), totalPublicationPages);
   const paginatedPublications = filteredPublications.slice(
@@ -8410,7 +8631,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const filteredReports = complaintReports.filter((item) => {
     const query = publicationSearch.toLowerCase().trim();
     if (!query) return true;
-    return [item.publicationTitle, item.fullName, item.email, item.contact, item.details]
+    const reportedPub = publicationsById.get(String(item.publicationId ?? ""));
+    return [
+      reportedPub ? formatPublicationCode(reportedPub) : null,
+      item.publicationId,
+      item.publicationTitle,
+      item.fullName,
+      item.email,
+      item.contact,
+      item.details,
+    ]
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(query));
   });
@@ -8496,7 +8726,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total Publicaciones</p>
-          <p className="mt-2 text-3xl font-bold text-slate-800">{publications.length.toLocaleString()}</p>
+          <p className="mt-2 text-3xl font-bold text-slate-800">{offerPublications.length.toLocaleString()}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {activePublications.length.toLocaleString()} activas · {Math.max(offerPublications.length - activePublications.length, 0).toLocaleString()} no activas
+            {prestacionPublications.length > 0 ? ` · +${prestacionPublications.length.toLocaleString()} prestaciones` : ""}
+          </p>
         </div>
         <div className="rounded-2xl border border-violet-100 bg-violet-50 p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-widest text-violet-500">Pagas</p>
@@ -9959,7 +10193,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 <input
                   type="file"
                   accept={IMAGE_FILE_ACCEPT}
-                  onChange={(e) => handleProviderLogoUpload(e.target.files?.[0] ?? null)}
+                  onChange={(e) => handleProviderLogoUpload(e.target.files?.[0] ?? null).catch(() => {})}
                   className="w-full min-w-0 text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#007D92] hover:file:bg-[#00A9C6]/20"
                 />
                 {pProviderLogo ? (
@@ -11080,7 +11314,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               type="file"
               accept={IMAGE_FILE_ACCEPT}
               multiple
-              onChange={(e) => handleImageUpload(e.target.files)}
+              onChange={(e) => handleImageUpload(e.target.files).catch(() => {})}
               className="w-full min-w-0 text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#007D92] hover:file:bg-[#00A9C6]/20"
             />
             {imageList.length ? (
@@ -11243,7 +11477,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   <input type="file" accept={IMAGE_FILE_ACCEPT} onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    void fileToUploadAsset(file).then((asset) => setPPrestacionHeroImageI18n((prev) => setLangText(prev.es ?? "", prev, pLang, asset.url))).catch(() => null);
+                    void uploadPublicationImage(file).then((asset) => setPPrestacionHeroImageI18n((prev) => setLangText(prev.es ?? "", prev, pLang, asset.url))).catch(() => null);
                   }} className="w-full min-w-0 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:font-semibold file:text-[#007D92]" />
                 </div>
               </div>
@@ -11292,7 +11526,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             {getLangEditValue(card.subtitleI18n, pLang) ? <div className="mt-1 text-xs text-slate-600">{getLangEditValue(card.subtitleI18n, pLang)}</div> : null}
                             {(card.checkItemsI18n ?? []).length ? (
                               <ul className="mt-2 space-y-1 text-xs text-slate-700">
-                                {(card.checkItemsI18n ?? []).slice(0, 3).map((itemI18n, i) => <li key={`prev-check-${idx}-${i}`} className="text-emerald-600">✓ {getLangEditValue(itemI18n, pLang)}</li>)}
+                                {(card.checkItemsI18n ?? []).map((itemI18n, i) => <li key={`prev-check-${idx}-${i}`} className="text-emerald-600">✓ {getLangEditValue(itemI18n, pLang)}</li>)}
                               </ul>
                             ) : null}
                             {(card.colorNoteTitle || card.colorNoteText) ? (
@@ -11315,7 +11549,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            void fileToUploadAsset(file).then((asset) => {
+                            void uploadPublicationImage(file).then((asset) => {
                               setPPrestacionResources((prev) => prev.map((it, i) => i === idx ? { ...it, image: pLang === "es" ? asset.url : it.image, imageI18n: setLangText(it.image, it.imageI18n, pLang, asset.url) } : it));
                             }).catch(() => null);
                           }}
@@ -11340,7 +11574,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       <div className="mt-3">
                         <label className="text-xs font-medium text-slate-500">Ítems con check</label>
                         <div className="mt-1 flex gap-2">
-                          <input value={resourceItemDrafts[idx] ?? ""} onChange={(e) => setResourceItemDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} className="h-9 flex-1 rounded-xl border border-slate-200 px-3 text-sm" placeholder="Agregar ítem..." />
+                          <input onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.parentElement?.querySelector("button")?.click(); } }} value={resourceItemDrafts[idx] ?? ""} onChange={(e) => setResourceItemDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} className="h-9 flex-1 rounded-xl border border-slate-200 px-3 text-sm" placeholder="Agregar ítem..." />
                           <button type="button" onClick={() => {
                             const value = (resourceItemDrafts[idx] ?? "").trim();
                             if (!value) return;
@@ -11484,7 +11718,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          void fileToUploadAsset(file).then((asset) => {
+                          void uploadPublicationImage(file).then((asset) => {
                             setPPrestacionSteps((prev) => prev.map((it, i) => i === idx ? { ...it, image: pLang === "es" ? asset.url : it.image, imageI18n: setLangText(it.image ?? "", it.imageI18n, pLang, asset.url) } : it));
                           }).catch(() => null);
                         }}
@@ -11674,8 +11908,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
           {!isNewPublicationPage ? (
           <>
+          {!showPublicationEditor && saveMessage && <p role="status" className="mt-3 text-emerald-700">{saveMessage}</p>}
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total</p><p className="mt-2 text-3xl font-bold text-slate-800">{publications.length}</p><p className="text-xs text-slate-400">-3 en el mes · +87 · -8</p></div>
+            <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total</p><p className="mt-2 text-3xl font-bold text-slate-800">{offerPublications.length}</p><p className="text-xs text-slate-500">{activePublications.length} activas · {Math.max(offerPublications.length - activePublications.length, 0)} no activas{prestacionPublications.length > 0 ? ` · +${prestacionPublications.length} prestaciones` : ""}</p></div>
             <div className="rounded-2xl border border-violet-100 bg-violet-50 p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-violet-500">Pagas</p><p className="mt-2 text-3xl font-bold text-violet-700">{paidPublications.length}</p></div>
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-emerald-500">Gratis</p><p className="mt-2 text-3xl font-bold text-emerald-700">{freePublications}</p></div>
           </div>
@@ -11766,7 +12001,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                     {publicationCountryFilter === "todos" ? (
                       <>
                         <span className="text-sm shrink-0">🌍</span>
-                        <span className="truncate">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</span>
+                        <span className="truncate">Todos los países ({publications.filter((p) => isOfferPublication(p)).length})</span>
                       </>
                     ) : (
                       <>
@@ -11801,7 +12036,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         <span>Todos los países</span>
                       </span>
                       <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
-                        {publications.filter((p) => !isHomeHowPublication(p)).length}
+                        {publications.filter((p) => isOfferPublication(p)).length}
                       </span>
                     </button>
 
@@ -11853,7 +12088,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 >
                   <span className="truncate">
                     {publicationCategoryFilter === "todas"
-                      ? `Todas las categorías (${publications.filter((p) => !isHomeHowPublication(p)).length})`
+                      ? `Todas las categorías (${publications.filter((p) => isOfferPublication(p)).length})`
                       : `${publicationCategoryFilter} (${getCategoryPubCount(publicationCategoryFilter)})`}
                   </span>
                   <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${categoryDropdownOpen ? "rotate-180" : ""}`} />
@@ -11877,7 +12112,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                     >
                       <span>Todas las categorías</span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 font-bold">
-                        {publications.filter((p) => !isHomeHowPublication(p)).length}
+                        {publications.filter((p) => isOfferPublication(p)).length}
                       </span>
                     </button>
 
@@ -11979,10 +12214,79 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 <span>Generar con IA / Web Scraper</span>
               </button>
 
-              {/* FILA 3: Selector de Tipos + Buscar <---> Botón Actualizar Bloques (Excel / Prompt) */}
-              <div className="flex items-center gap-2.5 w-full relative z-10">
+              {/* FILA 3: Selector de Estado + Selector de Tipos + Buscar */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 w-full relative z-10 lg:col-span-2">
+                {/* Selector personalizado de Estado */}
+                <div className="relative w-full sm:w-48 shrink-0" ref={statusDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setStatusDropdownOpen((prev) => !prev)}
+                    className={`h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2 ${
+                      publicationStatusFilter !== "todos"
+                        ? "border-[#00A9C6] text-[#007D92]"
+                        : "border-slate-200 text-slate-700"
+                    }`}
+                  >
+                    <span className="truncate">
+                      {publicationStatusFilter === "todos"
+                        ? `Estado: Todos (${statusFilterCounts.todos})`
+                        : publicationStatusFilter === "active"
+                          ? `Activo (${statusFilterCounts.active})`
+                          : publicationStatusFilter === "draft"
+                            ? `Borrador (${statusFilterCounts.draft})`
+                            : publicationStatusFilter === "paused"
+                              ? `Pausado (${statusFilterCounts.paused})`
+                              : publicationStatusFilter === "hidden"
+                                ? `Oculto (${statusFilterCounts.hidden})`
+                                : `Vencidas (${statusFilterCounts.expired})`}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${statusDropdownOpen ? "rotate-180" : ""}`} />
+                  </button>
+
+                  {statusDropdownOpen && (
+                    <div className="absolute left-0 top-full mt-1.5 w-full min-w-[210px] bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2 space-y-1.5">
+                      {(
+                        [
+                          { value: "todos", label: "Todos los estados", count: statusFilterCounts.todos, dot: "bg-slate-400" },
+                          { value: "active", label: "Activo", count: statusFilterCounts.active, dot: "bg-emerald-500" },
+                          { value: "draft", label: "Borrador", count: statusFilterCounts.draft, dot: "bg-amber-500" },
+                          { value: "paused", label: "Pausado", count: statusFilterCounts.paused, dot: "bg-orange-500" },
+                          { value: "hidden", label: "Oculto", count: statusFilterCounts.hidden, dot: "bg-slate-500" },
+                          { value: "expired", label: "Vencidas", count: statusFilterCounts.expired, dot: "bg-rose-500" },
+                        ] as const
+                      ).map((opt) => {
+                        const isSelected = publicationStatusFilter === opt.value;
+                        return (
+                          <button
+                            key={`status-opt-${opt.value}`}
+                            type="button"
+                            onClick={() => {
+                              setPublicationStatusFilter(opt.value);
+                              setPublicationCurrentPage(1);
+                              setStatusDropdownOpen(false);
+                            }}
+                            className={`w-full text-left rounded-xl border p-2.5 text-xs transition flex items-center justify-between gap-2 cursor-pointer ${
+                              isSelected
+                                ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5 font-medium"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <span className={`h-2 w-2 rounded-full ${opt.dot}`} />
+                              <span>{opt.label}</span>
+                            </span>
+                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Selector personalizado de Tipos */}
-                <div className="relative w-44 sm:w-52 shrink-0" ref={typeDropdownRef}>
+                <div className="relative w-full sm:w-44 shrink-0" ref={typeDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setTypeDropdownOpen((prev) => !prev)}
@@ -12068,7 +12372,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       setPublicationSearch(event.target.value);
                       setPublicationCurrentPage(1);
                     }}
-                    placeholder="Buscar..."
+                    placeholder="Buscar por título, código (ej: PU-1-arg, PR-2-esp), país..."
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 pr-8 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium placeholder:text-slate-400"
                   />
                   {publicationSearch && (
@@ -12085,54 +12389,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBulkDocInitialBlock("");
-                  setBulkDocInitialPubId(undefined);
-                  setBulkDocModalOpen(true);
-                }}
-                className="h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-400 shadow-xs transition cursor-pointer"
-              >
-                <FileSpreadsheet className="h-4 w-4 text-slate-600" />
-                <span>Actualizar Bloques (Excel / Prompt)</span>
-                {selectedPublicationIds.size > 0 && (
-                  <span className="ml-1 rounded-full bg-[#00A9C6]/15 px-2 py-0.5 text-xs font-bold text-[#007D92]">
-                    {selectedPublicationIds.size}
-                  </span>
-                )}
-              </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="text-lg font-semibold text-slate-900">
-                  {publicationTab === "denuncias" ? "Denuncias recibidas" : "Últimas publicaciones"}
-                </div>
-                {publicationTab === "publicaciones" && filteredPublications.length > 0 && (
-                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 font-medium cursor-pointer select-none bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1.5 rounded-lg border border-slate-200 transition">
-                    <input
-                      type="checkbox"
-                      checked={
-                        selectedPublicationIds.size > 0 &&
-                        filteredPublications.length > 0 &&
-                        filteredPublications.every((p) => selectedPublicationIds.has(p.id))
-                      }
-                      onChange={handleToggleSelectAll}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                    />
-                    <span>Seleccionar todas ({filteredPublications.length})</span>
-                  </label>
-                )}
-                {selectedPublicationIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleDeselectAll}
-                    className="inline-flex items-center gap-1 text-xs text-rose-700 font-semibold bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 rounded-lg border border-rose-200 transition cursor-pointer"
-                  >
-                    ✕ Deseleccionar todo ({selectedPublicationIds.size})
-                  </button>
-                )}
+              <div className="text-lg font-semibold text-slate-900">
+                {publicationTab === "denuncias" ? "Denuncias recibidas" : "Últimas publicaciones"}
               </div>
               {publicationTab === "publicaciones" && filteredPublications.length > 0 && (
                 <div className="text-xs text-slate-500 font-medium">
@@ -12160,7 +12421,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         <div className="text-sm font-semibold text-slate-900">
                           {normalizeVisibleText(isFeedback ? "Feedback general" : (report.publicationTitle || "Publicación sin título"))}
                         </div>
-                        <div className="mt-1 text-xs text-slate-500">Publicación ID: {normalizeVisibleText(report.publicationId || "-")}</div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          Publicación ID:{" "}
+                          <strong className="font-mono font-bold text-slate-900">
+                            {reportedPublication ? formatPublicationCode(reportedPublication) : normalizeVisibleText(report.publicationId || "-")}
+                          </strong>
+                        </div>
                         <div className="mt-1 text-xs text-slate-500">Denunciante: {normalizeVisibleText(report.fullName || "-")} · {normalizeVisibleText(report.email || "-")} · {normalizeVisibleText(report.contact || "-")}</div>
                       </div>
                       <span className="text-xs font-semibold text-rose-600">{isOpen ? "Ocultar" : "Ver detalle"}</span>
@@ -12191,31 +12457,21 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               </div>
             ) : paginatedPublications.map((p) => {
               const publicationEditRequest = reviewableEditRequestByPublicationId.get(p.id);
-              const publicationNeedsAdminReview = Boolean((p.fields as any)?.needsAdminReview) || Boolean(String((p.fields as any)?.adminReviewReason ?? "").trim());
+              const isPublicationCurrentlyActive = String(p.status ?? "").toLowerCase().trim() === "active";
+              const publicationNeedsAdminReview =
+                !isPublicationCurrentlyActive &&
+                (Boolean((p.fields as any)?.needsAdminReview) || Boolean(String((p.fields as any)?.adminReviewReason ?? "").trim()));
               return (
-              <div
-                key={p.id}
-                className={`rounded-2xl border bg-white p-4 transition-all ${
-                  selectedPublicationIds.has(p.id)
-                    ? "border-indigo-500 bg-indigo-50/20 shadow-md ring-2 ring-indigo-500/20"
-                    : publicationEditRequest || publicationNeedsAdminReview
-                    ? "border-amber-300 bg-amber-50/40 shadow-[0_0_0_1px_rgba(245,158,11,0.18)]"
-                    : p.primaryGroupKey === "prestacion"
-                    ? "border-teal-200"
-                    : "border-indigo-200"
-                }`}
-              >
+              <div key={p.id} className={`rounded-2xl border bg-white p-4 ${publicationEditRequest || publicationNeedsAdminReview ? "border-amber-300 bg-amber-50/40 shadow-[0_0_0_1px_rgba(245,158,11,0.18)]" : p.primaryGroupKey === "prestacion" ? "border-teal-200" : "border-indigo-200"}`}>
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={selectedPublicationIds.has(p.id)}
-                      onChange={() => toggleSelectPublication(p.id)}
-                      className="mt-1 h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
-                      aria-label={`Seleccionar publicación ${p.title || p.id}`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="inline-flex flex-wrap items-center gap-2">
+                  <div>
+                    <div className="inline-flex flex-wrap items-center gap-2">
+                      <span
+                        title={`ID interno: ${p.id}`}
+                        className="rounded-md border border-slate-300 bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold tracking-wide text-white"
+                      >
+                        {formatPublicationCode(p)}
+                      </span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                         {statusLabel(p.status)}
                       </span>
@@ -12320,11 +12576,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       ))}
                     </div>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <a
-                      href={p.primaryGroupKey === "prestacion" ? `/prestaciones/${encodeURIComponent(p.id)}` : `/publicacion/${encodeURIComponent(p.id)}`}
+                      href={`/${p.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"}/${encodeURIComponent(p.id)}?preview=admin`}
                       target="_blank"
                       rel="noreferrer"
                       className="rounded-lg border border-cyan-200 px-3 py-1.5 text-xs text-cyan-700 hover:bg-cyan-50"
@@ -12546,52 +12801,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         onApproveDirectly={handleApproveAiDraftDirectly}
         categories={categories}
         filterGroups={filterGroups}
-      />
-      {/* Barra de acción flotante al hacer scroll cuando hay publicaciones seleccionadas */}
-      {selectedPublicationIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-2xl w-[92vw] sm:w-auto bg-[#00A9C6] text-white px-5 py-3.5 rounded-2xl shadow-2xl border border-[#0095AE] flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[#008CA5] font-bold text-xs">
-              {selectedPublicationIds.size}
-            </span>
-            <span className="text-xs sm:text-sm font-semibold text-white">
-              {selectedPublicationIds.size === 1 ? "1 publicación seleccionada" : `${selectedPublicationIds.size} publicaciones seleccionadas`}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setBulkDocInitialBlock("");
-                setBulkDocInitialPubId(undefined);
-                setBulkDocModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#008CA5] hover:bg-slate-50 hover:text-[#007D92] px-3.5 py-2 text-xs font-bold shadow-sm transition cursor-pointer"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-[#008CA5]" />
-              <span>Actualizar Bloques ({selectedPublicationIds.size})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDeselectAll}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#008CA5] hover:bg-[#007D92] text-white px-3 py-2 text-xs font-medium border border-white/20 transition cursor-pointer"
-            >
-              ✕ Deseleccionar todo
-            </button>
-          </div>
-        </div>
-      )}
-
-      <BulkBlockUpdateModal
-        isOpen={bulkDocModalOpen}
-        onClose={() => setBulkDocModalOpen(false)}
-        publications={publications}
-        onPublicationsUpdated={refresh}
-        initialSelectedBlock={bulkDocInitialBlock}
-        initialSelectedPublicationId={bulkDocInitialPubId}
-        initialSelectedPublicationIds={selectedPublicationIds.size > 0 ? Array.from(selectedPublicationIds) : undefined}
+        existingPublications={publications}
       />
     </div>
   );

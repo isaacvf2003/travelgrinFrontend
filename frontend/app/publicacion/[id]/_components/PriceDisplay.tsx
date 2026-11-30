@@ -11,6 +11,7 @@ type PriceDisplayProps = {
 export default function PriceDisplay({ price, currency, period }: PriceDisplayProps) {
   const { t, locale } = useTranslation();
 
+  if (price && !/\d/.test(price)) return <>{price}</>;
   if (!price) return <>{t("precio_a_convenir")}</>;
 
   const raw = String(price);

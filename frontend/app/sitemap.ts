@@ -1,53 +1,79 @@
 import type { MetadataRoute } from "next";
-
 import { getBaseUrl } from "@/app/lib/baseUrl";
-import { pickI18nText } from "@/app/lib/i18nContent";
 import { publicationPath } from "@/app/lib/publicationSlug";
-import type { Publication } from "@/app/lib/types";
+import { SITE_URL } from "@/app/lib/siteUrl";
+import { guides } from "@/app/lib/guides";
 
-function getSiteUrl() {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://travelgrin.com").replace(/\/$/, "");
-}
+export const dynamic = "force-dynamic";
 
-function getLastModified(value: string | null | undefined) {
-  const date = value ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime()) ? date : new Date();
-}
+const STATIC_PATHS = ["/", "/buscar", "/quienes-somos", "/term-condicion", "/guias"] as const;
 
-async function loadPublications(): Promise<Publication[]> {
-  try {
-    const base = await getBaseUrl();
-    const res = await fetch(`${base}/api/publications?perPage=100`, { cache: "no-store" });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { items?: Publication[]; data?: Publication[] };
-    return data.items ?? data.data ?? [];
-  } catch {
-    return [];
+async function fetchSitemapPage(url: string, attempts = 2) {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return (await res.json()) as {
+        totalPages?: number;
+        items?: Array<{
+          id: string;
+          title?: string;
+          primaryGroupKey?: string | null;
+          updatedAt?: string;
+          createdAt?: string;
+        }>;
+      };
+      lastError = new Error(`Sitemap API status ${res.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < attempts) {
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+    }
   }
+  throw lastError ?? new Error("Unable to fetch sitemap page");
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const siteUrl = getSiteUrl();
-  const now = new Date();
-  const staticRoutes: MetadataRoute.Sitemap = [
-    { url: `${siteUrl}/`, lastModified: now, changeFrequency: "weekly", priority: 1 },
-    { url: `${siteUrl}/buscar`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
-    { url: `${siteUrl}/quienes-somos`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${siteUrl}/term-condicion`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
-  ];
+  const routes: MetadataRoute.Sitemap = [
+    ...STATIC_PATHS,
+    ...guides.map((g) => `/guias/${g.slug}`),
+  ].map((p) => ({ url: SITE_URL + p }));
 
-  const publicationRoutes = (await loadPublications()).map((item) => {
-    const locale = (item.contentLanguage ?? "es") as Parameters<typeof pickI18nText>[1];
-    const title = pickI18nText(item.titleI18n ?? null, locale, item.title);
-    const basePath = item.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion";
+  const base = await getBaseUrl();
+  const seen = new Set<string>();
 
-    return {
-      url: `${siteUrl}${publicationPath(item.id, title, basePath)}`,
-      lastModified: getLastModified(item.updatedAt ?? item.createdAt),
-      changeFrequency: "weekly" as const,
-      priority: item.featured ? 0.8 : 0.7,
-    };
-  });
+  for (let page = 1; page <= 200; page++) {
+    let data;
+    try {
+      data = await fetchSitemapPage(`${base}/api/publications?perPage=50&page=${page}&view=sitemap`);
+    } catch (error) {
+      console.error(`[sitemap] Failed on page ${page}:`, error);
+      break;
+    }
 
-  return [...staticRoutes, ...publicationRoutes];
+    let added = 0;
+    for (const item of data.items ?? []) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      added++;
+      const date = new Date(item.updatedAt ?? item.createdAt ?? "");
+      routes.push({
+        url:
+          SITE_URL +
+          publicationPath(
+            item.id,
+            item.title ?? "",
+            item.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion",
+          ),
+        ...(Number.isFinite(date.getTime()) ? { lastModified: date } : {}),
+      });
+    }
+    if (page >= (data.totalPages ?? 1) || !added) break;
+  }
+
+  return routes;
 }

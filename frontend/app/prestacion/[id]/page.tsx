@@ -2,11 +2,17 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
 import I18nText from "@/components/I18nText";
 import TranslatedText from "@/components/TranslatedText";
+import { loadAdminPublicationPreview } from "@/app/lib/adminPublicationPreview";
 import { getBaseUrl } from "@/app/lib/baseUrl";
+import { extractPublicationIdFromParam } from "@/app/lib/publicationSlug";
+import { formatPublicationCode } from "@/app/lib/publicationCode";
 import type { Publication } from "@/app/lib/types";
 import { pickI18nText, type I18nRecord } from "@/app/lib/i18nContent";
 import type { Locale } from "@/app/lib/translations";
@@ -15,8 +21,8 @@ import PrestacionResourcesCarousel from "./_components/PrestacionResourcesCarous
 import HowToStartCarousel from "./_components/HowToStartCarousel";
 
 type PageProps = {
-  params: { id: string };
-  searchParams?: { returnTo?: string | string[] };
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ preview?: string; returnTo?: string | string[] }>;
 };
 
 type ResourceButton = { label: string; labelI18n?: I18nRecord; url: string; style?: "primary" | "secondary"; bgColor?: string; textColor?: string };
@@ -88,7 +94,9 @@ function resolveDetailPath(pub: Publication) {
 }
 
 async function fetchPublication(base: string, id: string) {
-  const res = await fetch(`${base}/api/publications/${id}`, { next: { tags: ["publications"] } });
+  const resolvedId = extractPublicationIdFromParam(id) || String(id ?? "").trim();
+  if (!resolvedId) return null;
+  const res = await fetch(`${base}/api/publications/${encodeURIComponent(resolvedId)}`, { cache: "no-store" });
   if (!res.ok) return null;
   const payload = (await res.json()) as { item?: Publication } | Publication;
   return ("item" in payload ? payload.item : payload) as Publication;
@@ -102,7 +110,22 @@ function resolveBackHref(rawValue: string | string[] | undefined) {
   return safeValue;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+function formatPreviewStatusLabel(status?: string | null) {
+  const raw = String(status ?? "").toLowerCase().trim();
+  const map: Record<string, string> = {
+    draft: "Borrador",
+    paused: "Pausada",
+    hidden: "Oculta",
+    rejected: "Rechazada",
+    needs_info: "Falta info",
+  };
+  return map[raw] || status || "Pausada";
+}
+
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
+  if ((await searchParams)?.preview === "admin") {
+    return { title: "Vista previa | TravelGrin", robots: { index: false, follow: false } };
+  }
   const { id } = await Promise.resolve(params);
 
   try {
@@ -117,18 +140,29 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       locale,
       asText(fields.prestationHeroTitle) || item.title
     ).trim();
+    const isInactive = !["active", "approved"].includes(String(item.status ?? "").toLowerCase().trim());
 
-    return { title: title ? `${title} | TravelGrin` : "TravelGrin" };
+    return {
+      title: title ? `${title} | TravelGrin` : "TravelGrin",
+      ...(isInactive ? { robots: { index: false, follow: false } } : {}),
+    };
   } catch {
     return { title: "TravelGrin" };
   }
 }
 
 export default async function PrestacionDetalle({ params, searchParams }: PageProps) {
-  const { id } = await Promise.resolve(params);
-  const resolvedSearchParams = await Promise.resolve(searchParams ?? {});
+  const { id } = await params;
+  const resolvedId = extractPublicationIdFromParam(id) || id;
+  const resolvedSearchParams = (await searchParams) ?? {};
   const base = await getBaseUrl();
-  const item = await fetchPublication(base, id);
+  let item: Publication | null = null;
+  if (resolvedSearchParams.preview === "admin") {
+    item = await loadAdminPublicationPreview(resolvedId);
+  }
+  if (!item) {
+    item = await fetchPublication(base, resolvedId);
+  }
 
   if (!item) {
     return (
@@ -244,7 +278,9 @@ export default async function PrestacionDetalle({ params, searchParams }: PagePr
     : [];
 
   const relatedIds = Array.isArray(fields.prestationRelatedPublicationIds) ? fields.prestationRelatedPublicationIds.map((entry) => asText(entry)).filter(Boolean) : [];
-  const relatedPubs = (await Promise.all(relatedIds.map((relatedId) => fetchPublication(base, relatedId)))).filter(Boolean) as Publication[];
+  const relatedPubs = (await Promise.all(relatedIds.map((relatedId) => fetchPublication(base, relatedId)))).filter(
+    (pub): pub is Publication => Boolean(pub && ["active", "approved"].includes(String(pub.status ?? "").toLowerCase().trim()))
+  );
   const relatedCards = relatedPubs.map((pub) => ({
     id: pub.id,
     category: pickI18nText(pub.categoryI18n ?? null, locale, pub.category || "Prestación"),
@@ -253,6 +289,16 @@ export default async function PrestacionDetalle({ params, searchParams }: PagePr
     image: resolveCardImageForSearch(pub, locale),
     href: resolveDetailPath(pub),
   }));
+  let categoryImage = asText(fields.prestationCategoryImage);
+  if (!categoryImage && item.category) {
+    const catalog = await fetch(base + "/api/categories", { next: { revalidate: 300 } })
+      .then(response => response.ok ? response.json() : null).catch(() => null);
+    const matches = (Array.isArray(catalog?.items) ? catalog.items : []).filter(
+      (entry: { description: string; parentId?: string }) => !entry.parentId && entry.description === item.category
+    );
+    categoryImage = asText(matches.find((entry: { cardImageUrl?: string }) => entry.cardImageUrl)?.cardImageUrl);
+  }
+  const fallbackImage = categoryImage || "/logo-degrade.png";
   const localizedResourceCards = resources.map((card, idx) => ({
     id: `resource-${idx}`,
     title: pickI18nText(card.titleI18n ?? null, locale, card.title),
@@ -280,22 +326,48 @@ export default async function PrestacionDetalle({ params, searchParams }: PagePr
 
   const heroImage = pickI18nText((fields.prestationHeroImageI18n as I18nRecord | null) ?? null, locale, asText(fields.prestationHeroImage));
   const backHref = resolveBackHref(resolvedSearchParams.returnTo);
+  const pubStatusRaw = String(item.status ?? "").toLowerCase().trim();
+  const isPublicationInactive = !["active", "approved"].includes(pubStatusRaw);
+  const statusDisplayLabel = formatPreviewStatusLabel(item.status);
+  const publicationCode = formatPublicationCode(item);
 
   return (
     <div className="min-h-screen bg-[#F3F5F7]">
       <NavBar />
       <main className="mx-auto max-w-5xl px-4 py-8">
+        {isPublicationInactive ? (
+          <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs sm:text-sm text-amber-950 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span className="text-xl">⚠️</span>
+              <div>
+                <p className="font-bold text-amber-950 text-sm sm:text-base">
+                  Prestación no disponible públicamente (Estado: {statusDisplayLabel})
+                </p>
+                <p className="mt-1 leading-relaxed text-amber-900">
+                  Estás viendo esta prestación en modo vista previa. Actualmente se encuentra en estado <b>{statusDisplayLabel}</b>. <b>No está publicada públicamente en las búsquedas ni disponible para compartir.</b>
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <div className="mb-4 flex items-center gap-2 text-sm text-slate-500">
           <Link href="/" className="hover:text-slate-800"><TranslatedText id="inicio" /></Link>
           <span>›</span>
           <Link href={backHref} className="hover:text-slate-800"><TranslatedText id="volver_busqueda" /></Link>
         </div>
-        <div className="mb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <Link href={backHref} className="inline-flex rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             ← <TranslatedText id="volver_busqueda" />
           </Link>
+          <span
+            title={String(item.id)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-500 shadow-xs"
+          >
+            <TranslatedText id="id_publicacion" />:
+            <strong className="font-mono font-bold text-slate-800">{publicationCode}</strong>
+          </span>
         </div>
-        <section className="overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B8FA3] via-[#1479C9] to-[#1A4B8C] p-8 text-white md:p-12" style={heroImage ? { backgroundImage: `linear-gradient(rgba(11,143,163,.82), rgba(20,121,201,.76)), url(${heroImage})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
+        <section className="overflow-hidden rounded-3xl bg-gradient-to-r from-[#0B8FA3] via-[#1479C9] to-[#1A4B8C] p-8 text-white md:p-12" style={heroImage || categoryImage ? { backgroundImage: `linear-gradient(rgba(11,143,163,.82), rgba(20,121,201,.76)), url(${JSON.stringify(heroImage || categoryImage)})${heroImage && categoryImage ? ", url(" + JSON.stringify(categoryImage) + ")" : ""}`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>
           <div className="inline-flex rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold">Prestación</div>
           <h1 className="mt-4 text-3xl font-bold md:text-5xl">
             <I18nText value={(fields.prestationHeroTitleI18n as I18nRecord | null) ?? item.titleI18n} fallback={asText(fields.prestationHeroTitle) || item.title} />
@@ -322,14 +394,14 @@ export default async function PrestacionDetalle({ params, searchParams }: PagePr
         {resources.length ? (
           <section className="mt-8">
             <h2 className="text-xl font-bold text-slate-900 md:text-2xl"><TranslatedText id="prestacion_nuestros_recursos" /></h2>
-            <PrestacionResourcesCarousel items={localizedResourceCards} />
+            <PrestacionResourcesCarousel fallbackImage={fallbackImage} items={localizedResourceCards} />
           </section>
         ) : null}
 
         {steps.length ? (
           <section className="mt-10">
             <h2 className="text-xl font-bold text-slate-900 md:text-2xl"><TranslatedText id="prestacion_como_empezar" /></h2>
-            <HowToStartCarousel items={localizedSteps} />
+            <HowToStartCarousel fallbackImage={fallbackImage} items={localizedSteps} />
           </section>
         ) : null}
 

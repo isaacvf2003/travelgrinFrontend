@@ -73,6 +73,15 @@ html {
   scrollbar-color: #15A4AE #f1f1f1;
 }
 
+/* Ocultar barra de scroll pero permitir scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none; /* IE and Edge */
+  scrollbar-width: none; /* Firefox */
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important; /* Chrome, Safari and Opera */
+}
+
 @media screen and (min-width: 350px) and (max-width: 426px) {
   .green-background {
     width: 24rem !important;
