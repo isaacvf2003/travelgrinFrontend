@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
-import { Check, CheckCheck, ChevronDown, Globe2, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { Check, CheckCheck, ChevronDown, Globe2, RefreshCw, Send, Trash2, X, Zap } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 
 export type AssistantFieldKey =
@@ -47,7 +47,7 @@ type ChatMessage = {
   content: string;
   timestamp: string;
   showInitialButtons?: boolean;
-  showFieldPicker?: boolean;
+  promptFieldChoice?: { field: AssistantFieldKey; label: string };
   suggestions?: AssistantSuggestion[];
   usedWebsite?: boolean;
 };
@@ -118,7 +118,17 @@ export default function ModalAI({
   });
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcomeMessage()]);
+  const [selectedField, setSelectedField] = useState<{ field: AssistantFieldKey; label: string } | null>(null);
+  const [lastTargetField, setLastTargetField] = useState<AssistantFieldKey>("description");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     try {
@@ -173,11 +183,19 @@ export default function ModalAI({
       : isIntermediario
         ? "actuando como intermediario / partner"
         : "";
+    const chatHistory = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({
+        role: m.role === "user" ? "user" : "assistant",
+        content: m.content,
+      }));
     return {
       mode,
       targetField,
       fieldTarget: targetField,
       userMessage: instruction,
+      chatHistory,
       language: locale || "es",
       typeProfile: typeProfile || "",
       selectedCategory: selectedCategory || "",
@@ -246,6 +264,11 @@ export default function ModalAI({
       }
 
       const suggestions: AssistantSuggestion[] = Array.isArray(data?.suggestions) ? data.suggestions : [];
+      if (suggestions.length === 1) {
+        setLastTargetField(suggestions[0].field);
+      } else if (targetField !== "all") {
+        setLastTargetField(targetField);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -275,6 +298,7 @@ export default function ModalAI({
       ]);
     } finally {
       setIsGenerating(false);
+      setTimeout(() => inputRef.current?.focus(), 60);
     }
   };
 
@@ -330,14 +354,41 @@ export default function ModalAI({
     toast.success(`Se aplicaron ${pending.length} cambios${currentStep === "preview" ? " en tu vista previa" : ""}.`);
   };
 
-  const handleSubmitChat = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handlePickField = (item: { field: AssistantFieldKey; label: string }) => {
+    setSelectedField(item);
+    setLastTargetField(item.field);
+    setShowFieldsMenu(false);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `pick-${Date.now()}`,
+        role: "bot",
+        timestamp: getNowTime(),
+        content: `Perfecto, vamos con "${item.label}". Podés tocar "Generar rápido" para que lo arme ahora mismo, o escribirme abajo qué idea, tono o detalle querés incluir:`,
+        promptFieldChoice: item,
+      },
+    ]);
+    setTimeout(() => inputRef.current?.focus(), 80);
+  };
+
+  const handleSubmitChat = (e?: React.FormEvent) => {
+    e?.preventDefault();
     const text = userInput.trim();
     if (!text || isGenerating) return;
     setUserInput("");
+    if (selectedField) {
+      const target = selectedField;
+      void runAssistant({
+        mode: "improve_field",
+        targetField: target.field,
+        userVisiblePrompt: `[${target.label}] ${text}`,
+        instruction: `Para el campo "${target.label}", seguí exactamente esta indicación del oferente: ${text}`,
+      });
+      return;
+    }
     void runAssistant({
       mode: "chat",
-      targetField: "all",
+      targetField: lastTargetField,
       userVisiblePrompt: text,
       instruction: text,
     });
@@ -349,6 +400,7 @@ export default function ModalAI({
     } catch {}
     setAppliedKeys({});
     setDismissedKeys({});
+    setSelectedField(null);
     setShowFieldsMenu(false);
     setMessages([buildWelcomeMessage()]);
     toast.success(t("chat_limpio") || "Chat reiniciado");
@@ -414,24 +466,24 @@ export default function ModalAI({
           </button>
           {showFieldsMenu ? (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {quickFields.map((item) => (
-                <button
-                  key={item.field}
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() =>
-                    void runAssistant({
-                      mode: "improve_field",
-                      targetField: item.field,
-                      userVisiblePrompt: `Mejorar: ${item.label}`,
-                      instruction: `Generá una propuesta clara y atractiva para el campo "${item.label}".`,
-                    })
-                  }
-                  className="rounded-full border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-[11px] font-medium text-blue-700 transition hover:bg-blue-600 hover:text-white disabled:opacity-50"
-                >
-                  {item.label}
-                </button>
-              ))}
+              {quickFields.map((item) => {
+                const isActive = selectedField?.field === item.field;
+                return (
+                  <button
+                    key={item.field}
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => handlePickField(item)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                      isActive
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-600 hover:text-white"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -465,6 +517,35 @@ export default function ModalAI({
                     <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
                       <Globe2 className="h-3 w-3" /> Leyó tu web
                     </span>
+                  ) : null}
+
+                  {msg.promptFieldChoice ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() =>
+                          void runAssistant({
+                            mode: "improve_field",
+                            targetField: msg.promptFieldChoice!.field,
+                            userVisiblePrompt: `Generar rápido: ${msg.promptFieldChoice!.label}`,
+                            instruction: `Generá de forma rápida una propuesta clara y atractiva para el campo "${msg.promptFieldChoice!.label}" usando los datos actuales del formulario.`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
+                        style={{ backgroundColor: "#10b981" }}
+                      >
+                        <Zap className="h-3 w-3" />
+                        Generar rápido
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => inputRef.current?.focus()}
+                        className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
+                      >
+                        Escribir mi indicación abajo
+                      </button>
+                    </div>
                   ) : null}
 
                   {/* Botones iniciales estilo burbuja original */}
@@ -664,14 +745,55 @@ export default function ModalAI({
         </div>
 
         {/* Input estilo chat */}
-        <form onSubmit={handleSubmitChat} className="flex-shrink-0 border-t border-gray-200 bg-white p-2.5">
+        <form onSubmit={handleSubmitChat} className="flex-shrink-0 border-t border-gray-200 bg-white p-2.5 space-y-2">
+          {selectedField ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-blue-50 px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-blue-800 truncate">Campo: {selectedField.label}</span>
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() =>
+                    void runAssistant({
+                      mode: "improve_field",
+                      targetField: selectedField.field,
+                      userVisiblePrompt: `Generar rápido: ${selectedField.label}`,
+                      instruction: `Generá una propuesta clara y atractiva para "${selectedField.label}".`,
+                    })
+                  }
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                >
+                  <Zap className="h-2.5 w-2.5" /> Rápido
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedField(null)}
+                title="Quitar filtro de campo (chat libre)"
+                className="shrink-0 rounded-full p-0.5 text-blue-600 hover:bg-blue-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
           <div className="flex items-center space-x-2">
             <input
+              ref={inputRef}
               type="text"
               value={userInput}
               onChange={(e) => setUserInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmitChat();
+                }
+              }}
               disabled={isGenerating}
-              placeholder="Escribime qué querés mejorar o agregar..."
+              placeholder={
+                selectedField
+                  ? `Escribí tu indicación para "${selectedField.label}"...`
+                  : "Escribime qué querés mejorar o consultar..."
+              }
               className="flex-1 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-100"
             />
             <button
