@@ -28,6 +28,28 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
+  // Client-feedback regression checks: isolated from the DB and external services.
+  const currency = load('app/lib/currency');
+  assert.equal(currency.parseAmount('150.50'), 150.5);
+  assert.equal(currency.parseAmount('1.250,75'), 1250.75);
+  assert.equal(currency.parseAmount('1,250.75'), 1250.75);
+  assert.equal(currency.parseAmount('0'), 0);
+  const encoding = load('app/lib/encodingUtils');
+  const helpersSource = fs.readFileSync(path.join(root, 'app/tgn-panel-control/ui-modular/shared/helpers.ts'), 'utf8');
+  const normalizeStart = helpersSource.indexOf('export function normalizeVisibleText(');
+  const normalizeEnd = helpersSource.indexOf('export function normalizeAdminDomTree(', normalizeStart);
+  assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
+  const normalizeJs = ts.transpileModule(helpersSource.slice(normalizeStart, normalizeEnd), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const normalizeExports = {};
+  new Function('exports', 'cleanAndRepairText', normalizeJs)(normalizeExports, encoding.cleanAndRepairText);
+  for (const value of ['¿Qué quiero hacer?', '¿Cuánto cuesta?', 'Estética', 'estética', 'estática', 'INFORMACIÓN']) {
+    assert.equal(normalizeExports.normalizeVisibleText(value), value, 'Valid Spanish text must survive normalization: ' + value);
+  }
+  const dictionary = load('app/lib/translations').translations;
+  assert.equal(dictionary.es.heroTitle, 'Elige el país.\nElige tu propósito.\nViaja preparado.');
+  assert.equal(dictionary.es.publicarGratis, 'Publica gratis');
+  assert.equal(dictionary.it.precio_gratis, 'Gratuito');
+  console.log('PASS: client feedback text preservation, decimal prices and neutral homepage copy');
   const auth = load('app/api/_lib/auth');
   const payload = { adminId: 'test-admin', email: 'owner@example.test', role: 'admin' };
   token = jwt.sign({ ...payload, purpose: 'admin-login-otp' }, process.env.ADMIN_JWT_SECRET);
@@ -79,8 +101,7 @@ function load(file) {
     global.fetch = async () => { pages++; return Response.json({ totalPages: 3, items: [{ id: String(pages), title: 'Estudiar', updatedAt: '2026-01-01' }] }); };
     const entries = await sitemap(); assert.equal(pages, 3);
     assert.equal(entries.filter(e => e.url.includes('/publicacion/')).length, 3);
-    const expectedOrigin = new URL(load('app/lib/siteUrl').SITE_URL).origin;
-    assert.ok(entries.every(e => new URL(e.url).origin === expectedOrigin));
+    assert.ok(entries.every(e => new URL(e.url).origin === 'https://www.travelgrin.com'));
   }
   console.log('PASS: admin sessions, OTP isolation, allowlist, private fields, visibility, media path safety and sitemap/media regression checks');
 })().catch(error => { console.error(error); process.exitCode = 1; });

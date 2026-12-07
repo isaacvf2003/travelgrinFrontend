@@ -3,8 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Admin {
@@ -196,4 +196,20 @@ model PublicationPayment {
 
   @@index([provider, status])
   @@map("publication_payments")
+}
+
+model Report {
+  id               String   @id @default(cuid())
+  publicationId    String
+  publicationTitle String?
+  reason           String
+  details          String?
+  fullName         String
+  contact          String
+  email            String?
+  createdAt        DateTime @default(now())
+
+  @@index([publicationId])
+  @@index([createdAt])
+  @@map("reports")
 }
