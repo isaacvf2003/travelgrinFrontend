@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "@/app/hooks/useTranslation";
+import { parseAmount, formatAmountNumber } from "@/app/lib/currency";
 
 type PriceDisplayProps = {
   price?: string | null;
@@ -15,11 +16,8 @@ export default function PriceDisplay({ price, currency, period }: PriceDisplayPr
   if (!price) return <>{t("precio_a_convenir")}</>;
 
   const raw = String(price);
-  const digits = raw.replace(/[^\d]/g, "");
-  const amount = digits ? Number(digits) : NaN;
-  const formatted = Number.isFinite(amount)
-    ? new Intl.NumberFormat(locale === "en" ? "en-US" : "es-AR").format(amount)
-    : raw;
+  const amount = parseAmount(raw);
+  const formatted = amount != null ? formatAmountNumber(amount, locale === "en" ? "en-US" : "es-AR") : raw;
   const label = String(currency ?? "").toUpperCase() || "$";
   const suffix =
     period === "month"

@@ -41,6 +41,8 @@ type DetailCategory = {
   isPrimaryCategory?: boolean | null;
   visibleInCard?: boolean | null;
   taxonomyType?: string | null;
+  blockId?: string | null;
+  isPublicVisible?: boolean | null;
 };
 
 function safeUrl(src: any) {
@@ -513,7 +515,9 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
           title: String(d?.title ?? "").trim(),
           body: String(d?.body ?? "").trim(),
           titleI18n: d?.titleI18n ?? null,
-          bodyI18n: d?.bodyI18n ?? null,
+          bodyI18n: d?.bodyI18n && /(?:^|[>\s])Madurez\s*:/i.test(String(d?.bodyI18n?.es ?? d?.body ?? ""))
+            ? { ...d.bodyI18n, ...(typeof d.bodyI18n.it === "string" ? { it: d.bodyI18n.it.replace(/\bScadenza(?=\s*:)/gi, "Maturità") } : {}) }
+            : d?.bodyI18n ?? null,
         }))
         .filter((d: any) => d.title || d.body || d.titleI18n || d.bodyI18n)
     : [];
@@ -728,6 +732,26 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
     const label = pickI18nText(cat?.descriptionI18n ?? null, locale, raw);
     [raw, label].filter(Boolean).forEach((value) => categoryByLabel.set(normalize(String(value)), cat));
   });
+  // Use the same public taxonomy catalog as the search filters, not hard-coded question names.
+  const selectedClassifications = new Set([...rawItemCategories, ...rawItemSubcategories, ...fieldCategoryLabels, ...fieldSubcategoryLabels].map(normalize));
+  const selectedOptionIds = new Set<string>(((item as any).filterOptions ?? []).map((entry: any) => String(entry.filterOptionId ?? entry.filterOption?.id ?? "")));
+  const classificationSections = filterGroups
+    .filter((group: any) => group.key !== "price" && group.isPublicVisible !== false && !group.isProfileBlock)
+    .map((group: any) => {
+      const values: string[] = [];
+      for (const category of categories) {
+        if (String(category.blockId ?? (category.parentId ? categoryById.get(String(category.parentId))?.blockId : "") ?? "") !== String(group.id) || category.isPublicVisible === false) continue;
+        const label = pickI18nText(category.descriptionI18n ?? null, locale, String(category.description ?? ""));
+        if (selectedClassifications.has(normalize(String(category.description ?? ""))) || selectedClassifications.has(normalize(label))) values.push(label);
+      }
+      for (const option of Array.isArray(group.options) ? group.options : []) {
+        if (!selectedOptionIds.has(String(option.id))) continue;
+        values.push(pickI18nText(option.labelI18n ?? null, locale, String(option.label ?? "")));
+      }
+      const title = pickI18nText(group.labelI18n ?? null, locale, String(group.label ?? "")).replace(/^(¿|¡)(\p{L})/u, (_, mark, letter) => mark + letter.toUpperCase());
+      return { id: String(group.id), title, values: Array.from(new Map(values.filter(Boolean).map(value => [normalize(value), value])).values()) };
+    })
+    .filter((group: { title: string; values: string[] }) => group.title && group.values.length);
   const fallbackDestination = normalizeLocation({
     country: String(item.country ?? "").trim(),
     city: String(item.city ?? "").trim(),
@@ -1073,6 +1097,19 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
                   <I18nText value={item.descriptionI18n} fallback={item.description} rich />
                 </div>
               </div>
+
+              {classificationSections.length ? (
+                <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                  {classificationSections.map((group: { id: string; title: string; values: string[] }) => (
+                    <section key={group.id} className="rounded-2xl border border-[#BDECF2] bg-[#EFFBFD] p-4">
+                      <h3 className="font-semibold text-[#0B8FA3]">{group.title}</h3>
+                      <ul className="mt-2 space-y-1 text-sm text-gray-700">
+                        {group.values.map(value => <li key={value}>{value}</li>)}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+              ) : null}
 
               {extraDescriptions.length ? (
                 <div className="mt-5 space-y-4">

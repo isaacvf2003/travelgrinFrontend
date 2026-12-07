@@ -284,6 +284,7 @@ export default function PublicationSidebarCard({
   })();
   const formattedPrice = (() => {
     if (!price) return t("precio_convenir");
+    if (/^(?:gratis|gratuit[oa]|sin costo|sin cargo)$/i.test(price.trim())) return t("precio_gratis");
     const display = getDisplayPrice(price, currency, displayCurrency, "es-AR", priceOverrides);
     if (!display) return /\d/.test(price) ? t("precio_convenir") : price;
     const formatted = display.formatted;
@@ -294,9 +295,9 @@ export default function PublicationSidebarCard({
           ? t("precio_periodo_semana")
           : pricePeriod === "year"
             ? t("precio_periodo_ano")
-            : pricePeriod === "once"
-              ? ""
-              : t("precio_periodo_mes");
+            : pricePeriod === "month"
+              ? t("precio_periodo_mes")
+              : pricePeriod === "hour" ? t("precio_periodo_hora") : "";
     return `${formatted}${periodLabel ? ` ${periodLabel}` : ""}`;
   })();
   const shareUrl = typeof window !== "undefined" ? window.location.href : "";

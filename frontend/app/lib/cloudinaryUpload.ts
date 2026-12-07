@@ -285,6 +285,7 @@ export async function validatePublicationImages(values: (string | null | undefin
   await Promise.all(Array.from(urls, url => new Promise<void>((resolve, reject) => {
     if (url.startsWith("data:image/")) { resolve(); return; }
     const image = new Image();
+    image.referrerPolicy = "no-referrer";
     const fail = () => {
       clearTimeout(timer);
       reject(new Error("No se pudo cargar la imagen: " + url));

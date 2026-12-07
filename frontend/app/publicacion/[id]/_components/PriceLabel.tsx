@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "@/app/hooks/useTranslation";
+import { parseAmount, formatAmountNumber } from "@/app/lib/currency";
 
 const LOCALE_MAP: Record<string, string> = {
   es: "es-AR",
@@ -10,10 +11,8 @@ const LOCALE_MAP: Record<string, string> = {
 };
 
 function formatAmount(value: string, locale: string) {
-  const digits = String(value).replace(/[^\d]/g, "");
-  const amount = digits ? Number(digits) : NaN;
-  if (!Number.isFinite(amount)) return value;
-  return new Intl.NumberFormat(locale).format(amount);
+  const amount = parseAmount(value);
+  return amount == null ? value : formatAmountNumber(amount, locale);
 }
 
 export default function PriceLabel({ price, currency }: { price: string; currency: string }) {

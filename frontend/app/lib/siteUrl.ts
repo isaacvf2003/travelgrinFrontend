@@ -1,4 +1,4 @@
-// En entorno de pruebas usa NEXT_PUBLIC_APP_URL (o localhost) para no apuntar a producción.
+// The public canonical host is independent of API and preview deployment URLs.
 export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 export const absoluteUrl = (path: string) => new URL(path, SITE_URL).toString();
 export const DEFAULT_OG_IMAGE = absoluteUrl("/og-image.jpg");
@@ -21,4 +21,3 @@ export function resolveSocialImage(candidates: unknown[], fallback = DEFAULT_OG_
 export function safeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
-

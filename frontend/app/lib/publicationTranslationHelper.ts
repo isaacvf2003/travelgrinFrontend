@@ -201,12 +201,12 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
 
   // Clone targets
   const nextTitleI18n: Record<string, string> = {
-    es: titleEs,
     ...(fields.titleI18n || {}),
+    es: titleEs,
   };
   const nextDescI18n: Record<string, string> = {
-    es: descEs,
     ...(fields.descriptionI18n || {}),
+    es: descEs,
   };
   const nextProvI18n: Record<string, string> = {
     ...(fields.providerInfoI18n || {}),
@@ -361,6 +361,15 @@ export async function ensurePublicationTranslations<T extends TranslatablePublic
     await Promise.allSettled(promises);
   }
 
+  // Translation must never rewrite the authoritative Spanish source.
+  nextTitleI18n.es = titleEs;
+  nextDescI18n.es = descEs;
+  for (const block of nextExtraDesc) {
+    const es = String(block.bodyI18n?.es ?? block.body ?? "");
+    if (/(?:^|[>\s])Madurez\s*:/i.test(es) && block.bodyI18n?.it) {
+      block.bodyI18n.it = block.bodyI18n.it.replace(/\bScadenza(?=\s*:)/gi, "Maturità");
+    }
+  }
   return {
     ...fields,
     titleI18n: nextTitleI18n,

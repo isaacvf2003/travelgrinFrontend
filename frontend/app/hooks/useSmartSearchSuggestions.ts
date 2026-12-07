@@ -3,14 +3,14 @@
 import { useEffect, useState } from "react";
 import type { SanitizedSuggestionItem } from "@/app/lib/smartSearchClient";
 
-export function useSmartSearchSuggestions(locale: string, destinationCountry: string) {
+export function useSmartSearchSuggestions(locale: string, destinationCountry: string, passportCountry = "") {
   const [items, setItems] = useState<SanitizedSuggestionItem[]>([]);
 
   useEffect(() => {
-    const cacheKey = `tg_search_suggestions:${locale}:${destinationCountry}`;
+    const cacheKey = `tg_search_suggestions:v2:${locale}:${destinationCountry}:${passportCountry}`;
     try {
       const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-      if (cached && Date.now() - cached.timestamp < 86_400_000 && Array.isArray(cached.items)) {
+      if (cached && Date.now() - cached.timestamp < 45_000 && Array.isArray(cached.items)) {
         setItems(cached.items);
         return;
       }
@@ -20,7 +20,7 @@ export function useSmartSearchSuggestions(locale: string, destinationCountry: st
 
     setItems([]);
     const controller = new AbortController();
-    const params = new URLSearchParams({ locale, destinationCountry, limit: "48" });
+    const params = new URLSearchParams({ locale, destinationCountry, passportCountry, limit: "48" });
     async function load() {
       try {
         const response = await fetch(`/api/smart-search/suggestions?${params}`, { signal: controller.signal });
@@ -35,7 +35,7 @@ export function useSmartSearchSuggestions(locale: string, destinationCountry: st
     }
     void load();
     return () => controller.abort();
-  }, [locale, destinationCountry]);
+  }, [locale, destinationCountry, passportCountry]);
 
   return items;
 }
