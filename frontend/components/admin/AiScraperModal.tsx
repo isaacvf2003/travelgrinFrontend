@@ -176,6 +176,7 @@ function findLocalExistingMatches(
 
 export interface ScrapedPublicationDraft {
   url: string;
+  extractionOnly?: boolean;
   existingMatches?: ExistingPublicationMatch[];
   title: string;
   titleI18n: I18nRecord;
@@ -900,7 +901,8 @@ export default function AiScraperModal({
         throw new Error(data.error || "Error al procesar el scraping web con IA.");
       }
 
-      return sanitizeDrafts(data.publications || []);
+      const extractionOnly = String(data.providerUsed || "").split(",").some((provider) => provider.trim() === "extractor");
+      return sanitizeDrafts(data.publications || []).map((draft) => ({ ...draft, extractionOnly }));
     };
 
     try {
@@ -918,7 +920,9 @@ export default function AiScraperModal({
           } catch {}
           return updated;
         });
-        setSuccessNotice("Publicación generada exitosamente.");
+        setSuccessNotice(generatedDrafts.some((draft) => draft.extractionOnly)
+          ? "Se extrajo un borrador, pero la generación con IA no se completó. Revisá los textos, idiomas, categorías, datos y bloques antes de guardar."
+          : "Publicación generada. Revisá el borrador antes de guardar.");
       } else {
         const allDrafts: ScrapedPublicationDraft[] = [];
         const failedDetails: Array<{ url: string; reason: string }> = [];
@@ -1892,6 +1896,11 @@ export default function AiScraperModal({
                   key={`draft-${index}-${draft.url}`}
                   className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
                 >
+                  {draft.extractionOnly && (
+                    <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+                      La generación con IA no se completó para este borrador. Se usó extracción de la web: revisá los textos, idiomas, categorías, datos y bloques antes de guardar.
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200/60 pb-3">
                     <div className="flex items-start gap-3">
                       {draft.providerLogo ? (
