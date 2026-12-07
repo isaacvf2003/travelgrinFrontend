@@ -203,29 +203,11 @@ export default function ModalAI({
     setCurrentStep("description");
   };
 
-  // Función para generar descripción con IA (con límite por sesión y validación de formulario)
+  // Función para generar descripción con IA (límites del backend y validación del formulario)
   const generateDescription = async (userMessage?: string, guidance = false) => {
     if (generationLock.current) return;
-    const MAX_ASSISTANT_USES = 5;
-    const usageStorageKey = "tg_modal_ai_desc_uses";
-    let usedCount = 0;
-    try {
-      usedCount = Number(window.sessionStorage.getItem(usageStorageKey) || "0") || 0;
-    } catch {}
-
-    if (usedCount >= MAX_ASSISTANT_USES) {
-      toast.error(
-        locale === "en"
-          ? "You have reached the assistant usage limit for this session."
-          : locale === "pt"
-          ? "Você atingiu o limite de uso do assistente nesta sessão."
-          : locale === "it"
-          ? "Hai raggiunto il limite di utilizzo dell'assistente per questa sessione."
-          : "Has alcanzado el límite de usos del asistente en esta sesión."
-      );
-      return;
-    }
-
+    // The backend enforces bounded per-IP, global, and shared AI budget limits.
+    // Do not permanently block an honest provider in a browser session.
     const messageToSend = (userMessage || userInput || description || "").trim();
     const requiresTypeProfile = fieldTarget !== "description";
     const hasRequiredContext = Boolean(
@@ -277,25 +259,51 @@ export default function ModalAI({
         }),
       });
 
-      if (response.status === 429) {
-        toast.error(
-          locale === "en"
-            ? "Too many requests. Please wait a few minutes before trying again."
-            : "Demasiadas solicitudes. Espera unos minutos antes de volver a intentar."
-        );
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const code = String(data?.code || "");
+        const messagesByLocale = {
+          es: {
+            limit: "Demasiadas solicitudes. Espera unos minutos antes de volver a intentar.",
+            fields: "Completa los campos requeridos y describe brevemente tu propuesta.",
+            auth: "El asistente no pudo validar esta sesión. Recarga la página e intenta nuevamente.",
+            unavailable: "El asistente está temporalmente no disponible. Tu formulario no se modificó.",
+            connection: "No pudimos conectar con el asistente. Intenta nuevamente.",
+          },
+          en: {
+            limit: "Too many requests. Please wait a few minutes before trying again.",
+            fields: "Complete the required fields and briefly describe your offer.",
+            auth: "The assistant could not validate this session. Reload the page and try again.",
+            unavailable: "The assistant is temporarily unavailable. Your form was not changed.",
+            connection: "Could not connect to the assistant. Please try again.",
+          },
+          pt: {
+            limit: "Muitas solicitações. Aguarde alguns minutos e tente novamente.",
+            fields: "Preencha os campos obrigatórios e descreva brevemente sua oferta.",
+            auth: "Não foi possível validar a sessão. Recarregue a página e tente novamente.",
+            unavailable: "O assistente está temporariamente indisponível. Seu formulário não foi alterado.",
+            connection: "Não foi possível conectar ao assistente. Tente novamente.",
+          },
+          it: {
+            limit: "Troppe richieste. Attendi alcuni minuti e riprova.",
+            fields: "Compila i campi obbligatori e descrivi brevemente la tua offerta.",
+            auth: "Impossibile verificare la sessione. Ricarica la pagina e riprova.",
+            unavailable: "L'assistente è temporaneamente indisponibile. Il modulo non è stato modificato.",
+            connection: "Impossibile connettersi all'assistente. Riprova.",
+          },
+        };
+        const copy = messagesByLocale[locale as keyof typeof messagesByLocale] || messagesByLocale.es;
+        const message = response.status === 429 || code === "ASSISTANT_PROVIDER_LIMIT" ? copy.limit
+          : response.status === 400 ? copy.fields
+          : [401, 403].includes(response.status) ? copy.auth
+          : [502, 504].includes(response.status) ? copy.connection : copy.unavailable;
+        console.warn("[provider-assistant]", { status: response.status, code });
+        toast.error(message);
+        setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: message, timestamp: getCurrentTimestamp() }]);
         return;
       }
-
-      if (!response.ok) {
-        throw new Error("Error al generar descripción");
-      }
-
-      try {
-        window.sessionStorage.setItem(usageStorageKey, String(usedCount + 1));
-      } catch {}
-
-      const data = await response.json();
-      if (data.kind === "answer" && typeof data.answer === "string") {
+      if (!data || typeof data !== "object") throw new Error("Invalid assistant response");
+      if (data.kind === "answer" && typeof data.answer === "string" && data.answer.trim()) {
         setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: data.answer, timestamp: getCurrentTimestamp() }]);
         setUserInput("");
         setShowDescriptionInput(true);
@@ -322,7 +330,7 @@ export default function ModalAI({
       setUserInput("");
       setShowDescriptionInput(true);
     } catch (error) {
-      console.error("Error:", error);
+      console.warn("[provider-assistant]", error instanceof Error ? error.name : "unknown");
       toast.error(t("error_desc"));
 
       const errorMessage = {
