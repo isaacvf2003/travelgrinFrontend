@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { adminBackendProxySegment, getAdminBackendPath } from "@/app/api/_lib/adminBackendRoutes";
 import { forwardApiRequest, missingBackendResponse } from "@/app/api/admin/auth/_lib/backend";
 import { revalidateTag } from "next/cache";
 
@@ -8,7 +9,12 @@ type RouteContext = {
 
 async function proxy(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
-  const requestPath = Array.isArray(path) ? path.join("/") : "";
+  const requestPath = path[0] === adminBackendProxySegment
+    ? getAdminBackendPath(path.slice(1))
+    : path.join("/");
+  if (requestPath === null) {
+    return NextResponse.json({ ok: false, error: "Ruta no encontrada." }, { status: 404 });
+  }
   const search = request.nextUrl.search || "";
   const upstreamHeaders = new Headers(request.headers);
   upstreamHeaders.delete("host");
