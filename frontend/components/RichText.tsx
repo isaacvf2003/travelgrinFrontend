@@ -89,7 +89,7 @@ export function sanitizeRichText(value: string) {
 
   if (!/<\/?[a-z][\s\S]*>/i.test(input)) return escapeHtml(input).replace(/\n/g, "<br />");
 
-  return input.replace(/<\/?[^>]+>/g, (tag) => {
+  const sanitizeTag = (tag: string) => {
     const isClosing = /^<\//.test(tag);
     const tagMatch = tag.match(/^<\/?\s*([a-z0-9]+)/i);
     const tagName = tagMatch?.[1]?.toLowerCase() ?? "";
@@ -110,7 +110,17 @@ export function sanitizeRichText(value: string) {
       }
     }
     return safeStyle ? `<${tagName} style="${safeStyle}">` : `<${tagName}>`;
-  });
+  };
+  // Rebuild only allowlisted tags. Escape stray angle brackets in the text between
+  // tokens so removing an invalid tag cannot create a new executable tag.
+  const escapeText = (text: string) => text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  let output = "", cursor = 0;
+  for (const match of input.matchAll(/<\/?[^>]+>/g)) {
+    const index = match.index ?? cursor;
+    output += escapeText(input.slice(cursor, index)) + sanitizeTag(match[0]);
+    cursor = index + match[0].length;
+  }
+  return output + escapeText(input.slice(cursor));
 }
 
 export default function RichText({ value, className = "" }: { value?: string | null; className?: string }) {

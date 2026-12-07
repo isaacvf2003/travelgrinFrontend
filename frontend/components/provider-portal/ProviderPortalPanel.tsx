@@ -581,8 +581,8 @@ export default function ProviderPortalPanel() {
       "Publicar publicación básica",
     publishFeaturedAction:
       locale === "en" ? "Publish featured listing" :
-      locale === "pt" ? "Publicar destaque 120 dias" :
-      locale === "it" ? "Pubblica evidenza 120 giorni" :
+      locale === "pt" ? "Publicar destaque" :
+      locale === "it" ? "Pubblica evidenza" :
       "Publicar destacado",
     publishMonthlyAction:
       locale === "en" ? "Publish monthly plan" :
@@ -680,10 +680,10 @@ export default function ProviderPortalPanel() {
       locale === "it" ? "Pagamento" :
       "Pago",
     featured:
-      locale === "en" ? "Featured 120 days" :
-      locale === "pt" ? "Destaque 120 dias" :
-      locale === "it" ? "In evidenza 120 giorni" :
-      "Destacado 120 dÃ­as",
+      locale === "en" ? "Featured" :
+      locale === "pt" ? "Destaque" :
+      locale === "it" ? "In evidenza" :
+      "Destacado",
     monthly:
       locale === "en" ? "Monthly plan" :
       locale === "pt" ? "Plano mensal" :
@@ -700,20 +700,20 @@ export default function ProviderPortalPanel() {
       locale === "it" ? "Scegli come vuoi continuare" :
       "ElegÃƒÂ­ cÃƒÂ³mo querÃƒÂ©s continuar",
     planSelectorBody:
-      locale === "en" ? "Stay free, upgrade to featured for 120 days, or switch to a monthly plan. Paid plans use the prices configured by the admin for your passport country." :
-      locale === "pt" ? "Continue no gratuito, passe para destaque por 120 dias ou mude para o plano mensal. Os planos pagos usam os preÃƒÂ§os configurados pelo admin para o paÃƒÂ­s do seu passaporte." :
-      locale === "it" ? "Resta nel gratuito, passa all'evidenza per 120 giorni oppure attiva il piano mensile. I piani a pagamento usano i prezzi configurati dall'admin per il paese del tuo passaporto." :
-      "SeguÃƒÂ­ en gratis, pasÃƒÂ¡ a destacado por 120 dÃƒÂ­as o cambiÃƒÂ¡ al plan mensual. Los planes pagos usan los precios configurados por el admin para el paÃƒÂ­s de tu pasaporte.",
+      locale === "en" ? "Stay free or choose a featured publication with the price and duration shown at checkout." :
+      locale === "pt" ? "Continue no gratuito ou escolha uma publicação em destaque com preço e duração informados na contratação." :
+      locale === "it" ? "Continua gratuitamente oppure scegli una pubblicazione in evidenza con prezzo e durata indicati al momento dell’acquisto." :
+      "Continúa gratis o elige el destacado con el precio y la duración indicados al contratar.",
     freeCta:
       locale === "en" ? "Renew / request free" :
       locale === "pt" ? "Renovar / pedir grÃƒÂ¡tis" :
       locale === "it" ? "Rinnova / richiedi gratis" :
       "Renovar / pedir gratis",
     featuredCta:
-      locale === "en" ? "Switch to featured 120 days" :
-      locale === "pt" ? "Passar para destaque 120 dias" :
-      locale === "it" ? "Passa a evidenza 120 giorni" :
-      "Pasar a destacado 120 dÃƒÂ­as",
+      locale === "en" ? "Switch to featured" :
+      locale === "pt" ? "Passar para destaque" :
+      locale === "it" ? "Passa a evidenza" :
+      "Pasar a destacado",
     monthlyCta:
       locale === "en" ? "Switch to monthly plan" :
       locale === "pt" ? "Passar para plano mensal" :
@@ -725,10 +725,10 @@ export default function ProviderPortalPanel() {
       locale === "it" ? "Visibile nell'elenco per 60 giorni. Quando scade, puoi rinnovarlo da qui e la richiesta torna all'admin." :
       "Visible en el listado por 60 dÃƒÂ­as. Cuando vence, podÃƒÂ©s renovarla desde acÃƒÂ¡ y la solicitud vuelve al admin.",
     featuredDescription:
-      locale === "en" ? "One-time payment. Includes the same featured benefits from the publication form for 120 days." :
-      locale === "pt" ? "Pagamento ÃƒÂºnico. Inclui os mesmos benefÃƒÂ­cios destacados do formulÃƒÂ¡rio de publicaÃƒÂ§ÃƒÂ£o por 120 dias." :
-      locale === "it" ? "Pagamento unico. Include gli stessi vantaggi in evidenza del modulo di pubblicazione per 120 giorni." :
-      "Pago ÃƒÂºnico. Incluye los mismos beneficios destacados del formulario de publicaciÃƒÂ³n por 120 dÃƒÂ­as.",
+      locale === "en" ? "One-time payment, with the duration shown at checkout." :
+      locale === "pt" ? "Pagamento único com duração informada na contratação." :
+      locale === "it" ? "Pagamento unico con durata indicata al momento dell’acquisto." :
+      "Pago único con la duración indicada al contratar.",
     monthlyDescription:
       locale === "en" ? "Recurring monthly billing with the same featured benefits to keep your publication boosted continuously." :
       locale === "pt" ? "CobranÃƒÂ§a mensal recorrente com os mesmos benefÃƒÂ­cios destacados para manter sua publicaÃƒÂ§ÃƒÂ£o impulsionada de forma continua." :
@@ -753,6 +753,8 @@ export default function ProviderPortalPanel() {
   const portalStatus = String(searchParams.get("portal_status") ?? "").trim().toLowerCase();
   const portalAction = String(searchParams.get("portal_action") ?? "").trim().toLowerCase();
   const portalSubmissionId = String(searchParams.get("submission_id") ?? "").trim();
+  const renewalPublicationId = String(searchParams.get("publication_id") ?? "").trim();
+  const renewalHandledRef = useRef(false);
   const featuredPaymentStatus = String(searchParams.get("featuredPayment") ?? "").trim().toLowerCase();
   const featuredPaymentServiceId = String(searchParams.get("serviceId") ?? "").trim();
 
@@ -783,10 +785,10 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
       locale === "it" ? "Richiedi ritorno al gratuito" :
       "Pedir volver al gratis",
     currentFeatured:
-      locale === "en" ? "You already have the 120-day featured plan." :
-      locale === "pt" ? "Voce ja tem o destaque de 120 dias." :
-      locale === "it" ? "Hai gia il piano in evidenza da 120 giorni." :
-      "Ya tenés el plan destacado de 120 días.",
+      locale === "en" ? "You already have the featured plan." :
+      locale === "pt" ? "Você já tem o destaque." :
+      locale === "it" ? "Hai già il piano in evidenza." :
+      "Ya tienes el plan destacado.",
     currentMonthly:
       locale === "en" ? "You already have the monthly plan active." :
       locale === "pt" ? "Voce ja tem o plano mensal ativo." :
@@ -808,10 +810,10 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
       locale === "it" ? "Rinnovo gratuito" :
       "Renovación gratis",
     requestUpgrade120:
-      locale === "en" ? "Upgrade to featured 120 days" :
-      locale === "pt" ? "Upgrade para destaque 120 dias" :
-      locale === "it" ? "Upgrade a evidenza 120 giorni" :
-      "Upgrade a destacado 120 días",
+      locale === "en" ? "Upgrade to featured" :
+      locale === "pt" ? "Upgrade para destaque" :
+      locale === "it" ? "Passa a evidenza" :
+      "Pasar a destacado",
     requestUpgradeMonthly:
       locale === "en" ? "Upgrade to monthly plan" :
       locale === "pt" ? "Upgrade para plano mensal" :
@@ -828,10 +830,10 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
       locale === "it" ? "Azioni per questa pubblicazione" :
       "Acciones para esta publicaciÃ³n",
     renewFeatured:
-      locale === "en" ? "Renew featured 120 days" :
-      locale === "pt" ? "Renovar destaque 120 dias" :
-      locale === "it" ? "Rinnova evidenza 120 giorni" :
-      "Renovar destacado 120 dÃ­as",
+      locale === "en" ? "Renew featured" :
+      locale === "pt" ? "Renovar destaque" :
+      locale === "it" ? "Rinnova evidenza" :
+      "Renovar destacado",
     switchMonthly:
       locale === "en" ? "Switch this publication to monthly" :
       locale === "pt" ? "Passar esta publicaÃ§Ã£o ao mensal" :
@@ -902,7 +904,7 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
     const emailText = locale === "en" ? "You will receive the next steps by email." : locale === "pt" ? "Voce recebera os proximos passos por e-mail." : locale === "it" ? "Riceverai via email i prossimi passi." : "En tu cuenta de mail recibiras los pasos a seguir.";
 
     const reconcile = async () => {
-      let resolvedStatus = featuredPaymentStatus;
+      let resolvedStatus = "check";
       if (featuredPaymentServiceId) {
         try {
           const response = await fetch("/api/payments/featured/return", {
@@ -917,7 +919,7 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
               ["paid", "approved", "completed", "success"].includes(backendStatus) ? "success" :
               ["processing", "pending"].includes(backendStatus) ? "check" :
               ["failed", "cancelled"].includes(backendStatus) ? "cancel" :
-              featuredPaymentStatus;
+              "check";
           }
         } catch {}
       }
@@ -1644,6 +1646,42 @@ const planCopy = useMemo(() => sanitizePortalVisibleTree({
     setModalResumeStatusReason("");
     setOpenSubmissionModal(true);
   }, [buildPublicationEditInitialData]);
+
+  useEffect(() => {
+    if (!authenticated || !dashboard || renewalHandledRef.current || !["renew_free", "renew_featured"].includes(portalAction)) return;
+    renewalHandledRef.current = true;
+    const nextUrl = new URL(window.location.href);
+    for (const name of ["portal_action", "submission_id", "publication_id"]) nextUrl.searchParams.delete(name);
+    window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    const submission = dashboard.submissions.find(item => item.id === portalSubmissionId);
+    const publication = dashboard.publications.find(item => item.id === renewalPublicationId);
+    const invalid = locale === "en" ? "This renewal is unavailable. Please review your publication in the portal." : locale === "pt" ? "Esta renovação não está disponível. Consulte sua publicação no painel." : locale === "it" ? "Questo rinnovo non è disponibile. Controlla la pubblicazione nel pannello." : "Esta renovación no está disponible. Revisa tu publicación en el panel.";
+    if (!submission || !publication || !["aprobado","approved","accepted","active","activo"].includes(String(submission.status ?? "").toLowerCase())) {
+      toast.error(invalid);
+      return;
+    }
+    if (portalAction === "renew_featured") {
+      openPlanRequest("featured", submission, { ...buildPublicationEditInitialData(publication, submission), sourceServiceId: submission.id, sourcePublicationId: publication.id });
+      return;
+    }
+    // Preserve the remaining paid period using the existing downgrade request flow.
+    if (publication.featured && new Date(publication.expiration ?? "").getTime() > Date.now()) {
+      openPlanRequest("basic_free", submission, { ...buildPublicationEditInitialData(publication, submission), sourceServiceId: submission.id, sourcePublicationId: publication.id });
+      return;
+    }
+    void (async () => {
+      try {
+        const res = await fetch("/api/payments/featured/return", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serviceId: submission.id, publicationId: publication.id, status: "keep_free" }),
+        });
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok || result.status !== "keep_free") throw new Error("Renewal not available");
+        toast.success(locale === "en" ? "Your free renewal has been confirmed." : locale === "pt" ? "Sua renovação gratuita foi confirmada." : locale === "it" ? "Il rinnovo gratuito è stato confermato." : "Tu renovación gratuita se confirmó correctamente.");
+        await loadSession();
+      } catch { toast.error(invalid); }
+    })();
+  }, [authenticated, dashboard, portalAction, portalSubmissionId, renewalPublicationId, openPlanRequest, buildPublicationEditInitialData, loadSession, locale]);
 
   const deleteSubmission = useCallback(async (submission: PortalSubmission) => {
     if (typeof window !== "undefined" && !window.confirm(copy.submissionDeleteConfirm)) return;

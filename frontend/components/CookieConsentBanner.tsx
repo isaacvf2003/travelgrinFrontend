@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { Settings, ShieldCheck, X } from "lucide-react";
-import { clarityConsent } from "@/app/lib/clarity";
 
 function getCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
@@ -115,17 +114,8 @@ export default function CookieConsentBanner() {
     return () => clearTimeout(timer);
   }, [pathname, isAdminOrCheckout]);
 
-  const updateGoogleConsent = (analytics: boolean, marketing: boolean) => {
-    clarityConsent(analytics);
+  const notifyConsentChange = () => {
     window.dispatchEvent(new Event("tg-consent-change"));
-    if (typeof window !== "undefined" && (window as any).gtag) {
-      (window as any).gtag("consent", "update", {
-        analytics_storage: analytics ? "granted" : "denied",
-        ad_storage: marketing ? "granted" : "denied",
-        ad_user_data: marketing ? "granted" : "denied",
-        ad_personalization: marketing ? "granted" : "denied",
-      });
-    }
   };
 
   const handleAcceptAll = () => {
@@ -133,7 +123,7 @@ export default function CookieConsentBanner() {
     localStorage.setItem("tg_cookie_analytics", "true");
     localStorage.setItem("tg_cookie_marketing", "true");
     setPersistentCookie("tg_cookie_consent", "accepted");
-    updateGoogleConsent(true, true);
+    notifyConsentChange();
     setIsVisible(false);
   };
 
@@ -142,7 +132,7 @@ export default function CookieConsentBanner() {
     localStorage.setItem("tg_cookie_analytics", "false");
     localStorage.setItem("tg_cookie_marketing", "false");
     setPersistentCookie("tg_cookie_consent", "rejected");
-    updateGoogleConsent(false, false);
+    notifyConsentChange();
     setIsVisible(false);
   };
 
@@ -152,7 +142,7 @@ export default function CookieConsentBanner() {
     setPersistentCookie("tg_cookie_consent", val);
     localStorage.setItem("tg_cookie_analytics", String(analyticsConsent));
     localStorage.setItem("tg_cookie_marketing", String(marketingConsent));
-    updateGoogleConsent(analyticsConsent, marketingConsent);
+    notifyConsentChange();
     setIsVisible(false);
   };
 

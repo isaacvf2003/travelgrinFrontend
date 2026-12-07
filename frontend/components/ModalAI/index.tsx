@@ -1,88 +1,14 @@
-"use client";
-
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import toast from "react-hot-toast";
-import { Check, CheckCheck, ChevronDown, Globe2, RefreshCw, Send, Trash2, X, Zap } from "lucide-react";
+import ButtonSolid from "../ButtonSolid";
 import { useTranslation } from "@/app/hooks/useTranslation";
-
-export type AssistantFieldKey =
-  | "publicationTitle"
-  | "description"
-  | "included"
-  | "notIncluded"
-  | "providerDescription"
-  | "durationSchedule"
-  | "highlightBenefit"
-  | "howToStartSteps"
-  | "faqs";
-
-export type AssistantSuggestion = {
-  field: AssistantFieldKey;
-  label: string;
-  reason?: string;
-  value: string | string[] | Array<{ question: string; answer: string }>;
-};
-
-export type ModalAiFormContext = {
-  step?: "basic" | "featured" | "preview";
-  publicationTitle?: string;
-  profileName?: string;
-  city?: string;
-  languages?: string[];
-  included?: string;
-  notIncluded?: string;
-  providerDescription?: string;
-  durationSchedule?: string;
-  highlightBenefit?: string;
-  howToStartSteps?: string[];
-  faqs?: Array<{ question: string; answer: string }>;
-  filterLabels?: string[];
-  priceSummary?: string;
-};
-
-type ChatMessage = {
-  id: string;
-  role: "bot" | "user";
-  content: string;
-  timestamp: string;
-  showInitialButtons?: boolean;
-  promptFieldChoice?: { field: AssistantFieldKey; label: string };
-  suggestions?: AssistantSuggestion[];
-  usedWebsite?: boolean;
-};
-
-type Props = {
-  onClose: () => void;
-  description?: string;
-  setDescription?: (desc: string) => void;
-  typeProfile?: string;
-  selectedCategory?: string;
-  isOfrezco?: boolean;
-  isIntermediario?: boolean;
-  destinationCountry?: string;
-  contanos?: string;
-  website?: string;
-  country?: string;
-  fieldTarget?: "description" | "included" | "notIncluded";
-  formContext?: ModalAiFormContext;
-  onApplySuggestion?: (field: AssistantFieldKey, value: AssistantSuggestion["value"]) => void;
-};
-
-function getNowTime() {
-  return new Date()
-    .toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    })
-    .toLowerCase();
-}
+import { createPortal } from "react-dom";
+import { useState, useEffect, useRef } from "react";
 
 export default function ModalAI({
   onClose,
   description,
   setDescription,
+  // Props del formulario de oferente
   typeProfile,
   selectedCategory,
   isOfrezco,
@@ -92,723 +18,867 @@ export default function ModalAI({
   website,
   country,
   fieldTarget = "description",
-  formContext,
-  onApplySuggestion,
-}: Props) {
+  includedContext,
+}: {
+  onClose: () => void;
+  description?: string;
+  setDescription?: (desc: string) => void;
+  // Tipos para los props del formulario
+  typeProfile?: string;
+  selectedCategory?: string;
+  isOfrezco?: boolean;
+  isIntermediario?: boolean;
+  destinationCountry?: string;
+  contanos?: string;
+  website?: string;
+  country?: string;
+  fieldTarget?: "description" | "included" | "notIncluded";
+  includedContext?: string;
+}) {
   const { t, locale } = useTranslation();
-  const currentStep = formContext?.step || (fieldTarget === "included" ? "featured" : "basic");
-  const isAdvancedStep = currentStep === "featured" || currentStep === "preview";
-
-  const storageKey = `travelgrin_ai_chat_v3_${currentStep}`;
   const [userInput, setUserInput] = useState("");
+  const [currentStep, setCurrentStep] = useState("initial"); // initial, qualification, description
+  const [showDescriptionInput, setShowDescriptionInput] = useState(true);
+  const lastFactsRef = useRef("");
+  const generationLock = useRef(false);
+  const [messages, setMessages] = useState<any[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [showFieldsMenu, setShowFieldsMenu] = useState(false);
-  const [appliedKeys, setAppliedKeys] = useState<Record<string, boolean>>({});
-  const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
+  const [suggestedDescription, setSuggestedDescription] = useState("");
+  // Ref para el contenedor de mensajes para auto-scroll
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
 
-  const buildWelcomeMessage = (): ChatMessage => ({
-    id: "welcome",
-    role: "bot",
-    timestamp: getNowTime(),
-    content:
-      currentStep === "preview"
-        ? "Hola 👋, ya veo tu Vista Previa completa. Podés pedirme que revise o mejore cualquier parte; si me das el OK, el cambio aparece al instante en tu publicación."
-        : t("hola_ia_inicial") || "Hola 👋, soy la IA de TravelGrin y puedo ayudarte con:",
-    showInitialButtons: true,
-  });
-
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [buildWelcomeMessage()]);
-  const [selectedField, setSelectedField] = useState<{ field: AssistantFieldKey; label: string } | null>(null);
-  const [lastTargetField, setLastTargetField] = useState<AssistantFieldKey>("description");
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      inputRef.current?.focus();
-    }, 120);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    try {
-      const saved = window.sessionStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
-        }
-      }
-    } catch {}
-  }, [storageKey]);
-
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(storageKey, JSON.stringify(messages.slice(-24)));
-    } catch {}
-  }, [messages, storageKey]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [messages, isGenerating, showFieldsMenu]);
-
-  const quickFields = useMemo<Array<{ field: AssistantFieldKey; label: string }>>(() => {
-    const base: Array<{ field: AssistantFieldKey; label: string }> = [
-      { field: "publicationTitle", label: "Título" },
-      { field: "description", label: "Descripción" },
-    ];
-    if (!isAdvancedStep) return base;
-    return [
-      ...base,
-      { field: "included", label: "Qué incluye" },
-      { field: "notIncluded", label: "No incluye" },
-      { field: "providerDescription", label: "Sobre el oferente" },
-      { field: "durationSchedule", label: "Duración y fechas" },
-      { field: "highlightBenefit", label: "Beneficio" },
-      { field: "howToStartSteps", label: "Cómo empezar" },
-      { field: "faqs", label: "FAQs" },
-    ];
-  }, [isAdvancedStep]);
-
-  const buildRequestPayload = (
-    mode: "improve_field" | "review_all" | "from_website" | "chat",
-    targetField: AssistantFieldKey | "all",
-    instruction: string,
-  ) => {
-    const actingAs = isOfrezco
-      ? "ofreciendo el servicio directamente en destino"
-      : isIntermediario
-        ? "actuando como intermediario / partner"
-        : "";
-    const chatHistory = messages
-      .filter((m) => m.id !== "welcome")
-      .slice(-8)
-      .map((m) => ({
-        role: m.role === "user" ? "user" : "assistant",
-        content: m.content,
-      }));
-    return {
-      mode,
-      targetField,
-      fieldTarget: targetField,
-      userMessage: instruction,
-      chatHistory,
-      language: locale || "es",
-      typeProfile: typeProfile || "",
-      selectedCategory: selectedCategory || "",
-      actingAs,
-      destinationCountry: destinationCountry || country || "",
-      currentDescription: description || contanos || "",
-      baseDescription: contanos || description || "",
-      website: website || "",
-      formContext: {
-        step: currentStep,
-        publicationTitle: formContext?.publicationTitle || "",
-        profileName: formContext?.profileName || "",
-        typeProfile: typeProfile || "",
-        selectedCategory: selectedCategory || "",
-        actingAs,
-        destinationCountry: destinationCountry || country || "",
-        city: formContext?.city || "",
-        languages: formContext?.languages || [],
-        description: contanos ?? description ?? "",
-        included: formContext?.included || "",
-        notIncluded: formContext?.notIncluded || "",
-        providerDescription: formContext?.providerDescription || "",
-        durationSchedule: formContext?.durationSchedule || "",
-        highlightBenefit: formContext?.highlightBenefit || "",
-        howToStartSteps: formContext?.howToStartSteps || [],
-        faqs: formContext?.faqs || [],
-        website: website || "",
-        filterLabels: formContext?.filterLabels || [],
-        priceSummary: formContext?.priceSummary || "",
-      },
-    };
+  // Función para hacer scroll al final
+  const scrollToBottom = () => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ 
+        behavior: "smooth",
+        block: "end"
+      });
+    }
   };
 
-  const runAssistant = async (params: {
-    mode: "improve_field" | "review_all" | "from_website" | "chat";
-    targetField: AssistantFieldKey | "all";
-    userVisiblePrompt: string;
-    instruction: string;
-  }) => {
-    if (isGenerating) return;
-    const { mode, targetField, userVisiblePrompt, instruction } = params;
-    setShowFieldsMenu(false);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `u-${Date.now()}`,
-        role: "user",
-        content: userVisiblePrompt,
-        timestamp: getNowTime(),
-      },
-    ]);
+  // Auto-scroll cuando cambian los mensajes o se está generando
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      scrollToBottom();
+    }, 100); // Pequeño delay para asegurar que el DOM se haya actualizado
+
+    return () => clearTimeout(timer);
+  }, [messages, isGenerating, showDescriptionInput]);
+
+  // Función para generar timestamp dinámico
+  const getCurrentTimestamp = () => {
+    return new Date()
+      .toLocaleTimeString("en-US", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      })
+      .toLowerCase();
+  };
+
+  // Keep conversations isolated to the currently open form/field, not shared browser storage.
+  const initialMessages = () => [{
+    id: 1, type: "bot", content: t("hola_ia_inicial"), timestamp: getCurrentTimestamp(), showInitialButtons: true,
+  }];
+  const [waitingForFields, setWaitingForFields] = useState(false);
+  useEffect(() => { setMessages(initialMessages()); }, []);
+
+  // Efecto para detectar cambios en los campos del formulario y continuar el flujo automáticamente
+  useEffect(() => {
+    // Solo ejecutar si estamos esperando que se completen los campos
+    if (!waitingForFields) return;
+
+    // Verificar si ahora ya tiene los campos completos
+    const requiresTypeProfile = fieldTarget !== "description";
+    const hasRequiredFields = selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile);
+    
+    if (hasRequiredFields) {
+      // Los campos están completos, continuar automáticamente
+      const botResponse = {
+        id: messages.length + 1,
+        type: "bot",
+        content: description && description.trim() 
+          ? t("perfecto_todos_campos").replace(
+            "{{description}}",
+            description
+          )
+          : t("perfecto_ya_tienes"),
+        timestamp: getCurrentTimestamp(),
+        showDescriptionInput: true,
+      };
+
+      setMessages((prev) => [...prev, botResponse]);
+      setShowDescriptionInput(true);
+      setWaitingForFields(false); // Resetear el estado
+      setUserInput(description ?? "")
+    }
+  }, [description, fieldTarget, isIntermediario, isOfrezco, selectedCategory, typeProfile, waitingForFields]);
+
+  const restartChat = () => {
+    lastFactsRef.current = "";
+    setMessages(initialMessages());
+    setSuggestedDescription("");
+    setShowDescriptionInput(true);
+    setCurrentStep("initial");
+    setWaitingForFields(false);
+    setUserInput("");
+  };
+
+  const handleQualificationDubt = () => {
+    const question = t("tengo_dudas");
+    setMessages(prev => [...prev, { id: Date.now(), type: "user", content: question, timestamp: getCurrentTimestamp() }]);
+    setCurrentStep("qualification");
+    void generateDescription(question, true);
+  };
+  const handleExperience = (hasExperience: boolean) => {
+    void generateDescription(hasExperience ? t("si") : t("no"), true);
+  };
+  const handleCategoryResponse = (hasCategory: boolean) => {
+    void generateDescription(hasCategory ? t("si") : t("no"), true);
+  };
+
+  // Función para mejorar descripción
+  const handleDescriptionImprovement = () => {
+    const userMessage = {
+      id: messages.length + 1,
+      type: "user",
+      content: t("mejora_description"),
+      timestamp: getCurrentTimestamp(),
+    };
+
+    let botResponse;
+
+    // Verificar si tiene los campos requeridos: Tipo de perfil, Categoría y Actúo como
+    const requiresTypeProfile = fieldTarget !== "description";
+    const hasRequiredFields =
+      selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile);
+
+    if (hasRequiredFields) {
+      // A) Ya completó los campos requeridos - ir directo al input
+      if (description && description.trim()) {
+        botResponse = {
+          id: messages.length + 2,
+          type: "bot",
+         content: t("detecte"), 
+         timestamp: getCurrentTimestamp(),
+          showDescriptionInput: true,
+        };
+        setUserInput(description ?? "")
+      } else {
+        botResponse = {
+          id: messages.length + 2,
+          type: "bot",
+          content: t("contame_con_tus_palabras"),
+          timestamp: getCurrentTimestamp(),
+          showDescriptionInput: true,
+        };
+      }
+      setShowDescriptionInput(true);
+    } else {
+      // B) No completó los campos requeridos - mostrar qué falta y activar detección
+      const missingFields = [];
+      if (requiresTypeProfile && !typeProfile) missingFields.push("• " + t("tipo_perfil"));
+      if (!selectedCategory) missingFields.push("• " + t("categoria"));
+      if (!isOfrezco && !isIntermediario) missingFields.push("• " + t("actuo_como"));
+
+      botResponse = {
+        id: messages.length + 2,
+        type: "bot",
+        //todo
+        content: t("para_mejorar").replace(
+          "{{missingFields}}",
+          missingFields.join("\n")
+        ),
+        //content: `Para poder mejorar tu descripción, necesito que completes estos campos en el formulario:\n\n${missingFields.join("\n")}\n\nUna vez que los completes, el chat continuará automáticamente.`,
+        timestamp: getCurrentTimestamp(),
+      };
+
+      // Activar la detección automática
+      setWaitingForFields(true);
+    }
+
+    setMessages((prev) => [...prev, userMessage, botResponse]);
+    setCurrentStep("description");
+  };
+
+  // Función para generar descripción con IA (con límite por sesión y validación de formulario)
+  const generateDescription = async (userMessage?: string, guidance = false) => {
+    if (generationLock.current) return;
+    const MAX_ASSISTANT_USES = 5;
+    const usageStorageKey = "tg_modal_ai_desc_uses";
+    let usedCount = 0;
+    try {
+      usedCount = Number(window.sessionStorage.getItem(usageStorageKey) || "0") || 0;
+    } catch {}
+
+    if (usedCount >= MAX_ASSISTANT_USES) {
+      toast.error(
+        locale === "en"
+          ? "You have reached the assistant usage limit for this session."
+          : locale === "pt"
+          ? "Você atingiu o limite de uso do assistente nesta sessão."
+          : locale === "it"
+          ? "Hai raggiunto il limite di utilizzo dell'assistente per questa sessione."
+          : "Has alcanzado el límite de usos del asistente en esta sesión."
+      );
+      return;
+    }
+
+    const messageToSend = (userMessage || userInput || description || "").trim();
+    const requiresTypeProfile = fieldTarget !== "description";
+    const hasRequiredContext = Boolean(
+      selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile)
+    );
+    if (messageToSend.length < 2) {
+      toast.error(
+        locale === "en"
+          ? "Please complete the required form fields and a brief description first."
+          : "Completa primero los campos requeridos del formulario y una breve descripción antes de generar."
+      );
+      return;
+    }
+
+    generationLock.current = true;
+    lastFactsRef.current = messageToSend;
     setIsGenerating(true);
 
     try {
+      // Preparar los datos para el prompt
+      const actingAs =
+        isOfrezco && isIntermediario
+          ? "Ambos"
+          : isOfrezco
+          ? "Directo"
+          : isIntermediario
+          ? "Intermediario"
+          : "No especificado";
+
       const response = await fetch("/api/generate-description", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-tg-assistant-context": "modal-oferente",
+          "X-TG-Assistant-Context": "modal-oferente",
         },
-        body: JSON.stringify(buildRequestPayload(mode, targetField, instruction)),
+        body: JSON.stringify({
+          typeProfile,
+          selectedCategory,
+          actingAs,
+          userMessage: messageToSend.slice(0, 1500),
+          language: locale, // Detectar idioma
+          currentDescription: description,
+          fieldTarget,
+          destinationCountry,
+          baseDescription: contanos,
+          mode: !guidance && hasRequiredContext ? "draft" : "guidance",
+          includedContext,
+          history: messages.filter(message => message.type === "user" || message.type === "bot").slice(-8).map(message => ({ role: message.type === "user" ? "user" : "assistant", content: String(message.content ?? "").slice(0, 500) })),
+        }),
       });
-      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 429) {
+        toast.error(
+          locale === "en"
+            ? "Too many requests. Please wait a few minutes before trying again."
+            : "Demasiadas solicitudes. Espera unos minutos antes de volver a intentar."
+        );
+        return;
+      }
+
       if (!response.ok) {
-        throw new Error(String(data?.error || "No se pudo consultar al asistente IA."));
+        throw new Error("Error al generar descripción");
       }
 
-      const suggestions: AssistantSuggestion[] = Array.isArray(data?.suggestions) ? data.suggestions : [];
-      if (suggestions.length === 1) {
-        setLastTargetField(suggestions[0].field);
-      } else if (targetField !== "all") {
-        setLastTargetField(targetField);
+      try {
+        window.sessionStorage.setItem(usageStorageKey, String(usedCount + 1));
+      } catch {}
+
+      const data = await response.json();
+      if (data.kind === "answer" && typeof data.answer === "string") {
+        setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: data.answer, timestamp: getCurrentTimestamp() }]);
+        setUserInput("");
+        setShowDescriptionInput(true);
+        return;
       }
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `b-${Date.now()}`,
-          role: "bot",
-          content:
-            String(data?.reply || "").trim() ||
-            (suggestions.length
-              ? "Te armé estas propuestas. Tocá \"Aplicar cambio\" solo en las que quieras usar:"
-              : "Listo, decime si querés mejorar algún campo puntual."),
-          suggestions,
-          usedWebsite: Boolean(data?.usedWebsite),
-          timestamp: getNowTime(),
-        },
-      ]);
+      const newDescription = data.description;
+      if (typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > 500) throw new Error("Invalid assistant draft");
+      setSuggestedDescription(newDescription);
+
+      // Agregar mensaje del bot con la descripción generada
+      const newBotMessage = {
+        id: messages.length + 1,
+        type: "bot",
+        content: t("he_creado").replace(
+          "{{newDescription}}",
+          newDescription
+        ),
+        timestamp: getCurrentTimestamp(),
+        showDescriptionButtons: true,
+        draft: newDescription,
+      };
+
+      setMessages((prev) => [...prev, newBotMessage]);
+      setUserInput("");
+      setShowDescriptionInput(true);
     } catch (error) {
-      const errText = error instanceof Error ? error.message : "Error al generar la sugerencia.";
-      toast.error(errText);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: "bot",
-          content: `No pude generar la sugerencia (${errText}). Probá de nuevo en unos segundos.`,
-          timestamp: getNowTime(),
-        },
-      ]);
-    } finally {
-      setIsGenerating(false);
-      setTimeout(() => inputRef.current?.focus(), 60);
-    }
-  };
+      console.error("Error:", error);
+      toast.error(t("error_desc"));
 
-  const handleQualificationDoubt = () => {
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `u-qual-${Date.now()}`,
-        role: "user",
-        content: t("dudas_califico") || "Tengo dudas si califico para TravelGrin",
-        timestamp: getNowTime(),
-      },
-      {
-        id: `b-qual-${Date.now() + 1}`,
-        role: "bot",
+      const errorMessage = {
+        id: messages.length + 1,
+        type: "bot",
         content:
-          "En TravelGrin califican servicios y oportunidades reales para viajeros con propósito (estudios, migraciones/visas, trabajo, alojamiento, salud, negocios o experiencias en destino), ya sea que ofrezcas el servicio directo o seas intermediario verificado.\n\nSi tenés dudas sobre tu caso puntual, escribime qué ofrecés abajo y te digo cómo presentarlo mejor.",
-        timestamp: getNowTime(),
-      },
-    ]);
-  };
+          t("disculpa"),
+        timestamp: getCurrentTimestamp(),
+      };
 
-  const applySingleSuggestion = (msgId: string, suggestion: AssistantSuggestion) => {
-    const key = `${msgId}:${suggestion.field}`;
-    if (onApplySuggestion) {
-      onApplySuggestion(suggestion.field, suggestion.value);
-    } else if (typeof suggestion.value === "string" && setDescription) {
-      setDescription(suggestion.value);
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
+      generationLock.current = false;
+      setIsGenerating(false);
     }
-    setAppliedKeys((prev) => ({ ...prev, [key]: true }));
-    toast.success(`"${suggestion.label}" actualizado${currentStep === "preview" ? " en tu vista previa" : ""}.`);
   };
 
-  const applyAllInMessage = (msgId: string, suggestions: AssistantSuggestion[]) => {
-    const pending = suggestions.filter(
-      (s) => !appliedKeys[`${msgId}:${s.field}`] && !dismissedKeys[`${msgId}:${s.field}`],
-    );
-    if (!pending.length) return;
-    pending.forEach((s) => {
-      if (onApplySuggestion) {
-        onApplySuggestion(s.field, s.value);
-      } else if (typeof s.value === "string" && setDescription) {
-        setDescription(s.value);
-      }
-    });
-    setAppliedKeys((prev) => {
-      const next = { ...prev };
-      pending.forEach((s) => {
-        next[`${msgId}:${s.field}`] = true;
-      });
-      return next;
-    });
-    toast.success(`Se aplicaron ${pending.length} cambios${currentStep === "preview" ? " en tu vista previa" : ""}.`);
-  };
+  // Función para aceptar la descripción sugerida
+  const acceptDescription = (draft = suggestedDescription) => {
+    if (setDescription && draft) {
+      setDescription(draft);
+      toast.success(t("success_desc"));
 
-  const handlePickField = (item: { field: AssistantFieldKey; label: string }) => {
-    setSelectedField(item);
-    setLastTargetField(item.field);
-    setShowFieldsMenu(false);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `pick-${Date.now()}`,
-        role: "bot",
-        timestamp: getNowTime(),
-        content: `Perfecto, vamos con "${item.label}". Podés tocar "Generar rápido" para que lo arme ahora mismo, o escribirme abajo qué idea, tono o detalle querés incluir:`,
-        promptFieldChoice: item,
-      },
-    ]);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
+      const confirmMessage = {
+        id: messages.length + 1,
+        type: "bot",
+        content:t("perfecto_actualize"),
+        timestamp: getCurrentTimestamp(),
+      };
 
-  const handleSubmitChat = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const text = userInput.trim();
-    if (!text || isGenerating) return;
-    setUserInput("");
-    if (selectedField) {
-      const target = selectedField;
-      void runAssistant({
-        mode: "improve_field",
-        targetField: target.field,
-        userVisiblePrompt: `[${target.label}] ${text}`,
-        instruction: `Para el campo "${target.label}", seguí exactamente esta indicación del oferente: ${text}`,
-      });
-      return;
+      setMessages((prev) => [...prev, confirmMessage]);
+
+
     }
-    void runAssistant({
-      mode: "chat",
-      targetField: lastTargetField,
-      userVisiblePrompt: text,
-      instruction: text,
-    });
   };
 
-  const clearChat = () => {
-    try {
-      window.sessionStorage.removeItem(storageKey);
-    } catch {}
-    setAppliedKeys({});
-    setDismissedKeys({});
-    setSelectedField(null);
-    setShowFieldsMenu(false);
-    setMessages([buildWelcomeMessage()]);
-    toast.success(t("chat_limpio") || "Chat reiniciado");
+  // Función para generar otra descripción
+  const generateAnother = () => {
+    const requestMessage = {
+      id: messages.length + 1,
+      type: "user",
+      content: t("dame_otra"),
+      timestamp: getCurrentTimestamp(),
+    };
+
+    setMessages((prev) => [...prev, requestMessage]);
+    const facts = lastFactsRef.current || description || contanos || "";
+    generateDescription(facts ? `${facts}\n${t("genera_desc")}` : t("genera_desc"));
   };
 
-  const chatWidget = (
-    <div
-      className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] max-w-[355px]"
-      style={{ zIndex: 2147483500, pointerEvents: "auto" }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="flex h-[475px] max-h-[82vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl">
-        {/* Header estilo chat flotante */}
+  // Función para enviar mensaje del usuario en input de descripción
+  const sendDescriptionMessage = () => {
+    if (userInput.trim()) {
+      const userMessage = {
+        id: messages.length + 1,
+        type: "user",
+        content: userInput,
+        timestamp: getCurrentTimestamp(),
+      };
+
+      setMessages((prev) => [...prev, userMessage]);
+      generateDescription(userInput);
+      // Scroll inmediato después de agregar mensaje del usuario
+      setTimeout(() => scrollToBottom(), 50);
+    }
+  };
+
+  // Manejar Enter en el input
+  const handleKeyPress = (e: any) => {
+    if (e.key === "Enter" && !isGenerating && showDescriptionInput) {
+      sendDescriptionMessage();
+    }
+  };
+
+ 
+
+  // Función para manejar clic fuera del modal (cerrar)
+  const handleOutsideClick = () => {
+    onClose();
+  };
+
+  const modalAIContent = (
+    <>
+      {/* Backdrop para detectar clics fuera */}
+      <div
+        className="fixed inset-0 bg-transparent z-[9999999998]"
+        onClick={handleOutsideClick}
+      />
+
+      {/* Chat flotante en bottom right - sin backdrop */}
+      <div
+        className="fixed bottom-4 right-4"
+        style={{
+          zIndex: 9999999999,
+          pointerEvents: "auto",
+          // Removemos transform y propiedades de renderizado que causan transparencia
+        }}
+      >
+        {/* AI Modal content - Chat style más pequeño */}
         <div
-          className="flex-shrink-0 px-3.5 py-3 text-white"
-          style={{ backgroundColor: "#2563eb" }}
+          className="bg-white rounded-2xl shadow-2xl w-80 h-96 flex flex-col"
+          style={{
+            zIndex: 10000000000,
+            // Propiedades críticas para texto sólido en iOS
+            WebkitFontSmoothing: "antialiased",
+            MozOsxFontSmoothing: "grayscale",
+            fontSmooth: "always",
+            textRendering: "optimizeLegibility",
+            // Forzamos compositing layers sin afectar transparencia
+            willChange: "auto",
+            // Removemos todas las propiedades que pueden causar transparencia
+            // transform, backfaceVisibility, isolation removidas
+          }}
+          onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center space-x-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
-                <span className="text-sm">🤖</span>
+          {/* Chat Header */}
+          <div 
+            className="flex-shrink-0 bg-blue-600 text-white p-3 rounded-t-2xl relative"
+            style={{
+              // Aseguramos texto sólido en el header
+              WebkitFontSmoothing: "antialiased",
+              MozOsxFontSmoothing: "grayscale",
+              color: "#ffffff", // Color explícito
+              backgroundColor: "#2563eb", // Color explícito
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <div 
+                  className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"
+                  style={{
+                    backgroundColor: "rgba(255, 255, 255, 0.2)",
+                  }}
+                >
+                  <span 
+                    className="text-sm"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#ffffff",
+                    }}
+                  >
+                    🤖
+                  </span>
+                </div>
+                <div>
+                  <h3 
+                    className="font-semibold text-sm"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#ffffff",
+                      fontWeight: "600",
+                    }}
+                  >
+                    {t("asistente_ia")}
+                  </h3>
+                  <p 
+                    className="text-xs text-blue-100"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#dbeafe",
+                    }}
+                  >
+                    {t("en_linea")}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-semibold leading-tight text-white">
-                  {t("asistente_ia") || "Asistente IA"}
-                </h3>
-                <p className="text-[11px] text-blue-100">
-                  {t("en_linea") || "En línea"} ·{" "}
-                  {currentStep === "preview" ? "Vista previa" : currentStep === "featured" ? "Destacado" : "Básico"}
-                </p>
+
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => {
+                    restartChat();
+                    toast.success(t("chat_limpio"));
+                  }}
+                  className="text-white hover:bg-white/20 rounded-full p-1 transition-colors duration-200"
+                  disabled={isGenerating}
+                  title="Limpiar chat"
+                  style={{
+                    color: "#ffffff",
+                  }}
+                >
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </button>
+
+                <button
+                  onClick={onClose}
+                  className="text-white hover:bg-white/20 rounded-full p-1 transition-colors duration-200"
+                  style={{
+                    color: "#ffffff",
+                  }}
+                >
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M6 18L18 6M6 6l12 12"
+                    />
+                  </svg>
+                </button>
               </div>
-            </div>
-            <div className="flex items-center space-x-1">
-              <button
-                type="button"
-                onClick={clearChat}
-                title="Limpiar chat"
-                className="rounded-full p-1.5 text-white transition hover:bg-white/20"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                title="Cerrar"
-                className="rounded-full p-1.5 text-white transition hover:bg-white/20"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
           </div>
-        </div>
 
-        {/* Barra compacta opcional para elegir campo puntual */}
-        <div className="border-b border-slate-100 bg-white px-3 py-2">
-          <button
-            type="button"
-            onClick={() => setShowFieldsMenu((prev) => !prev)}
-            className="flex w-full items-center justify-between text-[11px] font-semibold text-blue-600 hover:text-blue-700"
+          {/* Chat Messages Area */}
+          <div 
+            ref={chatContainerRef}
+            className="flex-1 overflow-y-auto p-3 bg-gray-50 space-y-3"
+            style={{
+              backgroundColor: "#f9fafb",
+              WebkitFontSmoothing: "antialiased",
+              MozOsxFontSmoothing: "grayscale",
+              // Scroll suave en iOS
+              WebkitOverflowScrolling: "touch",
+            }}
           >
-            <span>✨ Elegir un campo puntual para mejorar</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showFieldsMenu ? "rotate-180" : ""}`} />
-          </button>
-          {showFieldsMenu ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {quickFields.map((item) => {
-                const isActive = selectedField?.field === item.field;
-                return (
-                  <button
-                    key={item.field}
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={() => handlePickField(item)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
-                      isActive
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-blue-200 bg-blue-50/70 text-blue-700 hover:bg-blue-600 hover:text-white"
-                    }`}
+            {messages.map((message) => (
+              <div key={message.id} className="flex items-start space-x-2">
+                {message.type === "bot" && (
+                  <div 
+                    className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0"
+                    style={{
+                      backgroundColor: "#3b82f6",
+                    }}
                   >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-
-        {/* Mensajes */}
-        <div className="flex-1 overflow-y-auto bg-gray-50 p-3 space-y-3">
-          {messages.map((msg) => {
-            const visibleSuggestions = (msg.suggestions ?? []).filter(
-              (s) => !dismissedKeys[`${msg.id}:${s.field}`],
-            );
-            const unappliedCount = visibleSuggestions.filter((s) => !appliedKeys[`${msg.id}:${s.field}`]).length;
-
-            return (
-              <div key={msg.id} className="flex items-start space-x-2">
-                {msg.role === "bot" ? (
-                  <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-500">
-                    <span className="text-xs text-white">🤖</span>
+                    <span 
+                      className="text-white text-xs"
+                      style={{
+                        WebkitFontSmoothing: "antialiased",
+                        MozOsxFontSmoothing: "grayscale",
+                        color: "#ffffff",
+                      }}
+                    >
+                      🤖
+                    </span>
                   </div>
-                ) : null}
+                )}
 
                 <div
-                  className={`max-w-[85%] rounded-xl p-2.5 shadow-sm ${
-                    msg.role === "bot"
-                      ? "rounded-tl-none bg-white text-gray-900"
-                      : "ml-auto rounded-tr-none bg-blue-500 text-white"
+                  className={`rounded-lg p-2 shadow-sm max-w-[80%] ${
+                    message.type === "bot"
+                      ? "bg-white rounded-tl-none"
+                      : "bg-blue-500 text-white rounded-tr-none ml-auto"
                   }`}
+                  style={{
+                    backgroundColor: message.type === "bot" ? "#ffffff" : "#3b82f6",
+                    color: message.type === "bot" ? "#111827" : "#ffffff",
+                    WebkitFontSmoothing: "antialiased",
+                    MozOsxFontSmoothing: "grayscale",
+                    textRendering: "optimizeLegibility",
+                  }}
                 >
-                  <p className="whitespace-pre-line text-xs leading-relaxed">{msg.content}</p>
-
-                  {msg.usedWebsite ? (
-                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-                      <Globe2 className="h-3 w-3" /> Leyó tu web
-                    </span>
-                  ) : null}
-
-                  {msg.promptFieldChoice ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isGenerating}
-                        onClick={() =>
-                          void runAssistant({
-                            mode: "improve_field",
-                            targetField: msg.promptFieldChoice!.field,
-                            userVisiblePrompt: `Generar rápido: ${msg.promptFieldChoice!.label}`,
-                            instruction: `Generá de forma rápida una propuesta clara y atractiva para el campo "${msg.promptFieldChoice!.label}" usando los datos actuales del formulario.`,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
-                        style={{ backgroundColor: "#10b981" }}
-                      >
-                        <Zap className="h-3 w-3" />
-                        Generar rápido
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => inputRef.current?.focus()}
-                        className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
-                      >
-                        Escribir mi indicación abajo
-                      </button>
-                    </div>
-                  ) : null}
-
-                  {/* Botones iniciales estilo burbuja original */}
-                  {msg.showInitialButtons ? (
-                    <div className="mt-2.5 flex flex-col space-y-2">
-                      {currentStep === "basic" ? (
-                        <button
-                          type="button"
-                          onClick={handleQualificationDoubt}
-                          className="rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95"
-                          style={{ backgroundColor: "#f97316" }}
-                        >
-                          {t("dudas_califico") || "Tengo dudas si califico para TravelGrin"}
-                        </button>
-                      ) : null}
-
-                      <button
-                        type="button"
-                        disabled={isGenerating}
-                        onClick={() =>
-                          void runAssistant({
-                            mode: "review_all",
-                            targetField: "all",
-                            userVisiblePrompt:
-                              currentStep === "preview"
-                                ? "Revisá toda mi vista previa y sugerime mejoras"
-                                : "Mejorar y completar mi propuesta",
-                            instruction:
-                              "Revisá todos los campos cargados y proponé mejoras concretas listas para aplicar.",
-                          })
-                        }
-                        className="rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95 disabled:opacity-50"
-                        style={{ backgroundColor: "#10b981" }}
-                      >
-                        {currentStep === "preview"
-                          ? "Revisar y perfeccionar mi publicación"
-                          : isAdvancedStep
-                            ? "Mejorar mi publicación destacada"
-                            : t("mejorar_descripcion") || "Mejorar mi título y descripción"}
-                      </button>
-
-                      {website && website.trim() ? (
-                        <button
-                          type="button"
-                          disabled={isGenerating}
-                          onClick={() =>
-                            void runAssistant({
-                              mode: "from_website",
-                              targetField: "all",
-                              userVisiblePrompt: `Sugerir textos desde mi web (${website.trim()})`,
-                              instruction:
-                                "Leé la web del oferente y proponé textos claros y reales para los campos clave.",
-                            })
-                          }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-95 disabled:opacity-50"
-                          style={{ backgroundColor: "#0284c7" }}
-                        >
-                          <Globe2 className="h-3.5 w-3.5" />
-                          Sugerir desde mi web
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {/* Tarjetas de sugerencias aplicables con OK */}
-                  {visibleSuggestions.length > 0 ? (
-                    <div className="mt-2.5 space-y-2">
-                      {visibleSuggestions.map((s) => {
-                        const key = `${msg.id}:${s.field}`;
-                        const isApplied = Boolean(appliedKeys[key]);
-
-                        return (
-                          <div
-                            key={key}
-                            className={`rounded-xl border p-2.5 ${
-                              isApplied ? "border-emerald-200 bg-emerald-50/70" : "border-blue-100 bg-slate-50"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
-                                {s.label}
-                              </span>
-                              {isApplied ? (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  <Check className="h-3 w-3" /> Aplicado
-                                </span>
-                              ) : null}
-                            </div>
-
-                            <div className="mt-1.5 rounded-lg bg-white p-2 text-[11px] text-slate-800 border border-slate-100">
-                              {typeof s.value === "string" ? (
-                                <p className="whitespace-pre-line">{s.value}</p>
-                              ) : Array.isArray(s.value) && s.field === "howToStartSteps" ? (
-                                <ol className="space-y-1">
-                                  {(s.value as string[]).map((stepText, idx) => (
-                                    <li key={idx}>
-                                      <b>{idx + 1}.</b> {stepText}
-                                    </li>
-                                  ))}
-                                </ol>
-                              ) : Array.isArray(s.value) && s.field === "faqs" ? (
-                                <div className="space-y-1.5">
-                                  {(s.value as Array<{ question: string; answer: string }>).map((f, idx) => (
-                                    <div key={idx}>
-                                      <p className="font-semibold text-slate-900">{f.question}</p>
-                                      <p className="text-slate-600">{f.answer}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : null}
-                            </div>
-
-                            {!isApplied ? (
-                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => applySingleSuggestion(msg.id, s)}
-                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white transition hover:opacity-95"
-                                  style={{ backgroundColor: "#10b981" }}
-                                >
-                                  <Check className="h-3 w-3" />
-                                  Aplicar cambio
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isGenerating}
-                                  onClick={() =>
-                                    void runAssistant({
-                                      mode: "improve_field",
-                                      targetField: s.field,
-                                      userVisiblePrompt: `Dame otra opción para: ${s.label}`,
-                                      instruction: `Generá una alternativa diferente para "${s.label}".`,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white transition hover:opacity-95 disabled:opacity-50"
-                                  style={{ backgroundColor: "#f97316" }}
-                                >
-                                  <RefreshCw className="h-3 w-3" />
-                                  Otra opción
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDismissedKeys((prev) => ({ ...prev, [key]: true }))}
-                                  className="px-1.5 py-1 text-[10px] font-medium text-slate-400 hover:text-slate-600"
-                                >
-                                  Quitar
-                                </button>
-                              </div>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-
-                      {unappliedCount >= 2 ? (
-                        <button
-                          type="button"
-                          onClick={() => applyAllInMessage(msg.id, visibleSuggestions)}
-                          className="inline-flex w-full items-center justify-center gap-1 rounded-full py-1.5 text-[11px] font-semibold text-white transition hover:opacity-95"
-                          style={{ backgroundColor: "#10b981" }}
-                        >
-                          <CheckCheck className="h-3.5 w-3.5" />
-                          Aplicar todo ({unappliedCount})
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <span
-                    className={`mt-1 block text-[10px] ${
-                      msg.role === "bot" ? "text-gray-400" : "text-blue-100"
-                    }`}
+                  <p 
+                    className="text-xs whitespace-pre-line"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: message.type === "bot" ? "#111827" : "#ffffff",
+                      fontSize: "12px",
+                      lineHeight: "1.4",
+                    }}
                   >
-                    {msg.timestamp}
+                    {message.content}
+                  </p>
+
+                  {/* Botones iniciales */}
+                  {message.showInitialButtons && (
+                    <div className="flex flex-col space-y-2 mt-3">
+                      <button
+                        onClick={handleQualificationDubt}
+                        className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1.5 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#f97316",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("dudas_califico")}
+                      </button>
+                      <button
+                        onClick={handleDescriptionImprovement}
+                        className="bg-green-500 hover:bg-green-600 text-white px-3 py-1.5 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#10b981",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("mejorar_descripcion")}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Botones de experiencia */}
+                  {message.showExperienceButtons && (
+                    <div className="flex flex-row space-x-2 mt-3">
+                      <button
+                        onClick={() => handleExperience(true)}
+                        className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#10b981",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("si")}
+                      </button>
+                      <button
+                        onClick={() => handleExperience(false)}
+                        className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#ef4444",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("no")}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Botones de categoría */}
+                  {message.showCategoryButtons && (
+                    <div className="flex flex-row space-x-2 mt-3">
+                      <button
+                        onClick={() => handleCategoryResponse(true)}
+                        className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#10b981",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                         {t("si")}
+                      </button>
+                      <button
+                        onClick={() => handleCategoryResponse(false)}
+                        className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#ef4444",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                       {t("no")}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Botones de descripción */}
+                  {message.showDescriptionButtons && (
+                    <div className="flex flex-col space-y-2 mt-3">
+                      <button
+                        onClick={() => acceptDescription(message.draft || suggestedDescription)}
+                        disabled={isGenerating || (!message.draft && !suggestedDescription)}
+                        className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        style={{
+                          backgroundColor: "#10b981",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("aceptar_descripcion")}
+                      </button>
+                      <button
+                        onClick={generateAnother}
+                        className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
+                        disabled={isGenerating}
+                        style={{
+                          backgroundColor: "#f97316",
+                          color: "#ffffff",
+                          WebkitFontSmoothing: "antialiased",
+                          MozOsxFontSmoothing: "grayscale",
+                          fontSize: "12px",
+                          fontWeight: "500",
+                        }}
+                      >
+                        {t("dame_otra_opcion")}
+                      </button>
+                    </div>
+                  )}
+
+                  <span 
+                    className="text-xs text-gray-500 mt-1 block"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#6b7280",
+                      fontSize: "11px",
+                    }}
+                  >
+                    {message.timestamp}
                   </span>
                 </div>
               </div>
-            );
-          })}
+            ))}
 
-          {isGenerating ? (
-            <div className="flex items-start space-x-2">
-              <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-500">
-                <span className="text-xs text-white">🤖</span>
-              </div>
-              <div className="rounded-xl rounded-tl-none bg-white p-2.5 shadow-sm">
-                <p className="mb-1 text-xs text-gray-600">{t("pensando") || "Pensando..."}</p>
-                <div className="flex space-x-1">
-                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" />
-                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: "0.1s" }} />
-                  <div className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-400" style={{ animationDelay: "0.2s" }} />
+            {/* Typing indicator */}
+            {isGenerating && (
+              <div className="flex items-start space-x-2">
+                <div 
+                  className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0"
+                  style={{
+                    backgroundColor: "#3b82f6",
+                  }}
+                >
+                  <span 
+                    className="text-white text-xs"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#ffffff",
+                    }}
+                  >
+                    🤖
+                  </span>
+                </div>
+                <div 
+                  className="bg-white rounded-lg rounded-tl-none p-2 shadow-sm"
+                  style={{
+                    backgroundColor: "#ffffff",
+                  }}
+                >
+                  <p 
+                    className="text-xs text-gray-600 mb-1"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#4b5563",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {t("pensando")}
+                  </p>
+                  <div className="flex space-x-1">
+                    <div className="w-1 h-1 bg-gray-400 rounded-full animate-bounce"></div>
+                    <div
+                      className="w-1 h-1 bg-gray-400 rounded-full animate-bounce"
+                      style={{ animationDelay: "0.1s" }}
+                    ></div>
+                    <div
+                      className="w-1 h-1 bg-gray-400 rounded-full animate-bounce"
+                      style={{ animationDelay: "0.2s" }}
+                    ></div>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : null}
+            )}
 
-          <div ref={messagesEndRef} style={{ height: "1px" }} />
-        </div>
+            {/* Elemento invisible para hacer scroll al final */}
+            <div ref={messagesEndRef} style={{ height: '1px' }} />
+          </div>
 
-        {/* Input estilo chat */}
-        <form onSubmit={handleSubmitChat} className="flex-shrink-0 border-t border-gray-200 bg-white p-2.5 space-y-2">
-          {selectedField ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-blue-50 px-2.5 py-1.5 text-[11px]">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="font-semibold text-blue-800 truncate">Campo: {selectedField.label}</span>
+          {/* Input de descripción cuando corresponde */}
+          {showDescriptionInput && (
+            <div 
+              className="flex-shrink-0 p-3 bg-white border-t border-gray-200 rounded-b-2xl"
+              style={{
+                backgroundColor: "#ffffff",
+                borderTopColor: "#e5e7eb",
+              }}
+            >
+              <p className="mb-2 text-[11px] text-slate-500">{locale === "en" ? "Do not share passwords or sensitive personal information." : locale === "pt" ? "Não compartilhe senhas ou dados pessoais sensíveis." : locale === "it" ? "Non condividere password o dati personali sensibili." : "No compartas contraseñas ni datos personales sensibles."}</p>
+              <div className="flex items-center space-x-2">
+                <div className="flex-1 relative">
+                  <input
+                    type="text"
+                    maxLength={1500}
+                    value={userInput}
+                    onChange={(e) => setUserInput(e.target.value)}
+                    onKeyPress={handleKeyPress}
+                    placeholder={locale === "es" ? "Pregunta o describe tu servicio..." : t("describe_servicio")}
+                    disabled={isGenerating}
+                    className="w-full px-3 py-1.5 text-xs border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100"
+                    style={{
+                      WebkitFontSmoothing: "antialiased",
+                      MozOsxFontSmoothing: "grayscale",
+                      color: "#111827",
+                      backgroundColor: "#ffffff",
+                      borderColor: "#d1d5db",
+                      fontSize: "12px",
+                      textRendering: "optimizeLegibility",
+                    }}
+                  />
+                </div>
+
                 <button
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() =>
-                    void runAssistant({
-                      mode: "improve_field",
-                      targetField: selectedField.field,
-                      userVisiblePrompt: `Generar rápido: ${selectedField.label}`,
-                      instruction: `Generá una propuesta clara y atractiva para "${selectedField.label}".`,
-                    })
-                  }
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                  onClick={sendDescriptionMessage}
+                  disabled={isGenerating || !userInput.trim()}
+                  className="bg-blue-500 hover:bg-blue-600 text-white rounded-full p-1.5 transition-colors duration-200 flex-shrink-0 disabled:bg-gray-400"
+                  style={{
+                    backgroundColor: isGenerating || !userInput.trim() ? "#9ca3af" : "#3b82f6",
+                    color: "#ffffff",
+                  }}
                 >
-                  <Zap className="h-2.5 w-2.5" /> Rápido
+                  <svg
+                    className="w-3 h-3"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"
+                    />
+                  </svg>
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedField(null)}
-                title="Quitar filtro de campo (chat libre)"
-                className="shrink-0 rounded-full p-0.5 text-blue-600 hover:bg-blue-100"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
             </div>
-          ) : null}
-          <div className="flex items-center space-x-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={userInput}
-              onChange={(e) => setUserInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSubmitChat();
-                }
-              }}
-              disabled={isGenerating}
-              placeholder={
-                selectedField
-                  ? `Escribí tu indicación para "${selectedField.label}"...`
-                  : "Escribime qué querés mejorar o consultar..."
-              }
-              className="flex-1 rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:bg-gray-100"
-            />
-            <button
-              type="submit"
-              disabled={isGenerating || !userInput.trim()}
-              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-white transition disabled:bg-gray-300"
-              style={{ backgroundColor: isGenerating || !userInput.trim() ? "#9ca3af" : "#2563eb" }}
-            >
-              <Send className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </form>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 
-  return typeof document !== "undefined" ? createPortal(chatWidget, document.body) : null;
+  return createPortal(modalAIContent, document.body);
 }

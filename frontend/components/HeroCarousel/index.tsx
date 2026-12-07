@@ -266,7 +266,7 @@ export default function HeroCarousel() {
                   {liveCounts ? (
                     <>
                       {t("hero_counter_prefix")}{" "}
-                      <strong className="font-bold text-[#15A4AE]">+{liveCounts.opportunities.toLocaleString("es-AR")}</strong>{" "}
+                      <strong className="font-bold text-[#15A4AE]">{t("hero_counter_prefix") === "Conecta con más de" ? "" : "+"}{liveCounts.opportunities.toLocaleString("es-AR")}</strong>{" "}
                       {t("hero_counter_opportunities")} {t("hero_counter_and")}{" "}
                       <strong className="font-bold text-[#273166]">+{liveCounts.prestaciones.toLocaleString("es-AR")}</strong>{" "}
                       {t("hero_counter_prestaciones")}
