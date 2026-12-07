@@ -2495,6 +2495,10 @@ export default function ModalOferente({
       try {
         preparedPaymentTab?.close();
       } catch {}
+      // A failed submission may have consumed the challenge token. Obtain a
+      // fresh verification before allowing another attempt.
+      setTurnstileToken("");
+      setTurnstileResetKey((value) => value + 1);
       if (isPaidPlan) {
         const detail = error instanceof Error && error.message && error.message !== "payment_checkout_failed"
           ? error.message
@@ -2707,12 +2711,6 @@ export default function ModalOferente({
           {mt("oferente_aceptar_terminos")}
         </Link>
       </label>
-
-      <TurnstileWidget
-        resetKey={turnstileResetKey}
-        onTokenChange={setTurnstileToken}
-        className="rounded-2xl border border-[#BFEAF3] bg-white/80 p-2 shadow-sm"
-      />
 
       <div className={`mx-auto grid w-full gap-4 ${planCardsGridClass}`}>
         {visiblePlanSet.has("basic_free") ? (
@@ -3030,6 +3028,11 @@ export default function ModalOferente({
               </div>
             ) : null}
             {step === "basic" ? basicStep : featuredStep}
+            <TurnstileWidget
+              resetKey={turnstileResetKey}
+              onTokenChange={setTurnstileToken}
+              className="rounded-2xl border border-[#BFEAF3] bg-white/80 p-2 shadow-sm"
+            />
             <div className="flex items-center justify-center gap-2 text-xs text-slate-600">
               <Globe2 className="h-4 w-4" />
               {mt("oferente_datos_seguros")}
