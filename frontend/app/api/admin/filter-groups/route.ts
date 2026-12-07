@@ -1,43 +1,12 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/app/lib/prisma";
-import { requireAdmin } from "@/app/api/_lib/guard";
+import { type NextRequest } from "next/server";
+import { proxyAdminRequest } from "@/app/api/_lib/proxyAdminRequest";
 
-export async function GET() {
-  const { error } = await requireAdmin();
-  if (error) return error;
+export const dynamic = "force-dynamic";
 
-  const groups = await prisma.filterGroup.findMany({
-    orderBy: { order: "asc" },
-    include: {
-      options: { orderBy: [{ order: "asc" }, { label: "asc" }] },
-    },
-  });
-  return NextResponse.json(groups);
+export async function GET(request: NextRequest) {
+  return proxyAdminRequest(request, ["filter-groups"]);
 }
 
-export async function POST(req: Request) {
-  const { error } = await requireAdmin();
-  if (error) return error;
-
-  const body = (await req.json().catch(() => ({}))) as Partial<{
-    key: string;
-    label: string;
-    type: "multi" | "single" | "range";
-    order: number;
-  }>;
-
-  if (!body.key || !body.label || !body.type) {
-    return NextResponse.json({ error: "key, label and type are required" }, { status: 400 });
-  }
-
-  const created = await prisma.filterGroup.create({
-    data: {
-      key: body.key,
-      label: body.label,
-      type: body.type,
-      order: body.order ?? 0,
-    },
-  });
-
-  return NextResponse.json(created, { status: 201 });
+export async function POST(request: NextRequest) {
+  return proxyAdminRequest(request, ["filter-groups"]);
 }

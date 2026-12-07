@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { adminBackendProxySegment, adminBackendRoutes } from "./app/api/_lib/adminBackendRoutes";
+import { adminBackendProxySegment } from "./app/api/_lib/adminBackendRoutes";
 
 const apiProxyTarget = process.env.NEXT_API_PROXY_TARGET?.replace(/\/$/, "");
 const isProd = process.env.NODE_ENV === "production";
@@ -63,11 +63,7 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return {
-      // The backend owns these routes and the production database connection.
-      beforeFiles: adminBackendRoutes.map((route) => ({
-        source: `/api/admin/${route}`,
-        destination: `/api/${adminBackendProxySegment}/${route}`,
-      })),
+      // Admin route handlers forward explicitly to the backend.
       afterFiles: apiProxyTarget
         ? [{
             source: `/api/:path((?!${adminBackendProxySegment}(?:/|$)).*)?`,
