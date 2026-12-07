@@ -1,13 +1,13 @@
 // frontend/app/api/generate-description/route.ts
 import { NextResponse } from "next/server";
-import { getBackendApiUrl, missingBackendResponse } from "@/app/api/admin/auth/_lib/backend";
+import { getBackendApiUrl } from "@/app/api/admin/auth/_lib/backend";
 
-export const maxDuration = 45;
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const backendApiUrl = getBackendApiUrl();
-  if (!backendApiUrl) return missingBackendResponse();
+  if (!backendApiUrl) return NextResponse.json({ code: "ASSISTANT_PROXY_NOT_CONFIGURED", error: "Assistant unavailable." }, { status: 503 });
 
   try {
     const upstreamHeaders = new Headers();
@@ -23,14 +23,28 @@ export async function POST(req: Request) {
       headers: upstreamHeaders,
       body,
       cache: "no-store",
+      signal: AbortSignal.timeout(50000),
+      redirect: "error",
     });
 
-    const data = await response.json().catch(() => ({}));
-    return NextResponse.json(data, { status: response.status });
+    const data = await response.json().catch(() => null);
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    const retryAfter = response.headers.get("Retry-After");
+    if (retryAfter) headers.set("Retry-After", retryAfter);
+    if (!data || typeof data !== "object") {
+      return NextResponse.json({ code: "ASSISTANT_UPSTREAM_RESPONSE", error: "Assistant unavailable." }, { status: response.ok ? 502 : response.status, headers });
+    }
+    if (!response.ok) {
+      const code = typeof data.code === "string" && /^ASSISTANT_[A-Z_]+$/.test(data.code) ? data.code : "ASSISTANT_UPSTREAM_ERROR";
+      return NextResponse.json({ code, error: "Assistant unavailable." }, { status: response.status, headers });
+    }
+    return NextResponse.json(data, { status: response.status, headers });
   } catch (error) {
+    const timedOut = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
+    console.warn("[assistant-proxy]", timedOut ? "timeout" : "upstream_error");
     return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "Error al comunicarse con el asistente IA" },
-      { status: 500 },
+      { code: timedOut ? "ASSISTANT_UPSTREAM_TIMEOUT" : "ASSISTANT_UPSTREAM_ERROR", error: "Assistant unavailable." },
+      { status: timedOut ? 504 : 502 },
     );
   }
 }
