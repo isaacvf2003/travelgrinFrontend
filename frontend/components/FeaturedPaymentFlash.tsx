@@ -81,6 +81,10 @@ export default function FeaturedPaymentFlash() {
     };
 
     const reconcile = async () => {
+      if (status === "upgrade_one_time" || status === "upgrade_monthly") {
+        showToastForStatus(status);
+        return;
+      }
       let resolvedStatus = "check";
       if (serviceId) {
         try {

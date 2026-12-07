@@ -12,6 +12,8 @@ const routes = [
   "provider-portal/submissions/:id",
   "provider-portal/verify",
   "payments/checkout",
+  "payments/featured/checkout",
+  "payments/featured/return",
   "payments/featured/recurring",
   "payments/webhook",
   "payments/test-dlocal",

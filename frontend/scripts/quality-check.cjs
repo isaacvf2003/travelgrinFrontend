@@ -101,7 +101,21 @@ function load(file) {
     global.fetch = async () => { pages++; return Response.json({ totalPages: 3, items: [{ id: String(pages), title: 'Estudiar', updatedAt: '2026-01-01' }] }); };
     const entries = await sitemap(); assert.equal(pages, 3);
     assert.equal(entries.filter(e => e.url.includes('/publicacion/')).length, 3);
-    assert.ok(entries.every(e => new URL(e.url).origin === 'https://www.travelgrin.com'));
+    const expectedOrigin = new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').origin;
+    assert.ok(entries.every(e => new URL(e.url).origin === expectedOrigin));
   }
-  console.log('PASS: admin sessions, OTP isolation, allowlist, private fields, visibility, media path safety and sitemap/media regression checks');
+  // Proxy header/cookie forwarding & admin route allowlist regression checks
+  const adminRoutes = load('app/api/_lib/adminBackendRoutes');
+  assert.equal(adminRoutes.getAdminBackendPath(['scraper-settings']), 'admin/scraper-settings');
+  assert.equal(adminRoutes.getAdminBackendPath(['travel-service-payments', 'refund']), 'admin/travel-service-payments/refund');
+  const catchAllProxySrc = fs.readFileSync(path.join(root, 'app/api/[...path]/route.ts'), 'utf8');
+  assert.ok(catchAllProxySrc.includes('getSetCookie()'), 'Catch-all proxy must forward every Set-Cookie header individually');
+  assert.ok(catchAllProxySrc.includes('"content-length"'), 'Catch-all proxy must strip upstream content-length after decompression');
+  const featuredCheckoutProxySrc = fs.readFileSync(path.join(root, 'app/api/payments/featured/checkout/route.ts'), 'utf8');
+  const featuredReturnProxySrc = fs.readFileSync(path.join(root, 'app/api/payments/featured/return/route.ts'), 'utf8');
+  assert.ok(featuredCheckoutProxySrc.includes('proxyServiceRequest'), 'Featured checkout route must use proxyServiceRequest');
+  assert.ok(!featuredCheckoutProxySrc.includes('backendApiUrl'), 'Featured checkout route must not leak backendApiUrl via GET');
+  assert.ok(featuredReturnProxySrc.includes('proxyServiceRequest'), 'Featured return route must use proxyServiceRequest');
+
+  console.log('PASS: admin sessions, OTP isolation, allowlist, private fields, visibility, proxy cookies, media path safety and sitemap/media regression checks');
 })().catch(error => { console.error(error); process.exitCode = 1; });

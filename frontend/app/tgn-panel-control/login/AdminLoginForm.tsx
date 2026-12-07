@@ -93,6 +93,8 @@ export default function AdminLoginForm({ nextPath, defaultEmail }: AdminLoginFor
       window.location.assign(destination);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "No se pudo iniciar sesion. Intenta nuevamente.";
+      setTurnstileToken("");
+      setTurnstileResetKey((value) => value + 1);
       setError(msg);
     } finally {
       submittingRef.current = false;

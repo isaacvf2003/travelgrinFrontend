@@ -1648,7 +1648,7 @@ export default function ModalOferente({
         setMonthlyPlanPricing(nextMonthly);
         const currentPlanPricing = selectedPlan === "monthly" ? nextMonthly : nextFeatured120;
         setPromoValidation((prev) => {
-          const hasCustomPrice = prev.customPrice !== null && prev.customPrice !== undefined && Number(prev.customPrice) > 0;
+          const hasCustomPrice = prev.customPrice !== null && prev.customPrice !== undefined && Number(prev.customPrice) >= 0;
           const original = hasCustomPrice
             ? Number(prev.customPrice)
             : (currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null);
@@ -2281,7 +2281,7 @@ export default function ModalOferente({
       priceNegotiable,
       pricePeriod,
       promoCode: activePromo.code || promoCode,
-      planAmount: isPaidPlan ? (isPromoValid && typeof activePromo.customPrice === "number" && activePromo.customPrice > 0 ? activePromo.customPrice : effectivePlanAmount) : 0,
+      planAmount: isPaidPlan ? (isPromoValid && typeof activePromo.customPrice === "number" && activePromo.customPrice >= 0 ? activePromo.customPrice : effectivePlanAmount) : 0,
       planCurrency: isPaidPlan ? currentPlanPricing.currency : "USD",
       discountedPlanAmount: isPaidPlan ? discountedPlanAmount : 0,
       planDurationDays: effectivePlanDurationDays,

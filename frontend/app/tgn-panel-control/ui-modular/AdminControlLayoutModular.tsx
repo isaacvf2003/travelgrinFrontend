@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FileText,
   LayoutDashboard,
+  LogOut,
   Menu,
   MessageSquareMore,
   Tag,
@@ -41,6 +42,19 @@ export default function AdminControlLayoutModular({
   basePath = "/tgn-panel-control",
 }: AdminControlLayoutModularProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/admin/auth/logout", { method: "POST" });
+    } catch {
+      // ignore network errors and force redirect to login
+    } finally {
+      window.location.assign(`${basePath}/login`);
+    }
+  };
 
   const currentTitle = useMemo(() => {
     return navItems.find((item) => item.section === activeSection)?.label ?? "Panel";
@@ -72,7 +86,7 @@ export default function AdminControlLayoutModular({
 
       <aside
         className={`
-          fixed top-0 left-0 h-full bg-white border-r border-slate-100 shadow-sm z-40 transition-transform duration-300
+          fixed top-0 left-0 flex h-full flex-col bg-white border-r border-slate-100 shadow-sm z-40 transition-transform duration-300
           w-[220px]
           ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
           lg:translate-x-0
@@ -94,7 +108,7 @@ export default function AdminControlLayoutModular({
           </div>
         </div>
 
-        <nav className="space-y-0.5 px-3 py-4">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.section === activeSection;
@@ -128,6 +142,18 @@ export default function AdminControlLayoutModular({
             );
           })}
         </nav>
+
+        <div className="border-t border-slate-100 p-3">
+          <button
+            type="button"
+            onClick={() => { void handleLogout(); }}
+            disabled={loggingOut}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition-all hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
+          >
+            <LogOut className="h-4 w-4 flex-shrink-0" />
+            <span className="flex-1 text-left">{loggingOut ? "Cerrando..." : "Cerrar sesión"}</span>
+          </button>
+        </div>
       </aside>
 
       {sidebarOpen ? (

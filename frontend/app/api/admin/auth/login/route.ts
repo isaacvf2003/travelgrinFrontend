@@ -19,7 +19,7 @@ type LoginResponse = {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const forwarded = await forwardJson("/api/admin/auth/login", body);
+    const forwarded = await forwardJson("/api/admin/auth/login", body, req);
     if (forwarded instanceof NextResponse) return forwarded;
 
     const { response, data } = forwarded as { response: Response; data: LoginResponse };

@@ -18,7 +18,8 @@ export async function proxyAdminRequest(request: NextRequest, segments: string[]
     });
     if (!response) return missingBackendResponse();
     const outgoing = new Headers(response.headers);
-    for (const key of ["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"]) outgoing.delete(key);
+    for (const key of ["content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive", "set-cookie"]) outgoing.delete(key);
+    for (const cookie of response.headers.getSetCookie()) outgoing.append("Set-Cookie", cookie);
     outgoing.set("Cache-Control", "no-store");
     if (response.ok && !["GET", "HEAD", "OPTIONS"].includes(method)) {
       try {

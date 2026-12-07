@@ -17,7 +17,7 @@ type VerifyOtpResponse = {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const forwarded = await forwardJson("/api/admin/auth/verify-otp", body);
+    const forwarded = await forwardJson("/api/admin/auth/verify-otp", body, req);
     if (forwarded instanceof NextResponse) return forwarded;
 
     const { response, data } = forwarded as { response: Response; data: VerifyOtpResponse };

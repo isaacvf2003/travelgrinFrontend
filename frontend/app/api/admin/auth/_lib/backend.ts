@@ -15,13 +15,21 @@ export function missingBackendResponse() {
   );
 }
 
-export async function forwardJson(path: string, body: unknown) {
+export async function forwardJson(path: string, body: unknown, req?: Request) {
   const backendApiUrl = getBackendApiUrl();
   if (!backendApiUrl) return missingBackendResponse();
 
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (req) {
+    for (const key of ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip", "user-agent"]) {
+      const value = req.headers.get(key);
+      if (value) headers[key] = value;
+    }
+  }
+
   const response = await fetch(`${backendApiUrl}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(body),
     cache: "no-store",
   });

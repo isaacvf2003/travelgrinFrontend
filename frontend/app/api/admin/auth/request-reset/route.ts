@@ -4,7 +4,7 @@ import { forwardJson } from "../_lib/backend";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const forwarded = await forwardJson("/api/admin/auth/request-reset", body);
+    const forwarded = await forwardJson("/api/admin/auth/request-reset", body, req);
     if (forwarded instanceof NextResponse) return forwarded;
     const { response, data } = forwarded;
     return NextResponse.json(data, { status: response.status });
