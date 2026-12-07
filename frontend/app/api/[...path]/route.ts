@@ -7,6 +7,19 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
+const HOP_BY_HOP_HEADERS = [
+  "host",
+  "connection",
+  "content-length",
+  "transfer-encoding",
+  "keep-alive",
+  "upgrade",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+];
+
 async function proxy(request: NextRequest, context: RouteContext) {
   const { path } = await context.params;
   const requestPath = path[0] === adminBackendProxySegment
@@ -16,29 +29,40 @@ async function proxy(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ ok: false, error: "Ruta no encontrada." }, { status: 404 });
   }
   const search = request.nextUrl.search || "";
+  const method = request.method.toUpperCase();
   const upstreamHeaders = new Headers(request.headers);
-  upstreamHeaders.delete("host");
-  upstreamHeaders.delete("connection");
-  upstreamHeaders.delete("content-length");
-  const backendResponse = await forwardApiRequest(`/api/${requestPath}${search}`, {
-    method: request.method,
-    headers: upstreamHeaders,
-    body: request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer(),
-    redirect: "manual",
-  });
+  for (const key of HOP_BY_HOP_HEADERS) upstreamHeaders.delete(key);
+
+  let backendResponse: Response | null;
+  try {
+    backendResponse = await forwardApiRequest(`/api/${requestPath}${search}`, {
+      method,
+      headers: upstreamHeaders,
+      body: method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer(),
+      redirect: "manual",
+    });
+  } catch (error) {
+    console.error("[api-proxy] Upstream request failed", requestPath, error instanceof Error ? error.name : "unknown");
+    return NextResponse.json({ ok: false, error: "No se pudo conectar con el backend." }, { status: 502 });
+  }
 
   if (!backendResponse) return missingBackendResponse();
 
-  const headers = new Headers();
-  backendResponse.headers.forEach((value, key) => {
-    if (key.toLowerCase() === "content-encoding") return;
-    headers.set(key, value);
-  });
+  const headers = new Headers(backendResponse.headers);
+  for (const key of [...HOP_BY_HOP_HEADERS, "content-encoding", "set-cookie"]) {
+    headers.delete(key);
+  }
+  // Preserve every Set-Cookie header individually (e.g. signed checkout cookies).
+  for (const cookie of backendResponse.headers.getSetCookie()) {
+    headers.append("Set-Cookie", cookie);
+  }
 
-  const body = await backendResponse.arrayBuffer();
+  const body =
+    [204, 205, 304].includes(backendResponse.status) || method === "HEAD"
+      ? null
+      : await backendResponse.arrayBuffer();
 
   if (backendResponse.status >= 200 && backendResponse.status < 300) {
-    const method = request.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
       const lowerPath = requestPath.toLowerCase();
       try {
