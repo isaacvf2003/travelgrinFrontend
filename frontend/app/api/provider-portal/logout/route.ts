@@ -1,24 +1,9 @@
-import { NextResponse } from "next/server";
-import { ensureSameOriginRequest } from "@/app/api/_lib/auth";
-import { getProviderPortalCookieName, getProviderPortalCookieOptions } from "@/app/api/_lib/providerPortal";
+import { type NextRequest } from "next/server";
+import { proxyServiceRequest } from "@/app/api/_lib/proxyServiceRequest";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function POST() {
-  try {
-    await ensureSameOriginRequest();
-    const response = NextResponse.json({ ok: true });
-    response.cookies.set(getProviderPortalCookieName(), "", {
-      ...getProviderPortalCookieOptions(),
-      maxAge: 0,
-      expires: new Date(0),
-    });
-    return response;
-  } catch (error) {
-    return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "unknown" },
-      { status: 500 },
-    );
-  }
+export async function POST(request: NextRequest) {
+  return proxyServiceRequest(request, ["provider-portal", "logout"]);
 }

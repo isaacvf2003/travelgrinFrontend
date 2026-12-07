@@ -1,30 +1,9 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/app/lib/prisma";
-import { getAdminFromCookie } from "@/app/api/_lib/auth";
-import { z } from "zod";
+import { type NextRequest } from "next/server";
+import { proxyServiceRequest } from "@/app/api/_lib/proxyServiceRequest";
 
-const Body = z.object({
-  publicationId: z.string().min(1),
-  provider: z.enum(["mercadopago", "dlocalgo"]).default("mercadopago"),
-  amount: z.string().optional(),
-  currency: z.string().optional(),
-});
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-export async function POST(req: Request) {
-  const admin = await getAdminFromCookie();
-  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const body = Body.parse(await req.json());
-
-  const payment = await prisma.publicationPayment.create({
-    data: {
-      publicationId: body.publicationId,
-      provider: body.provider,
-      status: "pending",
-      amount: body.amount,
-      currency: body.currency,
-    },
-  });
-
-  return NextResponse.json({ ok: true, paymentId: payment.id, redirectUrl: null });
+export async function POST(request: NextRequest) {
+  return proxyServiceRequest(request, ["payments", "checkout"]);
 }

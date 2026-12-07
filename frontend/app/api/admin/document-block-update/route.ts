@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/app/api/_lib/guard";
+import { ensureSameOriginRequest } from "@/app/api/_lib/auth";
 import { parseUploadedDocument, filterDocumentForContext, type ParsedDocumentResult } from "@/app/lib/documentParser";
 import { runDocumentBlockAgent, type PublicationContextForBlockUpdate } from "@/app/lib/aiDocumentBlockAgent";
 
@@ -16,6 +18,13 @@ interface UpdateRequestItem {
 }
 
 export async function POST(req: NextRequest) {
+  const { error } = await requireAdmin();
+  if (error) return error;
+  try {
+    await ensureSameOriginRequest();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Origen no autorizado." }, { status: 403 });
+  }
   try {
     const contentType = req.headers.get("content-type") || "";
     let targetBlockTitle = "";

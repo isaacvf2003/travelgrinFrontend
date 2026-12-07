@@ -1,55 +1,9 @@
-import { NextResponse } from "next/server";
-import {
-  verifyMfaVerifyToken,
-  verifyTOTP,
-  getProviderMfaSecret,
-} from "@/app/api/_lib/providerMfa";
-import {
-  getProviderPortalCookieName,
-  getProviderPortalCookieOptions,
-  verifyProviderPortalResumeToken,
-  signProviderPortalSession,
-} from "@/app/api/_lib/providerPortal";
+import { type NextRequest } from "next/server";
+import { proxyServiceRequest } from "@/app/api/_lib/proxyServiceRequest";
 
-export async function POST(req: Request) {
-  try {
-    const { mfaToken, code } = await req.json();
-    if (!mfaToken || !code) {
-      return NextResponse.json({ ok: false, error: "Datos incompletos" }, { status: 400 });
-    }
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-    const payload = verifyMfaVerifyToken(mfaToken);
-    if (!payload) {
-      return NextResponse.json({ ok: false, error: "Token de verificación inválido o vencido." }, { status: 400 });
-    }
-
-    const mfaSecret = await getProviderMfaSecret(payload.email);
-    if (!mfaSecret) {
-      return NextResponse.json({ ok: false, error: "No se configuró doble factor para esta cuenta." }, { status: 400 });
-    }
-
-    const cleanedCode = String(code).trim().replace(/\s/g, "");
-    const isValid = verifyTOTP(cleanedCode, mfaSecret);
-    if (!isValid) {
-      return NextResponse.json({ ok: false, error: "Código de verificación incorrecto. Intenta de nuevo." }, { status: 400 });
-    }
-
-    let portalParams = "portal_status=ok";
-    if (payload.resumeToken) {
-      const resumePayload = verifyProviderPortalResumeToken(payload.resumeToken);
-      if (resumePayload && resumePayload.email === payload.email) {
-        portalParams += `&portal_action=resume_submission&submission_id=${resumePayload.submissionId}`;
-      }
-    }
-
-    const response = NextResponse.json({ ok: true, redirectParams: portalParams });
-    response.cookies.set(getProviderPortalCookieName(), signProviderPortalSession(payload.email), {
-      ...getProviderPortalCookieOptions(),
-      maxAge: 60 * 60 * 24 * 15,
-    });
-    return response;
-  } catch (error) {
-    console.error("[MFA Verify] Error:", error);
-    return NextResponse.json({ ok: false, error: "Error en el servidor al verificar MFA" }, { status: 500 });
-  }
+export async function POST(request: NextRequest) {
+  return proxyServiceRequest(request, ["provider-portal", "mfa", "verify"]);
 }
