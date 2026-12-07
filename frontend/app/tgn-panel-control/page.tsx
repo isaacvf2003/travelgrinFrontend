@@ -1,5 +1,5 @@
-import AdminPanel from "./ui/AdminPanel";
-import AdminControlLayout, { type AdminSection } from "./ui/AdminControlLayout";
+import AdminPanel from "./ui-modular/AdminPanelModular";
+import AdminControlLayout, { type AdminSection } from "./ui-modular/AdminControlLayoutModular";
 import { getAdminFromCookie } from "@/app/api/_lib/auth";
 import { redirect } from "next/navigation";
 
