@@ -2169,7 +2169,7 @@ export default function UsersSection() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-slate-900">Códigos promocionales</p>
-            <p className="text-xs text-slate-500">Se aplican al plan mensual de publicación destacada.</p>
+            <p className="text-xs text-slate-500">Se aplican a publicaciones destacadas de pago único.</p>
           </div>
           <button type="button" onClick={generateRandomPromoCode} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             Generar aleatorio

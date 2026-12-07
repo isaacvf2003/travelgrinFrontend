@@ -956,54 +956,8 @@ export default function PublicationInspectEditModal({
       let effectiveExtraDescriptions = extraDescriptions;
       let effectiveSocialLinksDetailed = socialLinksDetailed;
 
-      // Detect Spanish text edits so changed fields get re-translated cleanly
-      const normWritten = (val: unknown) => String(val ?? "").replace(/\s+/g, " ").trim();
-      const snap = editSnapshotRef.current;
+      // Keep existing translations, including manually edited text. Only fill missing languages.
       let shouldAutoTranslate = false;
-
-      if (snap) {
-        const titleChanged = normWritten(titleEs) !== snap.titleEs;
-        const descChanged = normWritten(descEs) !== snap.descriptionEs;
-        const provChanged = normWritten(effectiveProviderInfoI18n?.es) !== snap.providerInfoEs;
-        const curExtras = effectiveExtraDescriptions.map((b) => ({
-          titleEs: normWritten(b.titleI18n?.es || b.title),
-          bodyEs: normWritten(b.bodyI18n?.es || b.body),
-        }));
-        const extraChanged = JSON.stringify(curExtras) !== JSON.stringify(snap.extraBlocks);
-        const curSocials = effectiveSocialLinksDetailed.map((l) => normWritten(l.labelI18n?.es || l.label));
-        const socialChanged = JSON.stringify(curSocials) !== JSON.stringify(snap.socialLabels);
-
-        if (titleChanged || descChanged || provChanged || extraChanged || socialChanged) {
-          shouldAutoTranslate = true;
-          if (titleChanged) effectiveTitleI18n = { es: titleEs };
-          if (descChanged) effectiveDescI18n = { es: descEs };
-          if (provChanged) effectiveProviderInfoI18n = { es: String(effectiveProviderInfoI18n?.es ?? "").trim() };
-          if (extraChanged) {
-            effectiveExtraDescriptions = effectiveExtraDescriptions.map((block, idx) => {
-              const prevBlock = snap.extraBlocks[idx];
-              const curT = normWritten(block.titleI18n?.es || block.title);
-              const curB = normWritten(block.bodyI18n?.es || block.body);
-              const tChanged = !prevBlock || curT !== prevBlock.titleEs;
-              const bChanged = !prevBlock || curB !== prevBlock.bodyEs;
-              return {
-                ...block,
-                titleI18n: tChanged ? { es: block.titleI18n?.es || block.title || "" } : block.titleI18n,
-                bodyI18n: bChanged ? { es: block.bodyI18n?.es || block.body || "" } : block.bodyI18n,
-              };
-            });
-          }
-          if (socialChanged) {
-            effectiveSocialLinksDetailed = effectiveSocialLinksDetailed.map((link, idx) => {
-              const curL = normWritten(link.labelI18n?.es || link.label);
-              const prevL = snap.socialLabels[idx];
-              if (prevL === undefined || curL !== prevL) {
-                return { ...link, labelI18n: curL ? { es: link.labelI18n?.es || link.label } : undefined };
-              }
-              return link;
-            });
-          }
-        }
-      }
 
       // Also always check if ANY EN/PT/IT translation is missing even if ES didn't change
       if (

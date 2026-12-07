@@ -25,6 +25,7 @@
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": [
     "node_modules",
+    "panel de control",
     "app/buscar/_components/ModalDemandante",
     "app/buscar/_components/SelectCountryModal",
     "app/buscar/_components/SearchDestination",
