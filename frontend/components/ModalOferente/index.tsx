@@ -2372,7 +2372,12 @@ export default function ModalOferente({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        if (isPaidPlan && (data?.errorCode || data?.reason)) {
+        const errCode = String(data?.errorCode ?? "");
+        const errReason = String(data?.reason ?? "");
+        const isPromoError =
+          errCode.startsWith("promo_") ||
+          ["invalid", "partner_only", "expired", "max_uses_reached", "already_used_by_user", "inactive", "empty_code"].includes(errReason);
+        if (isPaidPlan && isPromoError) {
           setPromoValidation((prev) => ({
             ...prev,
             applied: false,
@@ -2504,6 +2509,8 @@ export default function ModalOferente({
           ? error.message
           : undefined;
         setPaymentUi({ status: "error", messageKey: "oferente_pago_error", detail });
+        toast.error(detail || mt("oferente_pago_error"), { duration: 7000 });
+        modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       } else {
         toast.error(error instanceof Error && error.message ? error.message : (isPublicationChangeRequest ? mt("oferente_toast_cambios_error") : t("error_form")));
       }
