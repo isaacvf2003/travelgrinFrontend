@@ -1325,53 +1325,8 @@ export default function PublicationEditor({
         ? ((categories.find((child) => child.parentId === primaryRoot?.id && child.description === primaryChild)?.descriptionI18n as I18nRecord | null) || { es: primaryChild })
         : pSubcategoryI18n;
 
-    const normWritten = (val: unknown) => String(val ?? "").replace(/\s+/g, " ").trim();
-    const editSnapshot = editingId ? editTextSnapshotRef.current : null;
+    // Preserve existing translations and only fill missing languages.
     let shouldAutoTranslate = false;
-
-    if (editingId && editSnapshot) {
-      const titleChanged = normWritten(title) !== editSnapshot.titleEs;
-      const descChanged = normWritten(description) !== editSnapshot.descriptionEs;
-      const providerInfoChanged = normWritten(effectiveProviderInfoI18n?.es) !== editSnapshot.providerInfoEs;
-      const currentExtrasNorm = effectiveExtraDescriptions.map((b) => ({
-        titleEs: normWritten(b.titleI18n?.es || b.title),
-        bodyEs: normWritten(b.bodyI18n?.es || b.body),
-      }));
-      const extraChanged = JSON.stringify(currentExtrasNorm) !== JSON.stringify(editSnapshot.extraBlocks);
-      const currentSocialLabelsNorm = effectiveSocialLinksDetailed.map((l) => normWritten(l.labelI18n?.es || l.label));
-      const socialLabelsChanged = JSON.stringify(currentSocialLabelsNorm) !== JSON.stringify(editSnapshot.socialLabels);
-
-      if (titleChanged || descChanged || providerInfoChanged || extraChanged || socialLabelsChanged) {
-        shouldAutoTranslate = true;
-        if (titleChanged) effectiveTitleI18n = { es: title };
-        if (descChanged) effectiveDescI18n = { es: description };
-        if (providerInfoChanged) effectiveProviderInfoI18n = { es: String(effectiveProviderInfoI18n?.es ?? "").trim() };
-        if (extraChanged) {
-          effectiveExtraDescriptions = effectiveExtraDescriptions.map((block, idx) => {
-            const prevBlock = editSnapshot.extraBlocks[idx];
-            const curT = normWritten(block.titleI18n?.es || block.title);
-            const curB = normWritten(block.bodyI18n?.es || block.body);
-            const blockTitleChanged = !prevBlock || curT !== prevBlock.titleEs;
-            const blockBodyChanged = !prevBlock || curB !== prevBlock.bodyEs;
-            return {
-              ...block,
-              titleI18n: blockTitleChanged ? { es: block.titleI18n?.es || block.title || "" } : block.titleI18n,
-              bodyI18n: blockBodyChanged ? { es: block.bodyI18n?.es || block.body || "" } : block.bodyI18n,
-            };
-          });
-        }
-        if (socialLabelsChanged) {
-          effectiveSocialLinksDetailed = effectiveSocialLinksDetailed.map((link, idx) => {
-            const curL = normWritten(link.labelI18n?.es || link.label);
-            const prevL = editSnapshot.socialLabels[idx];
-            if (prevL === undefined || curL !== prevL) {
-              return { ...link, labelI18n: curL ? { es: link.labelI18n?.es || link.label } : undefined };
-            }
-            return link;
-          });
-        }
-      }
-    }
 
     // Siempre verificamos también si falta alguna traducción (EN, PT, IT) al guardar — tanto en nueva como en edición
     if (
