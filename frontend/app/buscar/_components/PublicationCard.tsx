@@ -1,8 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { publicationPath } from "@/app/lib/publicationSlug";
 import { Compass, Share2 } from "lucide-react";
@@ -14,10 +13,40 @@ import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText, type I18nRecord } from "@/app/lib/i18nContent";
 import { getDisplayPrice, type PriceOverride } from "@/app/lib/currency";
 
-function pickImage(p: Publication) {
-  const imgs = (p.images as any) ?? [];
-  if (Array.isArray(imgs) && imgs.length > 0) return String(imgs[0]);
-  return "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
+const FALLBACK_CARD_IMAGE = "https://i.ibb.co/VmrmGrx/sin-foto.jpg";
+
+function collectCardImages(p: Publication, preferredImage?: string | null): string[] {
+  const candidates: string[] = [];
+  const pushUrl = (raw: unknown) => {
+    const url = String(raw ?? "").trim();
+    if (!url || candidates.includes(url)) return;
+    candidates.push(url);
+  };
+
+  pushUrl(preferredImage);
+
+  const imgs = (p.images as unknown) ?? [];
+  if (Array.isArray(imgs)) {
+    imgs.forEach(pushUrl);
+  } else if (typeof imgs === "string") {
+    imgs.split(/[\r\n]+/).forEach(pushUrl);
+  }
+
+  const assets = (p as any)?.fields?.imageAssets;
+  if (Array.isArray(assets)) {
+    assets.forEach((asset: any) => {
+      if (typeof asset === "string") pushUrl(asset);
+      else if (asset && typeof asset === "object") {
+        pushUrl(asset.url);
+        pushUrl(asset.secureUrl);
+        pushUrl(asset.secure_url);
+        pushUrl(asset.rawUrl);
+      }
+    });
+  }
+
+  pushUrl(FALLBACK_CARD_IMAGE);
+  return candidates;
 }
 
 
@@ -77,8 +106,8 @@ function resolveLanguages(item: Publication, locale: "es" | "en" | "pt" | "it" =
   const fromField = Array.isArray(item.languages)
     ? item.languages
     : item.languages
-    ? [item.languages]
-    : [];
+      ? [item.languages]
+      : [];
 
   const fromIdiomaTaxonomyType = (item.filterOptions ?? [])
     .filter((entry) => {
@@ -504,7 +533,15 @@ export function PublicationCard({
   };
 
   const prestationResource = useMemo(() => pickPrestacionResourceData(item, locale), [item, locale]);
-  const img = useMemo(() => prestationResource?.image || pickImage(item), [item, prestationResource]);
+  const imageCandidates = useMemo(
+    () => collectCardImages(item, prestationResource?.image ?? null),
+    [item, prestationResource]
+  );
+  const [imageIdx, setImageIdx] = useState(0);
+  useEffect(() => {
+    setImageIdx(0);
+  }, [item.id, imageCandidates]);
+  const img = imageCandidates[Math.min(imageIdx, imageCandidates.length - 1)] || FALLBACK_CARD_IMAGE;
   const displayTitle = useMemo(() => prestationResource?.title || pickI18nText(item.titleI18n ?? null, locale, item.title), [item.titleI18n, item.title, locale, prestationResource]);
   const prestationSubtitle = useMemo(() => prestationResource?.subtitle?.trim() || "", [prestationResource]);
 
@@ -595,21 +632,21 @@ export function PublicationCard({
 
     const raw = (item.primaryGroupKey === "prestacion"
       ? [
-          ...(Array.isArray((item as any)?.fields?.prestaciones)
-            ? (item as any).fields.prestaciones.map((value: any) => String(value ?? "").trim()).map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale))
-            : []),
-          ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
-          ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
-          ...prestacionFilterTags,
-        ]
+        ...(Array.isArray((item as any)?.fields?.prestaciones)
+          ? (item as any).fields.prestaciones.map((value: any) => String(value ?? "").trim()).map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale))
+          : []),
+        ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+        ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+        ...prestacionFilterTags,
+      ]
       : [
-          ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
-          item.subcategory
-            ? getVisibleCategoryLabelForCard(pickI18nText(item.subcategoryI18n ?? null, locale, item.subcategory), categories, filterGroups, locale)
-            : null,
-          ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
-          ...(item.filterOptions ?? []).map((f) => getVisibleOptionLabelForCard(f, categories, filterGroups, locale)),
-        ]).filter(Boolean) as string[];
+        ...fieldCategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+        item.subcategory
+          ? getVisibleCategoryLabelForCard(pickI18nText(item.subcategoryI18n ?? null, locale, item.subcategory), categories, filterGroups, locale)
+          : null,
+        ...fieldSubcategoryTags.map((v: string) => getVisibleCategoryLabelForCard(v, categories, filterGroups, locale)),
+        ...(item.filterOptions ?? []).map((f) => getVisibleOptionLabelForCard(f, categories, filterGroups, locale)),
+      ]).filter(Boolean) as string[];
 
     const primaryNormKey = primaryCategoryLabel ? normalizeTagKey(primaryCategoryLabel) : "";
     const seen = new Set<string>();
@@ -627,6 +664,7 @@ export function PublicationCard({
 
   const friendlyPrice = useMemo(() => {
     if (!item.price) return t("precio_convenir");
+    if (/^(?:gratis|gratuit[oa]|sin costo|sin cargo)$/i.test(item.price.trim())) return t("precio_gratis");
     const overrides = (item as any).fields?.priceByCurrency as PriceOverride[] | undefined;
     const display = getDisplayPrice(item.price, item.currency ?? null, targetCurrency, "es-AR", overrides ?? []);
     if (!display) return /\d/.test(item.price) ? t("precio_convenir") : item.price;
@@ -651,183 +689,187 @@ export function PublicationCard({
 
   return (
     <>
-    <Link
-      href={detailUrl}
-      className={`group relative block overflow-hidden rounded-[14px] border bg-white shadow-[0_14px_38px_rgba(15,23,42,0.12)] transition hover:shadow-[0_18px_46px_rgba(15,23,42,0.16)] md:shadow-[0_8px_30px_rgba(0,0,0,0.06)] md:hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)] ${
-        isPrestacion
-          ? "border-[#2C7BE5]/25 bg-gradient-to-r from-[#EEF5FF] via-white to-white ring-1 ring-[#2C7BE5]/20"
-          : "border-black/10"
-      }`}
-      aria-label={`Abrir detalle de ${displayTitle}`}
-    >
-      {isPrestacion ? (
-        <div className="absolute inset-y-0 left-0 z-10 w-1.5 bg-gradient-to-b from-[#2C7BE5] to-[#1A4B8C]" />
-      ) : null}
-      <div className="flex flex-col md:flex-row md:items-stretch">
-        <div className="relative h-[220px] w-full bg-gray-100 md:h-auto md:w-[280px] md:min-h-[220px]">
-          <Image
-            src={img}
-            alt={item.title}
-            fill
-            className="object-cover object-center"
-            sizes="(max-width: 768px) 100vw, 400px"
-          />
+      <Link
+        href={detailUrl}
+        className={`group relative block overflow-hidden rounded-[14px] border bg-white shadow-[0_14px_38px_rgba(15,23,42,0.12)] transition hover:shadow-[0_18px_46px_rgba(15,23,42,0.16)] md:shadow-[0_8px_30px_rgba(0,0,0,0.06)] md:hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)] ${isPrestacion
+            ? "border-[#2C7BE5]/25 bg-gradient-to-r from-[#EEF5FF] via-white to-white ring-1 ring-[#2C7BE5]/20"
+            : "border-black/10"
+          }`}
+        aria-label={`Abrir detalle de ${displayTitle}`}
+      >
+        {isPrestacion ? (
+          <div className="absolute inset-y-0 left-0 z-10 w-1.5 bg-gradient-to-b from-[#2C7BE5] to-[#1A4B8C]" />
+        ) : null}
+        <div className="flex flex-col md:flex-row md:items-stretch">
+          <div className="relative h-[220px] w-full overflow-hidden bg-gray-100 md:h-auto md:w-[280px] md:min-h-[220px]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={img}
+              alt={displayTitle || item.title}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              decoding="async"
+              onError={() => {
+                setImageIdx((prev) => (prev + 1 < imageCandidates.length ? prev + 1 : prev));
+              }}
+              className="h-full w-full object-cover object-center"
+            />
 
-          <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
-            {item.featured ? (
-              <span className="rounded-md bg-[#0B8FA3] px-2 py-1 text-xs font-semibold text-white shadow">
-                ⭐ {t("destacado_label")}
-              </span>
-            ) : null}
-            {isPartner ? (
-              <span className="rounded-md bg-[#0B8FA3] px-2 py-1 text-xs font-semibold text-white shadow">
-                🤝 Partner
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex-1 p-4 md:p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              {isPrestacion ? (
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#2C7BE5]/20 bg-[#EEF5FF] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#1A4B8C] shadow-sm">
-                  <Compass className="h-3.5 w-3.5 text-[#2563EB]" />
-                  {publisherLabel || t("taxonomyType_prestacion")}
+            <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
+              {item.featured ? (
+                <span className="rounded-md bg-[#0B8FA3] px-2 py-1 text-xs font-semibold text-white shadow">
+                  ⭐ {t("destacado_label")}
                 </span>
-              ) : (
-                <p className="text-sm text-black/60">
-                  {publisherLabel || "Oferente"}
-                </p>
-              )}
-
-              <h3 className={`mt-1 line-clamp-2 font-semibold ${isPrestacion ? "text-[19px] text-[#273166]" : "text-[18px] text-black"}`}>
-                {displayTitle}
-              </h3>
-
-              {isPrestacion && prestationSubtitle ? (
-                <p className="mt-1 line-clamp-2 text-sm text-[#355D8C]">
-                  {prestationSubtitle}
-                </p>
               ) : null}
+              {isPartner ? (
+                <span className="rounded-md bg-[#0B8FA3] px-2 py-1 text-xs font-semibold text-white shadow">
+                  🤝 Partner
+                </span>
+              ) : null}
+            </div>
+          </div>
 
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${isPrestacion ? "bg-[#E3F0FF] text-[#1A4B8C]" : "bg-black/5 text-[#0B2B30]"}`}>
-                  {destinationCode ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={`https://flagcdn.com/20x15/${destinationCode.toLowerCase()}.png`}
-                      alt={destinationCode}
-                      className="h-[12px] w-[16px] rounded-[2px] object-cover"
-                    />
-                  ) : (
-                    <span>{destinationFlag}</span>
-                  )}
-                  <span>{isPrestacion ? (destinationLabel || destinationFallback) : `${destinationPrefix}: ${(destinationLabel || destinationFallback)}`}</span>
-                </div>
-                {primaryCategoryLabel ? (
-                  <span className="inline-flex items-center rounded-full bg-[#0B8FA3]/10 px-2.5 py-1 text-xs font-semibold text-[#0B6B7A]">
-                    {primaryCategoryLabel}
+          <div className="flex-1 p-4 md:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                {isPrestacion ? (
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#2C7BE5]/20 bg-[#EEF5FF] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#1A4B8C] shadow-sm">
+                    <Compass className="h-3.5 w-3.5 text-[#2563EB]" />
+                    {publisherLabel || t("taxonomyType_prestacion")}
                   </span>
+                ) : (
+                  <p className="text-sm text-black/60">
+                    {publisherLabel || "Oferente"}
+                  </p>
+                )}
+
+                <h3 className={`mt-1 line-clamp-2 font-semibold ${isPrestacion ? "text-[19px] text-[#273166]" : "text-[18px] text-black"}`}>
+                  {displayTitle}
+                </h3>
+
+                {isPrestacion && prestationSubtitle ? (
+                  <p className="mt-1 line-clamp-2 text-sm text-[#355D8C]">
+                    {prestationSubtitle}
+                  </p>
+                ) : null}
+
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${isPrestacion ? "bg-[#E3F0FF] text-[#1A4B8C]" : "bg-black/5 text-[#0B2B30]"}`}>
+                    {destinationCode ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`https://flagcdn.com/20x15/${destinationCode.toLowerCase()}.png`}
+                        alt={destinationCode}
+                        className="h-[12px] w-[16px] rounded-[2px] object-cover"
+                      />
+                    ) : (
+                      <span>{destinationFlag}</span>
+                    )}
+                    <span>{isPrestacion ? (destinationLabel || destinationFallback) : `${destinationPrefix}: ${(destinationLabel || destinationFallback)}`}</span>
+                  </div>
+                  {primaryCategoryLabel ? (
+                    <span className="inline-flex items-center rounded-full bg-[#0B8FA3]/10 px-2.5 py-1 text-xs font-semibold text-[#0B6B7A]">
+                      {primaryCategoryLabel}
+                    </span>
+                  ) : null}
+                </div>
+
+                {languages.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1 text-[10px] text-black/50">
+                    <span>{t("oferente_comunica")}</span>
+                    {languages.map((lang) => (
+                      <span
+                        key={String(lang)}
+                        className="rounded-full border border-black/10 px-2 py-0.5"
+                      >
+                        {String(lang)}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {cardHighlights.length ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {cardHighlights.map((highlight: string) => (
+                      <span key={highlight} className={`rounded-full border px-2 py-0.5 text-xs ${isPrestacion ? "border-[#2C7BE5]/25 text-[#1A4B8C]" : "border-black/10 text-black/70"}`}>
+                        {highlight}
+                      </span>
+                    ))}
+                  </div>
                 ) : null}
               </div>
 
-              {languages.length ? (
-                <div className="mt-2 flex flex-wrap gap-1 text-[10px] text-black/50">
-              <span>{t("oferente_comunica")}</span>
-                  {languages.map((lang) => (
-                    <span
-                      key={String(lang)}
-                      className="rounded-full border border-black/10 px-2 py-0.5"
-                    >
-                      {String(lang)}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
+              <div className="mt-1 flex items-center gap-2">
+                {/* ✅ Compartir con ícono (NO debe navegar) */}
+                <button
+                  type="button"
+                  aria-label="Compartir"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onShare();
+                  }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-black/10 bg-white transition hover:bg-black/5"
+                >
+                  <Share2 className="h-4 w-4 text-black/50" />
+                </button>
 
-              {cardHighlights.length ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {cardHighlights.map((highlight: string) => (
-                    <span key={highlight} className={`rounded-full border px-2 py-0.5 text-xs ${isPrestacion ? "border-[#2C7BE5]/25 text-[#1A4B8C]" : "border-black/10 text-black/70"}`}>
-                      {highlight}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
+                {/* ✅ Favorito / Mi plan (NO debe navegar) */}
+                <button
+                  type="button"
+                  aria-label={isSaved ? "Quitar de Mi plan" : "Sumar a Mi plan"}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggle({
+                      publicationId: item.id,
+                      title: displayTitle,
+                      imageUrl: img,
+                      price: item.price,
+                      currency: item.currency,
+                      pricePeriod: (item as any).fields?.pricePeriod ?? null,
+                    });
+                  }}
+                  className={
+                    "inline-flex h-9 w-9 items-center justify-center rounded-full border transition " +
+                    (isSaved ? "border-[#0B8FA3] bg-[#0B8FA3]/10" : "border-black/10 bg-white")
+                  }
+                >
+                  <span className={isSaved ? "text-[#0B8FA3]" : "text-black/50"}>♥</span>
+                </button>
+              </div>
             </div>
 
-            <div className="mt-1 flex items-center gap-2">
-              {/* ✅ Compartir con ícono (NO debe navegar) */}
-              <button
-                type="button"
-                aria-label="Compartir"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onShare();
-                }}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-black/10 bg-white transition hover:bg-black/5"
-              >
-                <Share2 className="h-4 w-4 text-black/50" />
-              </button>
+            {tags.length > 0 ? (
+              <div className={`mt-3 flex flex-wrap gap-2 ${isPrestacion ? "text-[12px]" : "text-[11px]"}`}>
+                {tags.map((tag) => (
+                  <span key={tag} className="rounded-full bg-black/5 px-2 py-1">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
 
-              {/* ✅ Favorito / Mi plan (NO debe navegar) */}
-              <button
-                type="button"
-                aria-label={isSaved ? "Quitar de Mi plan" : "Sumar a Mi plan"}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  toggle({
-                    publicationId: item.id,
-                    title: displayTitle,
-                    imageUrl: img,
-                    price: item.price,
-                    currency: item.currency,
-                    pricePeriod: (item as any).fields?.pricePeriod ?? null,
-                  });
-                }}
-                className={
-                  "inline-flex h-9 w-9 items-center justify-center rounded-full border transition " +
-                  (isSaved ? "border-[#0B8FA3] bg-[#0B8FA3]/10" : "border-black/10 bg-white")
-                }
-              >
-                <span className={isSaved ? "text-[#0B8FA3]" : "text-black/50"}>♥</span>
-              </button>
+            <div className="mt-4 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] text-black/50">{item.price ? "" : ""}</p>
+                <p className="text-[15px] font-semibold text-[#0B8FA3]">{friendlyPrice}</p>
+              </div>
+
+              {/* Botón visual (no necesario para navegar, pero lo dejamos) */}
+              <span className={`inline-flex h-10 items-center rounded-lg px-4 text-sm font-semibold text-white shadow hover:opacity-95 ${isPrestacion ? "bg-[#2C7BE5]" : "bg-[#0B8FA3]"}`}>
+                {item.primaryGroupKey === "prestacion" ? t("ver_prestacion") : t("ver_detalle")}
+              </span>
             </div>
-          </div>
-
-          {tags.length > 0 ? (
-            <div className={`mt-3 flex flex-wrap gap-2 ${isPrestacion ? "text-[12px]" : "text-[11px]"}`}>
-              {tags.map((tag) => (
-                <span key={tag} className="rounded-full bg-black/5 px-2 py-1">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          <div className="mt-4 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] text-black/50">{item.price ? "" : ""}</p>
-              <p className="text-[15px] font-semibold text-[#0B8FA3]">{friendlyPrice}</p>
-            </div>
-
-            {/* Botón visual (no necesario para navegar, pero lo dejamos) */}
-            <span className={`inline-flex h-10 items-center rounded-lg px-4 text-sm font-semibold text-white shadow hover:opacity-95 ${isPrestacion ? "bg-[#2C7BE5]" : "bg-[#0B8FA3]"}`}>
-              {item.primaryGroupKey === "prestacion" ? t("ver_prestacion") : t("ver_detalle")}
-            </span>
           </div>
         </div>
-      </div>
-    </Link>
-    <SharePublicationDialog
-      open={shareMenuOpen}
-      onClose={() => setShareMenuOpen(false)}
-      shareTitle={displayTitle}
-      shareUrl={shareUrl}
-    />
+      </Link>
+      <SharePublicationDialog
+        open={shareMenuOpen}
+        onClose={() => setShareMenuOpen(false)}
+        shareTitle={displayTitle}
+        shareUrl={shareUrl}
+      />
     </>
   );
 }

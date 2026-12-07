@@ -5,124 +5,21 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Building2, ChevronDown, ChevronRight, FileSpreadsheet, FileText, ImageIcon, Languages, MapPinned, MessageSquareMore, Plus, RotateCw, Sparkles, Trash2, UserRound, X } from "lucide-react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import { pickI18nText, type I18nRecord } from "@/app/lib/i18nContent";
-import { optimizeImageAssetList, uploadImageAsset, uploadRemoteImageAssetToCloudinary, type ImageAsset } from "@/app/lib/cloudinaryUpload";
+import { unpackPublicationList } from "@/app/lib/publicationListMedia";
+import { formatPublicationCode } from "@/app/lib/publicationCode";
+import { cleanAndRepairText } from "@/app/lib/encodingUtils";
+import { validatePublicationImages, uploadImageToCloudinary, optimizeImageAssetList, uploadImageAsset, uploadRemoteImageAssetToCloudinary, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 import CountryMultiSelect from "@/components/CountryMultiSelect";
 import RichTextEditor from "@/components/RichTextEditor";
 import AiScraperModal, { type ScrapedPublicationDraft } from "@/components/admin/AiScraperModal";
 import AiFieldRefineModal, { type RefineFieldType } from "@/components/AiFieldRefineModal";
 import BulkBlockUpdateModal from "@/components/admin/BulkBlockUpdateModal";
 import { ensurePublicationTranslations, isPublicationMissingTranslations, type TranslatablePublicationFields } from "@/app/lib/publicationTranslationHelper";
-import { type AdminSection } from "./AdminControlLayout";
+import { type AdminSection } from "../../tgn-panel-control/ui-modular/AdminControlLayoutModular";
 
 const LANGS = ["es", "en", "pt", "it"] as const;
 const IMAGE_FILE_ACCEPT = "image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,image/gif,image/avif,image/bmp,image/tiff,image/heic,image/heif";
 const PUBLICATIONS_PER_PAGE = 15;
-
-const ADMIN_COUNTRY_CODE_MAP: Record<string, string> = {
-  argentina: "ar",
-  brasil: "br",
-  brazil: "br",
-  chile: "cl",
-  uruguay: "uy",
-  paraguay: "py",
-  bolivia: "bo",
-  peru: "pe",
-  colombia: "co",
-  mexico: "mx",
-  espana: "es",
-  spain: "es",
-  italia: "it",
-  italy: "it",
-  portugal: "pt",
-  francia: "fr",
-  france: "fr",
-  alemania: "de",
-  germany: "de",
-  canada: "ca",
-  "estados unidos": "us",
-  "united states": "us",
-  usa: "us",
-  "reino unido": "gb",
-  "united kingdom": "gb",
-  uk: "gb",
-  australia: "au",
-  "nueva zelanda": "nz",
-  "new zealand": "nz",
-  ecuador: "ec",
-  venezuela: "ve",
-  "costa rica": "cr",
-  panama: "pa",
-  guatemala: "gt",
-  cuba: "cu",
-  "republica dominicana": "do",
-  "dominican republic": "do",
-  japon: "jp",
-  japan: "jp",
-  china: "cn",
-  suiza: "ch",
-  switzerland: "ch",
-  "paises bajos": "nl",
-  netherlands: "nl",
-  holanda: "nl",
-  belgica: "be",
-  belgium: "be",
-  irlanda: "ie",
-  ireland: "ie",
-  austria: "at",
-  suecia: "se",
-  sweden: "se",
-  noruega: "no",
-  norway: "no",
-  dinamarca: "dk",
-  denmark: "dk",
-  finlandia: "fi",
-  finland: "fi",
-  polonia: "pl",
-  poland: "pl",
-  grecia: "gr",
-  greece: "gr",
-  turquia: "tr",
-  turkey: "tr",
-  sudafrica: "za",
-  "south africa": "za",
-  egipto: "eg",
-  egypt: "eg",
-  marruecos: "ma",
-  morocco: "ma",
-  india: "in",
-  singapur: "sg",
-  singapore: "sg",
-  tailandia: "th",
-  thailand: "th",
-};
-
-function getCountryFlagUrl(countryName: string): string | null {
-  if (!countryName) return null;
-  const norm = String(countryName)
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "");
-  const code = ADMIN_COUNTRY_CODE_MAP[norm] || (/^[a-z]{2}$/i.test(norm) ? norm.toLowerCase() : null);
-  if (!code) return null;
-  return `https://flagcdn.com/w40/${code.toLowerCase()}.png`;
-}
-
-function CountryFlagIcon({ country, className = "h-3.5 w-5 rounded-[2px] object-cover shrink-0 shadow-xs" }: { country: string; className?: string }) {
-  const flagUrl = getCountryFlagUrl(country);
-  if (!flagUrl) {
-    return <span className="text-xs shrink-0">🌍</span>;
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={flagUrl}
-      alt={country}
-      className={className}
-      loading="lazy"
-    />
-  );
-}
 
 async function fileToUploadAsset(file: File) {
   return uploadImageAsset(file, { folder: "admin", maxSizeMB: 0.65, maxWidthOrHeight: 1600 });
@@ -342,6 +239,7 @@ type DashboardDestinationSearch = {
 
 type Publication = {
   id: string;
+  codeNumber?: number | null;
   title: string;
   titleI18n?: I18nRecord | null;
   description: string;
@@ -523,7 +421,8 @@ function providerRootEmail(service: TravelService): string {
 }
 
 function normalizeVisibleText(value: string): string {
-  const raw = String(value ?? "");
+  if (/^(?:https?:\/\/|mailto:|tel:|data:|\/)/i.test(value)) return value;
+  const raw = cleanAndRepairText(String(value ?? ""));
   if (!raw) return "";
 
   const broken = "(?:[^A-Za-z\\s]{1,120})";
@@ -731,6 +630,10 @@ function normalizeVisibleText(value: string): string {
     .replace(/\uFFFD/g, "")
     .replace(/ÃƒÆ’Ã‚Â¯Ãƒâ€šÃ‚Â¿Ãƒâ€šÃ‚Â½/g, "")
     .replace(/ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â/g, "")
+    .replace(/(?:en\s+el\s+)(?:[áàâa]{1,6}\s*)+mbito/gi, "en el ámbito")
+    .replace(/(?:no\s+)(?:[áàâa]{1,6}\s*)+mbito/gi, "no âmbito")
+    .replace(/(?:[áàâa]{2,}|àà+|ââ+)\s*mbito/gi, "ámbito")
+    .replace(/(^|[\s,.:;("¿¡])[àâ]mbito(?=$|[\s,.:;)"?!])/gi, "$1ámbito")
     .replace(/publicaciónes/gi, "publicaciones")
     .replace(/prestaciónes/gi, "prestaciones")
     .replace(/opciónes/gi, "opciones")
@@ -1495,10 +1398,6 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [otherCategoriesExpanded, setOtherCategoriesExpanded] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement | null>(null);
-  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
-  const countryDropdownRef = useRef<HTMLDivElement | null>(null);
-  const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
-  const typeDropdownRef = useRef<HTMLDivElement | null>(null);
   const [selectedPublicationIds, setSelectedPublicationIds] = useState<Set<string>>(new Set());
   const [translatingPubId, setTranslatingPubId] = useState<string | null>(null);
   const [publicationCurrentPage, setPublicationCurrentPage] = useState<number>(1);
@@ -1563,36 +1462,36 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   const [bulkDocInitialPubId, setBulkDocInitialPubId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!categoryDropdownOpen && !countryDropdownOpen && !typeDropdownOpen) return;
+    if (!categoryDropdownOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (categoryDropdownOpen && categoryDropdownRef.current && !categoryDropdownRef.current.contains(target)) {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target as Node)) {
         setCategoryDropdownOpen(false);
-      }
-      if (countryDropdownOpen && countryDropdownRef.current && !countryDropdownRef.current.contains(target)) {
-        setCountryDropdownOpen(false);
-      }
-      if (typeDropdownOpen && typeDropdownRef.current && !typeDropdownRef.current.contains(target)) {
-        setTypeDropdownOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [categoryDropdownOpen, countryDropdownOpen, typeDropdownOpen]);
+  }, [categoryDropdownOpen]);
 
   useEffect(() => {
     const root = adminRootRef.current;
     if (!root) return;
 
     let scheduled = false;
+    let isNormalizing = false;
     const runNormalization = () => {
-      normalizeAdminDomTree(root);
+      if (isNormalizing) return;
+      isNormalizing = true;
+      try {
+        normalizeAdminDomTree(root);
+      } finally {
+        isNormalizing = false;
+      }
     };
 
     runNormalization();
 
     const observer = new MutationObserver(() => {
-      if (scheduled) return;
+      if (scheduled || isNormalizing) return;
       scheduled = true;
       window.requestAnimationFrame(() => {
         scheduled = false;
@@ -1960,7 +1859,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const [cats, groups, pubs, services, reportsData, oferenteDestinations, dashboardHistory, promoCodesData, featuredPlanPricesData, dlocalSubscriptionPlansData, travelServicePaymentsData] = await Promise.all([
       api<{ ok: true; items: Category[] }>(`/api/categories?t=${Date.now()}`).then((d) => d.items),
       api<{ ok: true; groups: FilterGroup[] }>("/api/admin/filters").then((d) => d.groups),
-      api<{ ok: true; items: Publication[] }>("/api/admin/publications").then((d) => d.items),
+      api<{ ok: true; items: Publication[] }>("/api/admin/publications?media=compact").then((d) => unpackPublicationList(d).items),
       api<{ ok: true; items: TravelService[] }>("/api/travel-services").then((d) => d.items),
       api<{ ok: true; items: ReportItem[] }>("/api/reports").then((d) => d.items),
       api<{ ok: true; mode?: OferenteDestinationMode; countries?: string[] }>("/api/admin/oferente-destinations").catch(() => ({ ok: true, mode: "all", countries: [] })),
@@ -2811,21 +2710,43 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
   async function handleImageUpload(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const next = await Promise.all(Array.from(files).map((file) => fileToUploadAsset(file)));
+    const next = await Promise.all(Array.from(files).map((file) => uploadPublicationImage(file)));
     setPImageUploads((prev) => [...prev, ...next.map((asset) => asset.url)]);
     setPImageUploadAssets((prev) => [...prev, ...next]);
   }
 
   async function handleProviderLogoUpload(file: File | null) {
     if (!file) return;
-    const next = await fileToUploadAsset(file);
+    const next = await uploadPublicationImage(file);
     setPProviderLogo(next.url);
     setPFieldsBase((prev) => ({ ...prev, providerLogoAsset: next }));
+  }
+
+  useEffect(() => {
+    if (isNewPublicationPage || section !== "publicaciones") return;
+    const message = sessionStorage.getItem("publicationSaved");
+    if (message) {
+      setSaveMessage(message);
+      sessionStorage.removeItem("publicationSaved");
+    }
+  }, [isNewPublicationPage, section]);
+
+  async function uploadPublicationImage(file: File) {
+    try {
+      const uploaded = await uploadImageAsset(file, { folder: "admin/publications", maxSizeMB: 0.65, maxWidthOrHeight: 1600 });
+      setSaveMessage("");
+      return uploaded;
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "No se pudo subir la imagen.");
+      throw error;
+    }
   }
 
   async function createPublication() {
     if (savingPublication || publicationLockRef.current) return;
     publicationLockRef.current = true;
+    const prestacionHeroTitle = firstNonEmptyI18n(pPrestacionHeroTitleI18n);
+    const isPrestacion = Boolean(pPrestacionCategory.trim() || prestacionHeroTitle || (editingId && pPrimaryGroupKey === "prestacion"));
     const fallbackPrestacionTitle = firstNonEmpty(
       pPrestacionResources[0]?.title,
       pPrestacionSteps[0]?.title,
@@ -2838,18 +2759,27 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       pPrestacionSteps[0]?.subtitle,
       "Contenido de prestación"
     );
-    const prestacionHeroTitle = firstNonEmptyI18n(pPrestacionHeroTitleI18n);
-    const title = pEditorMode === "prestacion"
+    const title = isPrestacion
       ? firstNonEmpty(pPrestacionHeroTitleI18n.es, prestacionHeroTitle, fallbackPrestacionTitle, pTitleI18n.es, pTitle)
       : firstNonEmpty(pTitleI18n.es, pTitle);
-    const titleI18n = pEditorMode === "prestacion"
+    const titleI18n = isPrestacion
       ? { ...pTitleI18n, ...pPrestacionHeroTitleI18n, es: title }
       : { ...pTitleI18n, es: title };
-    const description = pEditorMode === "prestacion"
-      ? firstNonEmpty(pDescriptionI18n.es, pDescription, fallbackPrestacionDescription)
+    const description = isPrestacion
+      ? firstNonEmpty(pPrestacionHeroSubtitleI18n.es, pDescriptionI18n.es, pDescription, fallbackPrestacionDescription)
       : firstNonEmpty(pDescriptionI18n.es, pDescription);
     if (!title || !description) {
-      setSaveMessage("Título y descripción en Español son obligatorios.");
+      setSaveMessage(pEditorMode === "prestacion" ? "Completá el título del hero o seleccioná la prestación vinculada." : "Título y descripción en Español son obligatorios.");
+      publicationLockRef.current = false;
+      return;
+    }
+    try {
+      if (isPrestacion) {
+        const localizedImages = [pPrestacionHeroImageI18n, ...pPrestacionResources.map(card => card.imageI18n), ...pPrestacionSteps.map(step => step.imageI18n)];
+        await validatePublicationImages([...localizedImages.flatMap(images => Object.values(images || {})), pPrestacionHeroImage, ...pPrestacionResources.map(card => card.image), ...pPrestacionSteps.map(step => step.image)]);
+      }
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : "Revisá la imagen de la prestación.");
       publicationLockRef.current = false;
       return;
     }
@@ -2860,6 +2790,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     let effectiveTitleI18n = titleI18n;
     let effectiveDescI18n = {
       ...pDescriptionI18n,
+      ...(isPrestacion ? pPrestacionHeroSubtitleI18n : {}),
       es: description,
     };
     let effectiveProviderInfoI18n = pProviderInfoI18n;
@@ -2959,7 +2890,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       const taxonomyType = normalizeComparable(String(group.taxonomyType ?? ""));
       return ["prestacion", "prestaciones"].includes(key) || ["prestacion", "prestaciones"].includes(taxonomyType);
     });
-    const selectedPrestacionesValues = pEditorMode === "prestacion"
+    const selectedPrestacionesValues = isPrestacion
       ? (pPrestacionCategory ? [pPrestacionCategory] : [])
       : pPrestaciones.filter(Boolean);
     if (prestacionGroup?.options?.length) {
@@ -2999,14 +2930,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const baseDestinationCountries = travelDestinations
       .map((dest) => dest.country)
       .filter(Boolean);
-    const destinationCountries = pEditorMode === "prestacion"
+    const destinationCountries = isPrestacion
       ? Array.from(new Set(pPrestacionDestinationCountries.map((country) => String(country ?? "").trim()).filter(Boolean)))
       : baseDestinationCountries;
 
-    const normalizedPrestacionCategory = pEditorMode === "prestacion"
+    const normalizedPrestacionCategory = isPrestacion
       ? firstNonEmpty(pPrestacionCategory)
       : "";
-    const selectedPrestacionRoot = pEditorMode === "prestacion"
+    const selectedPrestacionRoot = isPrestacion
       ? prestacionRoots.find((option) => normalizeComparable(option.description) === normalizeComparable(normalizedPrestacionCategory))
       : null;
     const selectedPrestacionCategoryI18n = normalizedPrestacionCategory
@@ -3038,6 +2969,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const effectiveCategorySelections = pCategorySelections.filter(Boolean);
     const effectiveSubcategorySelections = pSubcategorySelections.filter(Boolean);
 
+    const primaryRoot = effectiveCategorySelections.map(name => primaryCategoryRoots.find(root => root.description === name)).find(Boolean);
+    const primaryChild = effectiveSubcategorySelections.find(name =>
+      primaryRoot && categories.some(child => child.description === name && child.parentId === primaryRoot.id)
+    );
     const payload = {
       title,
       titleI18n: effectiveTitleI18n,
@@ -3047,26 +2982,26 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       status: pStatus,
       featured: pFeatured,
 
-      category: pEditorMode === "prestacion"
+      category: isPrestacion
         ? (normalizedPrestacionCategory || null)
-        : (pCategorySelections[0] || pCategory || null),
-      categoryI18n: pEditorMode === "prestacion"
+        : (primaryRoot?.description || (primaryCategoryRoots.length ? null : pCategory || null)),
+      categoryI18n: isPrestacion
         ? selectedPrestacionCategoryI18n
-        : (pCategoryI18n || null),
-      subcategory: pEditorMode === "prestacion"
+        : (primaryRoot?.descriptionI18n || (primaryRoot ? { es: primaryRoot.description } : null)),
+      subcategory: isPrestacion
         ? (normalizedPrestacionCategory || null)
-        : (pSubcategorySelections[0] || pSubcategory || null),
-      subcategoryI18n: pEditorMode === "prestacion"
+        : (primaryChild || (primaryCategoryRoots.length ? null : pSubcategory || null)),
+      subcategoryI18n: isPrestacion
         ? selectedPrestacionCategoryI18n
-        : (pSubcategoryI18n || null),
-      primaryGroupKey: pEditorMode === "prestacion" ? "prestacion" : "category",
+        : (primaryChild ? categories.find(child => child.parentId === primaryRoot?.id && child.description === primaryChild)?.descriptionI18n || { es: primaryChild } : null),
+      primaryGroupKey: isPrestacion ? "prestacion" : "category",
       contentLanguage: pContentLanguage || null,
 
       country: pCountry || null,
       headquarterCountry: primaryHeadquarter.country || headquarterLocations[0]?.country || null,
       city: pCity || null,
 
-      currency: pCurrency || null,
+      currency: /\d/.test(pPrice || "") ? pCurrency || null : null,
       price: pPrice || null,
 
       languages: languages.length ? languages : null,
@@ -3093,6 +3028,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         categorySelections: effectiveCategorySelections,
         subcategorySelections: effectiveSubcategorySelections,
         prestaciones: selectedPrestacionesValues,
+        prestationCategoryImage: isPrestacion ? selectedPrestacionRoot?.cardImageUrl || pFieldsBase.prestationCategoryImage || null : null,
         prestationHeroImage: firstNonEmptyI18n(pPrestacionHeroImageI18n, pPrestacionHeroImage) || null,
         prestationHeroImageI18n: pPrestacionHeroImageI18n,
         prestationHeroTitle: firstNonEmptyI18n(pPrestacionHeroTitleI18n),
@@ -3137,7 +3073,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         receivingCountries: pReceivingCountriesMode === "all" ? [] : pReceivingCountries,
         receivingCountriesAll: pReceivingCountriesMode === "all",
         receivingCountriesMode: pReceivingCountriesMode,
-        travelDestinations: pEditorMode === "prestacion"
+        travelDestinations: isPrestacion
           ? destinationCountries.map((country) => ({ country, city: "", mapUrl: "" }))
           : travelDestinations,
         headquarterLocations,
@@ -3275,10 +3211,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         } catch {}
         setActiveDraftQueueIndex(null);
       }
-      await refresh();
+      await refresh().catch(() => {});
       setPublicationTab("publicaciones");
       setPublicationSearch("");
       if (isNewPublicationPage) {
+        sessionStorage.setItem("publicationSaved", editingId ? "Cambios guardados." : "Publicación creada.");
         router.push(`${basePath}?section=publicaciones`);
       } else {
         setShowPublicationEditor(false);
@@ -3443,33 +3380,43 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       const cleanImages = draft.images.filter((img) => img && !BAD_GFX.test(img));
       setPImageUrls(cleanImages.join("\n"));
     }
-    if (draft.status) setPStatus(draft.status);
+    setEditingId(null);
+    setPFilterOptionIds([]);
+    setPStatus(draft.status || "draft");
+    setPPrimaryGroupKey("category");
+    setPPrestacionHeroTitleI18n({ es: "" });
+    setPPrestacionHeroSubtitleI18n({ es: "" });
+    setPFieldsBase({ applicationDeadline: draft.applicationDeadline || null });
+    setPExpirationDate("");
+    setPExpirationTime("");
+    setPPrestacionCategory("");
+    setPEditorMode("publicacion");
 
     const headquarterRaw = Array.isArray(draft.headquarterLocations) && draft.headquarterLocations.length > 0
       ? draft.headquarterLocations
       : [
           {
-            country: draft.headquarterCountry || draft.country || "Argentina",
-            city: draft.headquarterCity || draft.city || "Buenos Aires",
+            country: draft.headquarterCountry || "",
+            city: draft.headquarterCity || "",
             mapUrl: draft.locationAddress || "",
           },
         ];
 
     const primaryHq = headquarterRaw[0] || {
-      country: draft.headquarterCountry || draft.country || "Argentina",
-      city: draft.headquarterCity || draft.city || "Buenos Aires",
+      country: draft.headquarterCountry || "",
+      city: draft.headquarterCity || "",
       mapUrl: draft.locationAddress || "",
     };
 
-    const effectiveCountry = draft.headquarterCountry || draft.country || primaryHq.country || "Argentina";
-    const effectiveCity = draft.headquarterCity || draft.city || primaryHq.city || "Buenos Aires";
+    const effectiveCountry = draft.country || "";
+    const effectiveCity = draft.city || "";
 
     setPCountry(effectiveCountry);
     setPCity(effectiveCity);
-    setPHeadquarterCountry(primaryHq.country || effectiveCountry);
-    setPHeadquarterCity(primaryHq.city || effectiveCity);
+    setPHeadquarterCountry(primaryHq.country || "");
+    setPHeadquarterCity(primaryHq.city || "");
     setPHeadquarterMapUrl(primaryHq.mapUrl || draft.locationAddress || "");
-    setPLocationAddress(primaryHq.mapUrl || draft.locationAddress || "");
+    setPLocationAddress("");
     setPHeadquarterExtras(
       headquarterRaw.slice(1).map((loc: any) => ({
         country: loc.country || primaryHq.country || effectiveCountry,
@@ -3482,7 +3429,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       setPPrestacionDestinationCountries(draft.destinationCountries);
     }
 
-    setPCurrency(draft.currency || "USD");
+    setPCurrency(draft.currency || "");
     setPPrice(draft.price || "");
     setPPricePeriod(draft.pricePeriod || "");
     const resolvedLangs = new Set<string>();
@@ -3544,158 +3491,38 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     });
     setPSocialLinksDetailed(Array.from(linkMap.values()));
     // Smart resolution of categories and subcategories against loaded database roots
-    const byId = new Map<string, Category>(categories.map((c) => [c.id, c]));
-    const resolveRoot = (cat: Category): Category => {
-      let current: Category | undefined = cat;
-      let depth = 0;
-      while (current?.parentId && depth < 10) {
-        current = byId.get(current.parentId);
-        depth += 1;
-      }
-      return current ?? cat;
-    };
-
-    const validRootsSet = new Set(publicationCategoryRoots.map((r) => r.description));
-    const allRootsWithNorm = publicationCategoryRoots.map((r) => ({
-      original: r.description,
-      norm: r.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(),
-      id: r.id,
-    }));
-
-    const rawInputCategories = [
-      ...(Array.isArray(draft.categorySelections) ? draft.categorySelections : []),
-      draft.category || "",
-    ].filter(Boolean);
-
-    const rawInputSubcategories = [
-      ...(Array.isArray(draft.subcategorySelections) ? draft.subcategorySelections : []),
-      draft.subcategory || "",
-    ].filter(Boolean);
-
-    const resolvedCategoryRoots = new Set<string>();
-    const resolvedSubcategories = new Set<string>();
-
-    for (const inputCat of rawInputCategories) {
-      const inputNorm = inputCat.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!inputNorm) continue;
-
-      // 1. Direct root match
-      const exactRoot = allRootsWithNorm.find((r) => r.original === inputCat || r.norm === inputNorm);
-      if (exactRoot) {
-        resolvedCategoryRoots.add(exactRoot.original);
-        continue;
-      }
-
-      // 2. Subcategory match in DB
-      const matchedCatInDb = categories.find((c) => {
-        const cNorm = c.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return c.description === inputCat || cNorm === inputNorm;
-      });
-      if (matchedCatInDb) {
-        const root = resolveRoot(matchedCatInDb);
-        if (validRootsSet.has(root.description)) {
-          resolvedCategoryRoots.add(root.description);
-          if (matchedCatInDb.parentId) {
-            resolvedSubcategories.add(matchedCatInDb.description);
-          }
-          continue;
-        }
-      }
-
-      // 3. Substring match
-      const substringRoot = allRootsWithNorm.find((r) => r.norm.includes(inputNorm) || inputNorm.includes(r.norm));
-      if (substringRoot) {
-        resolvedCategoryRoots.add(substringRoot.original);
-        continue;
-      }
-
-      // 4. Token match
-      const tokens = inputNorm.split(/\s+/).filter((t) => t.length > 3 && !/^(?:para|sobre|centro|centros|general|generales|explorando|explorar|paso|pasos|inicio|inicios|bienvenida|bienvenido|bienvenidos|etapa|etapas)$/i.test(t));
-      const tokenRoot = allRootsWithNorm.find((r) => tokens.some((tok) => r.norm.includes(tok)));
-      if (tokenRoot) {
-        resolvedCategoryRoots.add(tokenRoot.original);
-        continue;
-      }
-    }
-
-    for (const inputSub of rawInputSubcategories) {
-      const subNorm = inputSub.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!subNorm) continue;
-
-      const matchedSubInDb = categories.find((c) => {
-        if (!c.parentId) return false;
-        const cNorm = c.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return c.description === inputSub || cNorm === subNorm || cNorm.includes(subNorm) || subNorm.includes(cNorm);
-      });
-
-      if (matchedSubInDb) {
-        const root = resolveRoot(matchedSubInDb);
-        if (validRootsSet.has(root.description)) {
-          resolvedCategoryRoots.add(root.description);
-          resolvedSubcategories.add(matchedSubInDb.description);
-        }
-      }
-    }
-
-
-
-    // If subcategories were not resolved yet, automatically pick matching children from resolved roots
-    if (resolvedSubcategories.size === 0 && resolvedCategoryRoots.size > 0) {
-      for (const rootName of resolvedCategoryRoots) {
-        const rootObj = publicationCategoryRoots.find((r) => r.description === rootName);
-        if (!rootObj) continue;
-        const children = childrenBy.get(rootObj.id) || [];
-        for (const child of children) {
-          const childNorm = child.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-          if (rawInputSubcategories.some((s) => s.toLowerCase().includes(childNorm) || childNorm.includes(s.toLowerCase()))) {
-            resolvedSubcategories.add(child.description);
-          }
-        }
-      }
-    }
+    const categoryNames = Array.from(new Set([draft.category, ...(draft.categorySelections || [])].filter(Boolean).map(normalizeComparable)));
+    const subcategoryNames = Array.from(new Set([draft.subcategory, ...(draft.subcategorySelections || [])].filter(Boolean).map(normalizeComparable)));
+    const root = categoryNames
+      .map((name) => (primaryCategoryRoots.length ? primaryCategoryRoots : publicationCategoryRoots).find((r) => normalizeComparable(r.description) === name))
+      .find(Boolean);
+    const otherSelections = publicationCategoryRoots.filter(
+      (candidate) =>
+        candidate !== root &&
+        !primaryCategoryRoots.includes(candidate) &&
+        categoryNames.includes(normalizeComparable(candidate.description))
+    );
+    const finalCatSel = Array.from(new Set([...(root ? [root.description] : []), ...otherSelections.map((candidate) => candidate.description)]));
+    const finalSubcatSel = root
+      ? Array.from(
+          new Set(
+            categories
+              .filter((c) => c.parentId === root.id && subcategoryNames.includes(normalizeComparable(c.description)))
+              .map((c) => c.description)
+          )
+        )
+      : [];
 
     const isEduDraft =
       !/\b(deportv|televisi[oó]n|streaming|canal de tv|deportes?|f[uú]tbol|automovilismo|tc|turismo carretera|noticias|radio)\b/i.test(`${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()) &&
       /universidad|facultad|instituto universitario|colegio|escuela|academia/i.test(
         `${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()
       );
-    const isOngDraft =
-      /\b(?:ong|ongs|fundaci[oó]n|asociaci[oó]n civil|sin fines de lucro|sin [aá]nimo de lucro|tercer sector|voluntariado)\b/i.test(`${draft.title} ${draft.publisherName || ""} ${draft.url || ""}`.toLowerCase()) &&
-      !isEduDraft;
-
-    if (isEduDraft) {
-      const studentRoot = allRootsWithNorm.find((r) => /\bestudiant\w*/i.test(r.norm));
-      if (studentRoot) {
-        resolvedCategoryRoots.add(studentRoot.original);
-      }
-      resolvedCategoryRoots.delete("Profesional");
-    }
-
-    if (isOngDraft) {
-      const ongCat = allRootsWithNorm.find((r) => /\b(?:ong|voluntari|ayuda social|donaci|comunitari)\b/i.test(r.norm));
-      if (ongCat) resolvedCategoryRoots.add(ongCat.original);
-    }
-
+    const isOngDraft = !isEduDraft && /\b(ong|voluntariado|fundación|asociación civil)\b/i.test(draft.title + " " + draft.publisherName);
     const draftTextFull = `${draft.title} ${draft.publisherName || ""} ${draft.url || ""} ${draft.description || ""}`.toLowerCase();
     const isSportsGymDraft =
       /\b(gimnasio|gym|fitness|crossfit|natatorio|nataci[oó]n|aquagym|pileta|hockey|polideportivo|club\s+deportivo|musculaci[oó]n)\b/i.test(draftTextFull) ||
       /gimnasio|gym|fitness/i.test(draft.url || "");
-
-    if (isSportsGymDraft) {
-      for (const cat of Array.from(resolvedCategoryRoots)) {
-        if (/explorando\s*opciones|migra|visas?|residencia|ciudadan/i.test(cat)) {
-          resolvedCategoryRoots.delete(cat);
-        }
-      }
-      for (const sub of Array.from(resolvedSubcategories)) {
-        if (/explorando\s*opciones|migra|visas?|residencia|ciudadan/i.test(sub)) {
-          resolvedSubcategories.delete(sub);
-        }
-      }
-    }
-
-    const finalCatSel = Array.from(resolvedCategoryRoots);
-    const finalSubcatSel = Array.from(resolvedSubcategories);
 
     setPCategorySelections(finalCatSel);
     setPCategory(finalCatSel[0] || "");
@@ -3703,32 +3530,18 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPSubcategorySelections(finalSubcatSel);
     setPSubcategory(finalSubcatSel[0] || "");
 
-    // 1.b Resolve Prestaciones against DB prestacionRoots
-    const resolvedPrestaciones = new Set<string>();
-    const rawInputPrestaciones = [
-      ...(Array.isArray((draft as any).prestaciones) ? (draft as any).prestaciones : []),
-      ...rawInputCategories,
-    ].filter(Boolean);
-    for (const rawPres of rawInputPrestaciones) {
-      const presNorm = String(rawPres).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-      if (!presNorm) continue;
-      const matchPres = prestacionRoots.find((r) => {
-        const rNorm = r.description.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        return rNorm === presNorm;
-      });
-      if (matchPres) {
-        resolvedPrestaciones.add(matchPres.description);
-      }
-    }
-    const isHotelOrLodgingDraft =
-      !isEduDraft &&
-      !isSportsGymDraft &&
-      /\b(hotel|hostel|apart\s*hotel|posada|alojamiento|hospedaje|resort|caba[ñn]as)\b/i.test(draftTextFull);
-    if (isHotelOrLodgingDraft) {
-      const alojPres = prestacionRoots.find((r) => /alojamiento|hospedaje/i.test(r.description.toLowerCase()));
-      if (alojPres) resolvedPrestaciones.add(alojPres.description);
-    }
-    setPPrestaciones(Array.from(resolvedPrestaciones));
+    const resolvedPrestaciones = Array.from(
+      new Set(
+        (draft.prestaciones || [])
+          .map((raw) => {
+            const norm = normalizeComparable(raw);
+            if (!norm) return "";
+            return prestacionRoots.find((r) => normalizeComparable(r.description) === norm)?.description || "";
+          })
+          .filter(Boolean)
+      )
+    );
+    setPPrestaciones(resolvedPrestaciones);
 
     // 2. Resolve Provider Activities directly against DB actividadRoots
     const resolvedActivities = new Set<string>();
@@ -3900,20 +3713,27 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         });
       });
 
+      const root = [targetDraft.category, ...(targetDraft.categorySelections || [])]
+        .map(name => primaryCategoryRoots.find(candidate => normalizeComparable(candidate.description) === normalizeComparable(name || ""))).find(Boolean);
+      const children = root ? categories.filter(child => child.parentId === root.id) : [];
+      const selectedChildren = Array.from(new Set([targetDraft.subcategory, ...(targetDraft.subcategorySelections || [])]
+        .map(name => children.find(child => normalizeComparable(child.description) === normalizeComparable(name || ""))?.description)
+        .filter((name): name is string => Boolean(name))));
       const payload = {
         title: targetDraft.title,
         titleI18n: targetDraft.titleI18n,
         description: targetDraft.description,
         descriptionI18n: targetDraft.descriptionI18n,
         publisherName: targetDraft.publisherName || null,
-        status: "active",
+        status: targetDraft.status || "draft",
+        headquarterCountry: targetDraft.headquarterCountry || null,
         featured: false,
-        category: targetDraft.category || null,
-        subcategory: targetDraft.subcategory || null,
+        category: root?.description || (primaryCategoryRoots.length ? null : targetDraft.category || null),
+        subcategory: selectedChildren[0] || (primaryCategoryRoots.length ? null : targetDraft.subcategory || null),
         primaryGroupKey: "category",
         country: targetDraft.country || null,
         city: targetDraft.city || null,
-        currency: targetDraft.currency || "USD",
+        currency: targetDraft.currency || null,
         price: targetDraft.price || null,
         pricePeriod: targetDraft.pricePeriod || null,
         languages: targetDraft.languages ? targetDraft.languages.split(",").map((s: string) => s.trim()).filter(Boolean) : null,
@@ -3921,8 +3741,13 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         website: targetDraft.website || null,
         filterOptionIds: matchedFilterOptionIds,
         fields: {
-          locationAddress: targetDraft.locationAddress || null,
-          headquarterLocations: targetDraft.headquarterLocations || [],
+          applicationDeadline: targetDraft.applicationDeadline || null,
+          destinationCountries: targetDraft.country ? [targetDraft.country] : [],
+          travelDestinations: targetDraft.country || targetDraft.city ? [{ country: targetDraft.country, city: targetDraft.city }] : [],
+          pricePeriod: targetDraft.pricePeriod || null,
+          locationAddress: null,
+          headquarterLocations: targetDraft.headquarterLocations?.length ? targetDraft.headquarterLocations :
+            (targetDraft.headquarterCity || targetDraft.headquarterCountry ? [{ city: targetDraft.headquarterCity || "", country: targetDraft.headquarterCountry || "", mapUrl: targetDraft.locationAddress || "" }] : []),
           providerInfoI18n: targetDraft.providerInfoI18n || null,
           providerRating: targetDraft.providerRating || null,
           providerReviewCount: targetDraft.providerReviewCount || null,
@@ -3932,11 +3757,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
           socialLinksDetailed: targetDraft.socialLinksDetailed || [],
           providerLogo: targetDraft.providerLogo || null,
           categorySelections: targetDraft.categorySelections || (targetDraft.category ? [targetDraft.category] : []),
-          subcategorySelections: targetDraft.subcategorySelections || (targetDraft.subcategory ? [targetDraft.subcategory] : []),
+          subcategorySelections: primaryCategoryRoots.length ? selectedChildren : targetDraft.subcategorySelections || [],
           providerActivities: targetDraft.providerActivities || [],
           providerTypes: targetDraft.providerTypes || [],
           providerModalities: targetDraft.providerModalities || [],
-          prestaciones: draftPrestaciones,
         },
       };
 
@@ -3978,17 +3802,19 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         fieldType = "title";
         currentVal = (pTitleI18n[sourceLang] || (sourceLang === "es" ? pTitle : "") || pTitleI18n.es || "").trim();
         const savedTitlePrompt =
-          activeScrapedFactsRef.current.customTitlePrompt ||
           (typeof window !== "undefined" ? window.localStorage.getItem("tgn_custom_title_prompt") : null) ||
+          activeScrapedFactsRef.current.customTitlePrompt ||
           "";
+        activeScrapedFactsRef.current.customTitlePrompt = savedTitlePrompt;
         promptToUse = savedTitlePrompt || "Reformular el título de manera comercial, atractiva, clara y profesional sin plantillas";
       } else if (target === "description") {
         fieldType = "description";
         currentVal = (pDescriptionI18n[sourceLang] || (sourceLang === "es" ? pDescription : "") || pDescriptionI18n.es || "").trim();
         const savedDescPrompt =
-          activeScrapedFactsRef.current.customDescPrompt ||
           (typeof window !== "undefined" ? window.localStorage.getItem("tgn_custom_desc_prompt") : null) ||
+          activeScrapedFactsRef.current.customDescPrompt ||
           "";
+        activeScrapedFactsRef.current.customDescPrompt = savedDescPrompt;
         promptToUse = savedDescPrompt || "Reformular la descripción en párrafos HTML <p> fluidos, profesionales y naturales, destacando la propuesta de valor sin plantillas rígidas";
       } else if (target === "provider_info") {
         fieldType = "provider_info";
@@ -4249,7 +4075,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         images: currentImages,
         socialLinksDetailed: pSocialLinksDetailed,
         extraDescriptions: currentExtraDescriptions,
-        status: (pStatus as any) || "active",
+        applicationDeadline: pFieldsBase.applicationDeadline || undefined,
+        prestaciones: pPrestaciones,
+        status: (pStatus as any) || "draft",
       };
 
       if (activeDraftQueueIndex !== null && activeDraftQueueIndex >= 0 && activeDraftQueueIndex < queue.length) {
@@ -4558,7 +4386,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       : [];
     setPCategorySelections(fieldCategorySelections.length ? fieldCategorySelections : (pub.category ? [pub.category] : []));
     setPSubcategorySelections(fieldSubcategorySelections.length ? fieldSubcategorySelections : (pub.subcategory ? [pub.subcategory] : []));
-    setPPrimaryGroupKey("category");
+    setPPrimaryGroupKey(pub.primaryGroupKey || "category");
     setPCategoryOptionId("");
     setPSubcategoryOptionId("");
     setPContentLanguage(pub.contentLanguage ?? "es");
@@ -4582,7 +4410,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPHeadquarterMapUrl(primaryHeadquarter.mapUrl);
     setPHeadquarterExtras(headquarterRaw.slice(1));
     setPCity(pub.city ?? "");
-    setPCurrency(pub.currency ?? "ARS");
+    setPCurrency(pub.currency ?? "");
     setPPrice(pub.price ?? "");
     setPPricePeriod((pub.fields as any)?.pricePeriod ?? "month");
     const normalizedPriceByCurrency = Array.isArray((pub.fields as any)?.priceByCurrency)
@@ -4695,15 +4523,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         ? (pub.fields as any).prestaciones.map((entry: any) => String(entry))
         : []
     );
-    const resolvedPrestacionCategory =
+    const linkedPrestacionCategory =
       String((pub.fields as any)?.prestationResources?.[0]?.prestationRef ?? "").trim() ||
       String((pub.fields as any)?.prestationSteps?.[0]?.prestationRef ?? "").trim() ||
       String((pub.fields as any)?.prestationFaqs?.[0]?.prestationRef ?? "").trim() ||
-      String((pub.fields as any)?.prestationColorBlocks?.[0]?.prestationRef ?? "").trim() ||
+      String((pub.fields as any)?.prestationColorBlocks?.[0]?.prestationRef ?? "").trim();
+    const resolvedPrestacionCategory = linkedPrestacionCategory ||
       (Array.isArray((pub.fields as any)?.prestaciones) && (pub.fields as any).prestaciones.length
         ? String((pub.fields as any).prestaciones[0] ?? "").trim()
         : "");
-    setPPrestacionCategory(resolvedPrestacionCategory);
+    setPPrestacionCategory(pub.primaryGroupKey === "prestacion" ? resolvedPrestacionCategory : linkedPrestacionCategory);
     setPPrestacionDestinationCountries(
       Array.isArray((pub.fields as any)?.destinationCountries)
         ? (pub.fields as any).destinationCountries.map((entry: any) => String(entry ?? "")).filter(Boolean)
@@ -4881,6 +4710,10 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
   }
 
   function cancelEdit() {
+    setPPrestacionHeroTitleI18n({ es: "" });
+    setPPrestacionHeroSubtitleI18n({ es: "" });
+    setPEditorMode("publicacion");
+    setPPrestacionCategory("");
     setActiveDraftQueueIndex(null);
     setEditingId(null);
     setSaveMessage("");
@@ -5079,6 +4912,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       }),
     [validRoots, categories, filterGroups]
   );
+
+  const primaryCategoryRoots = publicationCategoryRoots.filter(root => {
+    const group = filterGroupById.get(resolveCategoryBlockId(root) || "");
+    return [group?.key, group?.label].some(value => /^(category|categories|categorias?)$/.test(normalizeComparable(value || "")));
+  });
 
   const groupCategoriesForPublicationPicker = (items: Category[]) => {
     const groups = new Map<string, { label: string; items: Category[] }>();
@@ -8215,12 +8053,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         force: false,
       });
 
-      const res = await api("/api/admin/publications", {
+      const res = await api<{ ok: boolean; error?: string; item?: Publication }>("/api/admin/publications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: pub.id,
-          status: pub.status || "active",
           titleI18n: translated.titleI18n,
           descriptionI18n: translated.descriptionI18n,
           categoryI18n: translated.categoryI18n,
@@ -8239,6 +8076,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         setPublications((prev) =>
           prev.map((item) => {
             if (item.id !== pub.id) return item;
+            if (res.item) return res.item;
             return {
               ...item,
               titleI18n: translated.titleI18n,
@@ -8251,7 +8089,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 extraDescriptions: translated.extraDescriptions,
                 socialLinksDetailed: translated.socialLinksDetailed,
               },
-              languages: ["es", "en", "pt", "it"],
+              languages: item.languages,
             };
           })
         );
@@ -8278,39 +8116,14 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     });
   }, [publications, publicationCountryFilter]);
 
-  const typeFilterCounts = useMemo(() => {
-    let all = 0;
-    let pub = 0;
-    let prest = 0;
-    baseFilteredByCountry.forEach((item) => {
-      if (publicationCategoryFilter !== "todas") {
-        const targetCat = publicationCategoryFilter.toLowerCase().trim();
-        const matchesCategory =
-          String(item.category ?? "").trim().toLowerCase() === targetCat ||
-          String(item.subcategory ?? "").trim().toLowerCase() === targetCat ||
-          (Array.isArray(item.filterOptions) &&
-            item.filterOptions.some(
-              (fo: any) =>
-                String(fo?.filterOption?.label ?? "").trim().toLowerCase() === targetCat ||
-                String(fo?.filterOption?.value ?? "").trim().toLowerCase() === targetCat
-            )) ||
-          (item.fields && typeof item.fields === "object" &&
-            (String((item.fields as any).category ?? "").trim().toLowerCase() === targetCat ||
-             String((item.fields as any).subcategory ?? "").trim().toLowerCase() === targetCat));
-        if (!matchesCategory) return;
-      }
-      all++;
-      if (item.primaryGroupKey === "prestacion") prest++;
-      else pub++;
-    });
-    return { all, pub, prest };
-  }, [baseFilteredByCountry, publicationCategoryFilter]);
-
   const filteredPublications = publications
     .filter((item) => {
       if (isHomeHowPublication(item)) return false;
       const query = publicationSearch.toLowerCase().trim();
+      const pubCode = formatPublicationCode(item);
       const matchesSearch = !query || [
+        pubCode,
+        item.codeNumber != null ? String(item.codeNumber) : null,
         item.title,
         item.id,
         item.publisherName,
@@ -9959,7 +9772,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                 <input
                   type="file"
                   accept={IMAGE_FILE_ACCEPT}
-                  onChange={(e) => handleProviderLogoUpload(e.target.files?.[0] ?? null)}
+                  onChange={(e) => handleProviderLogoUpload(e.target.files?.[0] ?? null).catch(() => {})}
                   className="w-full min-w-0 text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#007D92] hover:file:bg-[#00A9C6]/20"
                 />
                 {pProviderLogo ? (
@@ -11080,7 +10893,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               type="file"
               accept={IMAGE_FILE_ACCEPT}
               multiple
-              onChange={(e) => handleImageUpload(e.target.files)}
+              onChange={(e) => handleImageUpload(e.target.files).catch(() => {})}
               className="w-full min-w-0 text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#007D92] hover:file:bg-[#00A9C6]/20"
             />
             {imageList.length ? (
@@ -11243,7 +11056,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                   <input type="file" accept={IMAGE_FILE_ACCEPT} onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
-                    void fileToUploadAsset(file).then((asset) => setPPrestacionHeroImageI18n((prev) => setLangText(prev.es ?? "", prev, pLang, asset.url))).catch(() => null);
+                    void uploadPublicationImage(file).then((asset) => setPPrestacionHeroImageI18n((prev) => setLangText(prev.es ?? "", prev, pLang, asset.url))).catch(() => null);
                   }} className="w-full min-w-0 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#00A9C6]/10 file:px-3 file:py-1.5 file:font-semibold file:text-[#007D92]" />
                 </div>
               </div>
@@ -11292,7 +11105,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                             {getLangEditValue(card.subtitleI18n, pLang) ? <div className="mt-1 text-xs text-slate-600">{getLangEditValue(card.subtitleI18n, pLang)}</div> : null}
                             {(card.checkItemsI18n ?? []).length ? (
                               <ul className="mt-2 space-y-1 text-xs text-slate-700">
-                                {(card.checkItemsI18n ?? []).slice(0, 3).map((itemI18n, i) => <li key={`prev-check-${idx}-${i}`} className="text-emerald-600">✓ {getLangEditValue(itemI18n, pLang)}</li>)}
+                                {(card.checkItemsI18n ?? []).map((itemI18n, i) => <li key={`prev-check-${idx}-${i}`} className="text-emerald-600">✓ {getLangEditValue(itemI18n, pLang)}</li>)}
                               </ul>
                             ) : null}
                             {(card.colorNoteTitle || card.colorNoteText) ? (
@@ -11315,7 +11128,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            void fileToUploadAsset(file).then((asset) => {
+                            void uploadPublicationImage(file).then((asset) => {
                               setPPrestacionResources((prev) => prev.map((it, i) => i === idx ? { ...it, image: pLang === "es" ? asset.url : it.image, imageI18n: setLangText(it.image, it.imageI18n, pLang, asset.url) } : it));
                             }).catch(() => null);
                           }}
@@ -11340,7 +11153,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                       <div className="mt-3">
                         <label className="text-xs font-medium text-slate-500">Ítems con check</label>
                         <div className="mt-1 flex gap-2">
-                          <input value={resourceItemDrafts[idx] ?? ""} onChange={(e) => setResourceItemDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} className="h-9 flex-1 rounded-xl border border-slate-200 px-3 text-sm" placeholder="Agregar ítem..." />
+                          <input onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.parentElement?.querySelector("button")?.click(); } }} value={resourceItemDrafts[idx] ?? ""} onChange={(e) => setResourceItemDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} className="h-9 flex-1 rounded-xl border border-slate-200 px-3 text-sm" placeholder="Agregar ítem..." />
                           <button type="button" onClick={() => {
                             const value = (resourceItemDrafts[idx] ?? "").trim();
                             if (!value) return;
@@ -11484,7 +11297,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          void fileToUploadAsset(file).then((asset) => {
+                          void uploadPublicationImage(file).then((asset) => {
                             setPPrestacionSteps((prev) => prev.map((it, i) => i === idx ? { ...it, image: pLang === "es" ? asset.url : it.image, imageI18n: setLangText(it.image ?? "", it.imageI18n, pLang, asset.url) } : it));
                           }).catch(() => null);
                         }}
@@ -11674,6 +11487,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
           {!isNewPublicationPage ? (
           <>
+          {!showPublicationEditor && saveMessage && <p role="status" className="mt-3 text-emerald-700">{saveMessage}</p>}
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-slate-400">Total</p><p className="mt-2 text-3xl font-bold text-slate-800">{publications.length}</p><p className="text-xs text-slate-400">-3 en el mes · +87 · -8</p></div>
             <div className="rounded-2xl border border-violet-100 bg-violet-50 p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-widest text-violet-500">Pagas</p><p className="mt-2 text-3xl font-bold text-violet-700">{paidPublications.length}</p></div>
@@ -11756,85 +11570,22 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
             {/* Grid de Filtros (Izquierda) y Botones de Acción (Derecha) perfectamente alineados por fila */}
             <div className="mb-6 grid grid-cols-1 lg:grid-cols-[1fr_260px] gap-2.5 items-center">
               {/* FILA 1: Selector de Países <---> Botón + Nueva */}
-              <div className="w-full relative z-30" ref={countryDropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setCountryDropdownOpen((prev) => !prev)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2"
+              <div className="w-full">
+                <select
+                  value={publicationCountryFilter}
+                  onChange={(event) => {
+                    setPublicationCountryFilter(event.target.value);
+                    setPublicationCurrentPage(1);
+                  }}
+                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer"
                 >
-                  <span className="flex items-center gap-2 truncate">
-                    {publicationCountryFilter === "todos" ? (
-                      <>
-                        <span className="text-sm shrink-0">🌍</span>
-                        <span className="truncate">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</span>
-                      </>
-                    ) : (
-                      <>
-                        <CountryFlagIcon country={publicationCountryFilter} />
-                        <span className="truncate">
-                          {publicationCountryFilter} ({availablePublicationCountries.find((c) => c.country.toLowerCase() === publicationCountryFilter.toLowerCase())?.count ?? 0})
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${countryDropdownOpen ? "rotate-180" : ""}`} />
-                </button>
-
-                {countryDropdownOpen && (
-                  <div className="absolute left-0 top-full mt-1.5 w-full bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2.5 max-h-[380px] overflow-y-auto flex flex-col gap-1.5">
-                    {/* Opción: Todos los países */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPublicationCountryFilter("todos");
-                        setPublicationCurrentPage(1);
-                        setCountryDropdownOpen(false);
-                      }}
-                      className={`w-full text-left rounded-xl border p-2.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                        publicationCountryFilter === "todos"
-                          ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92]"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/50 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="text-sm shrink-0">🌍</span>
-                        <span>Todos los países</span>
-                      </span>
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
-                        {publications.filter((p) => !isHomeHowPublication(p)).length}
-                      </span>
-                    </button>
-
-                    {/* Lista de países con sus banderitas */}
-                    {availablePublicationCountries.map(({ country, count }) => {
-                      const isSelected = publicationCountryFilter.toLowerCase() === country.toLowerCase();
-                      return (
-                        <button
-                          key={`country-opt-${country}`}
-                          type="button"
-                          onClick={() => {
-                            setPublicationCountryFilter(country);
-                            setPublicationCurrentPage(1);
-                            setCountryDropdownOpen(false);
-                          }}
-                          className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between gap-2 cursor-pointer ${
-                            isSelected
-                              ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <CountryFlagIcon country={country} />
-                            <span className="truncate">{country}</span>
-                          </span>
-                          <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  <option value="todos">Todos los países ({publications.filter((p) => !isHomeHowPublication(p)).length})</option>
+                  {availablePublicationCountries.map(({ country, count }) => (
+                    <option key={country} value={country}>
+                      {country} ({count})
+                    </option>
+                  ))}
+                </select>
               </div>
               <button
                 type="button"
@@ -11845,7 +11596,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               </button>
 
               {/* FILA 2: Selector de Categorías con acordeón de Otras Categorías <---> Botón Generar con IA / Web Scraper */}
-              <div className="w-full relative z-20" ref={categoryDropdownRef}>
+              <div className="w-full relative" ref={categoryDropdownRef}>
                 <button
                   type="button"
                   onClick={() => setCategoryDropdownOpen((prev) => !prev)}
@@ -11887,7 +11638,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
                           Categorías principales
                         </div>
-                        <div className="flex flex-col gap-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                           {primaryCategories.map((c) => {
                             const count = getCategoryPubCount(c.description);
                             const isSelected = publicationCategoryFilter === c.description;
@@ -11937,7 +11688,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         </button>
 
                         {otherCategoriesExpanded && (
-                          <div className="flex flex-col gap-1.5 mt-2 animate-in fade-in duration-200">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-2 animate-in fade-in duration-200">
                             {otherCategories.map((c) => {
                               const count = getCategoryPubCount(c.description);
                               const isSelected = publicationCategoryFilter === c.description;
@@ -11980,96 +11731,29 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
               </button>
 
               {/* FILA 3: Selector de Tipos + Buscar <---> Botón Actualizar Bloques (Excel / Prompt) */}
-              <div className="flex items-center gap-2.5 w-full relative z-10">
-                {/* Selector personalizado de Tipos */}
-                <div className="relative w-44 sm:w-52 shrink-0" ref={typeDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setTypeDropdownOpen((prev) => !prev)}
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate">
-                      {publicationTypeFilter === "todas"
-                        ? `Todos los tipos (${typeFilterCounts.all})`
-                        : publicationTypeFilter === "publicacion"
-                        ? `Publicaciones (${typeFilterCounts.pub})`
-                        : `Prestaciones (${typeFilterCounts.prest})`}
-                    </span>
-                    <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${typeDropdownOpen ? "rotate-180" : ""}`} />
-                  </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={publicationTypeFilter}
+                  onChange={(event) => {
+                    setPublicationTypeFilter(event.target.value as "todas" | "publicacion" | "prestacion");
+                    setPublicationCurrentPage(1);
+                  }}
+                  className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer min-w-[150px]"
+                >
+                  <option value="todas">Todos los tipos</option>
+                  <option value="publicacion">Publicaciones</option>
+                  <option value="prestacion">Prestaciones</option>
+                </select>
 
-                  {typeDropdownOpen && (
-                    <div className="absolute left-0 top-full mt-1.5 w-56 sm:w-64 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 p-2 flex flex-col gap-1.5 animate-in fade-in duration-150">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationTypeFilter("todas");
-                          setPublicationCurrentPage(1);
-                          setTypeDropdownOpen(false);
-                        }}
-                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                          publicationTypeFilter === "todas"
-                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92]"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/50 hover:bg-slate-50"
-                        }`}
-                      >
-                        <span>Todos los tipos</span>
-                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-bold">
-                          {typeFilterCounts.all}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationTypeFilter("publicacion");
-                          setPublicationCurrentPage(1);
-                          setTypeDropdownOpen(false);
-                        }}
-                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
-                          publicationTypeFilter === "publicacion"
-                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
-                        }`}
-                      >
-                        <span>Publicaciones</span>
-                        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
-                          {typeFilterCounts.pub}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPublicationTypeFilter("prestacion");
-                          setPublicationCurrentPage(1);
-                          setTypeDropdownOpen(false);
-                        }}
-                        className={`w-full text-left rounded-xl border p-2.5 text-xs font-medium transition flex items-center justify-between cursor-pointer ${
-                          publicationTypeFilter === "prestacion"
-                            ? "border-[#00A9C6] bg-[#00A9C6]/10 text-[#007D92] font-semibold"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-[#00A9C6]/60 hover:bg-[#00A9C6]/5"
-                        }`}
-                      >
-                        <span>Prestaciones</span>
-                        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-bold">
-                          {typeFilterCounts.prest}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Input de Búsqueda */}
-                <div className="relative flex-1 min-w-0">
+                <div className="relative flex-1 min-w-[200px]">
                   <input
                     value={publicationSearch}
                     onChange={(event) => {
                       setPublicationSearch(event.target.value);
                       setPublicationCurrentPage(1);
                     }}
-                    placeholder="Buscar..."
-                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 pr-8 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 font-medium placeholder:text-slate-400"
+                    placeholder="Buscar por título, código (ej: PU-1-arg, PR-2-esp), país..."
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-200"
                   />
                   {publicationSearch && (
                     <button
@@ -12078,7 +11762,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         setPublicationSearch("");
                         setPublicationCurrentPage(1);
                       }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
                     >
                       ✕
                     </button>
@@ -12160,7 +11844,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                         <div className="text-sm font-semibold text-slate-900">
                           {normalizeVisibleText(isFeedback ? "Feedback general" : (report.publicationTitle || "Publicación sin título"))}
                         </div>
-                        <div className="mt-1 text-xs text-slate-500">Publicación ID: {normalizeVisibleText(report.publicationId || "-")}</div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          Publicación ID:{" "}
+                          <strong className="font-bold text-slate-800">
+                            {reportedPublication ? formatPublicationCode(reportedPublication) : normalizeVisibleText(report.publicationId || "-")}
+                          </strong>
+                        </div>
                         <div className="mt-1 text-xs text-slate-500">Denunciante: {normalizeVisibleText(report.fullName || "-")} · {normalizeVisibleText(report.email || "-")} · {normalizeVisibleText(report.contact || "-")}</div>
                       </div>
                       <span className="text-xs font-semibold text-rose-600">{isOpen ? "Ocultar" : "Ver detalle"}</span>
@@ -12216,6 +11905,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
                     />
                     <div className="flex-1 min-w-0">
                       <div className="inline-flex flex-wrap items-center gap-2">
+                      <span
+                        title={`ID interno: ${p.id}`}
+                        className="rounded-md border border-slate-300 bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold tracking-wide text-white"
+                      >
+                        {formatPublicationCode(p)}
+                      </span>
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
                         {statusLabel(p.status)}
                       </span>
@@ -12324,7 +12019,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
 
                 <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                     <a
-                      href={p.primaryGroupKey === "prestacion" ? `/prestaciones/${encodeURIComponent(p.id)}` : `/publicacion/${encodeURIComponent(p.id)}`}
+                      href={`/${p.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"}/${encodeURIComponent(p.id)}?preview=admin`}
                       target="_blank"
                       rel="noreferrer"
                       className="rounded-lg border border-cyan-200 px-3 py-1.5 text-xs text-cyan-700 hover:bg-cyan-50"
@@ -12546,6 +12241,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         onApproveDirectly={handleApproveAiDraftDirectly}
         categories={categories}
         filterGroups={filterGroups}
+        existingPublications={publications}
       />
       {/* Barra de acción flotante al hacer scroll cuando hay publicaciones seleccionadas */}
       {selectedPublicationIds.size > 0 && (

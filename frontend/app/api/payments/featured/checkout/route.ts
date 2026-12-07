@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const response = await fetch(`${backendApiUrl}/api/payments/featured/checkout`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", cookie: req.headers.get("cookie") ?? "", origin: req.headers.get("origin") ?? "" },
       body: JSON.stringify(body),
       cache: "no-store",
     });
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
     return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "unknown" },
+      { ok: false, error: "No se pudo consultar el servicio de pagos." },
       { status: 500 },
     );
   }

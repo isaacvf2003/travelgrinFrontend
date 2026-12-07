@@ -20,7 +20,6 @@ import {
   type CurrencyCode,
 } from "@/app/lib/currency";
 import { useSearchNavigation } from "./SearchNavigationContext";
-import { detectCategoryAndSubcategoriesFromQuery } from "@/app/lib/smartSearchClient";
 
 function joinCsv(values: string[]) {
   return [...new Set(values)].filter(Boolean).join(",");
@@ -109,7 +108,7 @@ function fixSpanishFilterAccents(text: string, locale: string) {
   if (key === "que incluye") return "Qué incluye";
   if (key === "basica") return "Básica";
   if (key === "ingles") return "Inglés";
-  return text;
+  return trimmed.replace(/^(¿|¡)(\p{L})/u, (_, mark, letter) => mark + letter.toUpperCase());
 }
 
 const HIDDEN_PUBLIC_PUBLICATION_TYPES = new Set(["partner", "recurso complementario"]);
@@ -344,7 +343,7 @@ function publicationMatchesPricePreset(
 
 function toSentenceCase(text: string) {
   if (!text) return "";
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return text.replace(/^(¿?¡?)(\p{L})/u, (_, prefix, letter) => prefix + letter.toUpperCase());
 }
 
 function Section({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
@@ -609,27 +608,9 @@ export default function Filters({
     return availableBuckets[bucketKey];
   };
 
-  const autoDetectedIntent = useMemo(() => {
-    const q = optimisticParams.get("q");
-    const hasExplicitCategory = Boolean(optimisticParams.get("category"));
-    const hasExplicitSubcategory = Boolean(optimisticParams.get("subcategory"));
-    if (!q || (hasExplicitCategory && hasExplicitSubcategory)) {
-      return { matchedCategories: [], matchedSubcategories: [] };
-    }
-    return detectCategoryAndSubcategoriesFromQuery(q, categories);
-  }, [optimisticParams, categories]);
-
-  const activeCategoryList = useMemo(() => {
-    const explicit = splitCategoryCsv(optimisticParams.get("category"));
-    if (explicit.length > 0) return explicit;
-    return autoDetectedIntent.matchedCategories;
-  }, [optimisticParams, autoDetectedIntent, categoryLabels]);
-
-  const activeSubcategoryList = useMemo(() => {
-    const explicit = splitCategoryCsv(optimisticParams.get("subcategory"));
-    if (explicit.length > 0) return explicit;
-    return autoDetectedIntent.matchedSubcategories;
-  }, [optimisticParams, autoDetectedIntent, categoryLabels]);
+  // Only URL-backed selections are applied filters. AI intent is used for ranking, not checkbox state.
+  const activeCategoryList = useMemo(() => splitCategoryCsv(optimisticParams.get("category")), [optimisticParams, categoryLabels]);
+  const activeSubcategoryList = useMemo(() => splitCategoryCsv(optimisticParams.get("subcategory")), [optimisticParams, categoryLabels]);
 
   const setParamCsv = (key: string, value: string, checked: boolean) => {
     applySearchParams((next) => {
@@ -929,6 +910,7 @@ export default function Filters({
   const groupsForSidebar = useMemo(() => {
     return orderedGroups
       .filter((group) => {
+        if (group.key === "price") return false;
         const groupAvail = getAvailableSetForGroup(group);
         if (isCategoryGroup(group)) {
           const tree = categoryTreeByBlock.get(group.id);

@@ -1,5 +1,5 @@
-import AdminControlLayout from "@/app/tgn-panel-control/ui/AdminControlLayout";
-import AdminPanel from "@/app/tgn-panel-control/ui/AdminPanel";
+import AdminControlLayout from "@/app/tgn-panel-control/ui-modular/AdminControlLayoutModular";
+import AdminPanel from "@/app/tgn-panel-control/ui-modular/AdminPanelModular";
 import { getAdminFromCookie } from "@/app/api/_lib/auth";
 import { redirect } from "next/navigation";
 

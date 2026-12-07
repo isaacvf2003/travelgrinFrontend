@@ -124,7 +124,7 @@ export default function SearchBar() {
   }, []);
 
   // Typewriter effect state: strictly driven by live active offers in titlePool
-  const titlePool = useSmartSearchSuggestions(locale, destinationCountry);
+  const titlePool = useSmartSearchSuggestions(locale, destinationCountry, selectedCountry || params.get("country") || "");
   const typewriterPhrases = useMemo(() => {
     const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
     const seen = new Set<string>();

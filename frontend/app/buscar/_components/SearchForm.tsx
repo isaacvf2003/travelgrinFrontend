@@ -94,10 +94,11 @@ export default function SearchForm({
     >
   >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
+  const passportCountry = params.get("country") || "";
 
   // Typewriter effect state for placeholder: strictly driven by live active offers in titlePool
   const [typewriterText, setTypewriterText] = useState("");
-  const titlePool = useSmartSearchSuggestions(locale, destinationCountry);
+  const titlePool = useSmartSearchSuggestions(locale, destinationCountry, passportCountry);
   const typewriterPhrases = useMemo(() => {
     const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
     const seen = new Set<string>();
@@ -179,7 +180,7 @@ export default function SearchForm({
     }
 
     const clippedQuery = trimmed.slice(0, 450);
-    const cacheKey = `${locale}|${destinationCountry}|${normalizeTypoText(clippedQuery)}`;
+    const cacheKey = `${locale}|${destinationCountry}|${passportCountry}|${normalizeTypoText(clippedQuery)}`;
     const cached = previewCacheRef.current.get(cacheKey);
     if (cached) {
       setLivePreviewItems(cached.items);
@@ -190,6 +191,8 @@ export default function SearchForm({
     }
 
     const controller = new AbortController();
+    setLivePreviewItems([]);
+    setUserGoalSummary("");
     setIsLoadingPreview(true);
 
     const timer = setTimeout(async () => {
@@ -201,6 +204,7 @@ export default function SearchForm({
             q: clippedQuery,
             locale,
             destinationCountry,
+            passportCountry,
             limit: 4,
           }),
           signal: controller.signal,
@@ -210,7 +214,7 @@ export default function SearchForm({
           return;
         }
         const json = await res.json().catch(() => null);
-        if (json && json.ok && Array.isArray(json.items)) {
+        if (!controller.signal.aborted && json && json.ok && Array.isArray(json.items)) {
           const summaryText = typeof json.userGoalSummary === "string" ? json.userGoalSummary : "";
           setLivePreviewItems(json.items);
           setWantsAddressOrHq(Boolean(json.wantsAddressOrHq));
@@ -239,7 +243,7 @@ export default function SearchForm({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [inputValue, isFocused, locale, destinationCountry]);
+  }, [inputValue, isFocused, locale, destinationCountry, passportCountry]);
 
   // Handle clicking/tapping outside to close suggestions dropdown
   useEffect(() => {
