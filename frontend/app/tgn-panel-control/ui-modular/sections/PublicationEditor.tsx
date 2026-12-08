@@ -1793,9 +1793,10 @@ export default function PublicationEditor({
     const selectedCategoryMetas = rawCategories.map(
       (value) => categoryAliasToMeta.get(normalizeComparable(value)) ?? { value, root: value, taxonomy: "categoria", parentId: null },
     );
-    const mappedCategories = Array.from(new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria").map((item) => item.root).filter(Boolean)));
+    const manualFilterMetas = normalizeStringArray(extra.filterSelections as string[] | string | undefined).map(value=>categoryAliasToMeta.get(normalizeComparable(value))).filter((item):item is NonNullable<typeof item>=>Boolean(item)&&!["actividad","modalidad","idiomas","prestacion","prestaciones","tipo","tipos"].includes(item?.taxonomy||""));
+    const mappedCategories = Array.from(new Set([...selectedCategoryMetas.filter(item=>item.taxonomy==="categoria"),...manualFilterMetas].map(item=>item.root).filter(Boolean)));
     const mappedSubcategories = Array.from(
-      new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria" && item.parentId).map((item) => item.value).filter(Boolean)),
+      new Set([...selectedCategoryMetas.filter(item=>item.taxonomy==="categoria"),...manualFilterMetas].filter(item=>item.parentId).map(item=>item.value).filter(Boolean)),
     );
     const categoryActivities = selectedCategoryMetas.filter((item) => item.taxonomy === "actividad").map((item) => item.root || item.value).filter(Boolean);
     const categoryModalities = selectedCategoryMetas.filter((item) => item.taxonomy === "modalidad").map((item) => item.root || item.value).filter(Boolean);
@@ -1949,9 +1950,16 @@ export default function PublicationEditor({
         }
       });
     }
+    const providerLang = (["es","en","pt","it"].includes(String(extra.locale)) ? String(extra.locale) : "es") as Lang;
+    const blockTitles = [{es:"Requisitos",en:"Requirements",pt:"Requisitos",it:"Requisiti"},{es:"Disponibilidad y duración",en:"Availability and duration",pt:"Disponibilidade e duração",it:"Disponibilità e durata"}];
+    const safePlain = (v:unknown)=>String(v??"").trim().slice(0,500).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    [extra.requirements,extra.availability].forEach((value,index)=>{
+      const body=safePlain(value);const titles=blockTitles[index];
+      if(body&&!newExtraDescriptions.some(b=>b.title===titles.es||b.title===titles[providerLang]))newExtraDescriptions.push({title:titles[providerLang],body,titleI18n:titles,bodyI18n:{[providerLang]:body},lang:providerLang,visibleInCard:false});
+    });
     setPExtraDescriptions(newExtraDescriptions);
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
-    setPProviderInfoI18n((prev) => ({ ...prev, es: providerProfileText || prev.es || "" }));
+    setPProviderInfoI18n({[providerLang]:safePlain(providerProfileText)});
     setPProviderActivities(activities);
     setPProviderTypes(profileTypes);
     setPProviderModalities(modalities);
@@ -1964,14 +1972,17 @@ export default function PublicationEditor({
     setPCountry(selected.destinationCountry || String(extra.destinationCountry ?? ""));
     setPHeadquarterCountry(selected.headquarterCountry || String(extra.headquarterCountry ?? "") || selected.destinationCountry || "");
     setPHeadquarterMapUrl(String(extra.headquarterMapUrl ?? ""));
+    setPHeadquarterCity(String(extra.headquarterCity ?? extraVenues[0]?.city ?? ""));
     setPHeadquarterExtras(
-      extraVenues.map((venue) => ({
+      extraVenues.filter((venue,index)=>index!==0 || String(venue.country??"")!==String(extra.headquarterCountry??selected.headquarterCountry??"") || String(venue.city??"")!==String(extra.headquarterCity??"")).map((venue) => ({
         country: String(venue.country ?? ""),
         city: String(venue.city ?? venue.address ?? ""),
         mapUrl: String(venue.mapUrl ?? ""),
       })),
     );
-    setPCity(selected.city || String(extra.city ?? ""));
+    setPCity(String(extra.destinationCity ?? selected.city ?? extra.city ?? ""));
+    setPProviderStartYear(String(extra.providerStartYear??"").replace(/[^0-9]/g,"").slice(0,4));
+    setPPricePeriod(["month","week","day","year","once"].includes(String(extra.pricePeriod))?String(extra.pricePeriod):"");
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
     setPWebsite(website);
     const linkByKey = new Map<string, SocialLinkDetail>();
