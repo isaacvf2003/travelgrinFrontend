@@ -10,8 +10,8 @@ const TTL = 45_000;
 // are requested separately so unrelated idle phrases never leak into a query.
 export function useSmartSearchSuggestions(locale: string, destinationCountry: string, passportCountry = "", query = "", enabled = true) {
   const q = query.trim().slice(0, 200);
-  const active = enabled && (!q || q.length >= 4);
-  const key = "tg_search_suggestions:v3:" + JSON.stringify([locale,destinationCountry,passportCountry,q]);
+  const active = enabled && (!q || q.length >= 2);
+  const key = "tg_search_suggestions:v4:" + JSON.stringify([locale,destinationCountry,passportCountry,q]);
   const [state,setState] = useState<{key:string;items:SanitizedSuggestionItem[]} | null>(null);
 
   useEffect(() => {
@@ -35,9 +35,23 @@ export function useSmartSearchSuggestions(locale: string, destinationCountry: st
         setState({key,items});
         try{sessionStorage.setItem(key,JSON.stringify({timestamp:Date.now(),items}));}catch{}
       }catch{}
-    },q?900:0);
+    },q?450:0);
     return()=>{clearTimeout(timer);controller.abort();};
   },[key,active,locale,destinationCountry,passportCountry,q]);
 
   return active&&state?.key===key?state.items:EMPTY;
+}
+
+
+// Instant completions are drawn only from the already loaded catalog suggestions.
+// Never substitute unrelated popular searches while the contextual request runs.
+export function matchingCatalogCompletions(items: SanitizedSuggestionItem[], query: string): SanitizedSuggestionItem[] {
+  const normalize = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu,"").replace(/[^\p{L}\p{N}\s]/gu," ").trim();
+  const fillers = new Set(["quiero","necesito","busco","estoy","buscando","me","gustaria","de","la","el","en","un","una","para","por","con","y","a","the","i","want","to","for","in","quero","preciso","em","vorrei","cerco"]);
+  const terms = normalize(query).split(/\s+/).filter(w=>w.length>=2&&!fillers.has(w));
+  if(!terms.length || terms.some(w=>["no","sin","excepto","not","without","sem","senza"].includes(w)))return [];
+  return items.filter(item=>{
+    const words=normalize(item.title||"").split(/\s+/);
+    return terms.every((term,i)=>words.some(word=>word===term||(i===terms.length-1&&term.length>=2&&word.startsWith(term))));
+  }).slice(0,8);
 }
