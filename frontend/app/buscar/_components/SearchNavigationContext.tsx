@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { readStoredDestination, writeStoredDestination } from "@/app/lib/destinationStore";
 
 type NavigationKind = "search" | "filter" | "context";
 type ApplySearchParams = (updater: (draft: URLSearchParams) => void, kind?: NavigationKind) => void;
@@ -60,6 +61,25 @@ export function SearchNavigationProvider({ children }: { children: React.ReactNo
     setKind(kind);
     startTransition(() => router.replace(nextUrl(pathname,draft), {scroll:false}));
   }, [pathname, router, sp]);
+
+  // Restore the selected destination even if only the compact search is mounted.
+  // The explicit "all destinations" action clears storage before navigating.
+  useEffect(() => {
+    if (isNavigating) return;
+    const current = params.get("destinationCountry");
+    if (current !== null) {
+      if (readStoredDestination() !== current) writeStoredDestination(current);
+      return;
+    }
+    const saved = readStoredDestination();
+    if (saved) applySearchParams(next => {
+      if (!next.has("destinationCountry")) {
+        next.set("destinationCountry",saved);
+        next.delete("page");
+        next.delete("prestacionesPage");
+      }
+    }, "context");
+  }, [params, isNavigating, applySearchParams]);
 
   const value = useMemo<SearchNavigationContextValue>(
     () => ({
