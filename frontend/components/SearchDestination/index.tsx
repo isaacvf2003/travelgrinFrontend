@@ -448,10 +448,11 @@ export default function SearchDestination() {
 
         {/* Submit button */}
         <ButtonSolid
-          title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{t("buscar")}</span>}
+          title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{isSearching ? ({es:"Buscando...",en:"Searching...",pt:"Buscando...",it:"Ricerca in corso..."}[locale] || "Buscando...") : t("buscar")}</span>}
           hexButton="#15A4AE"
           classStyle="z-0 cursor-pointer w-full lg:w-[9rem] bg-teal-500 hover:bg-teal-600 text-white px-4 py-3 rounded-lg font-medium transition-all duration-300 h-[4rem] shadow-lg hover:shadow-xl transform hover:-translate-y-1"
           hasSubmit={true}
+          disabled={isSearching}
           onSubmit={() => handleSearch()}
         />
       </div>
