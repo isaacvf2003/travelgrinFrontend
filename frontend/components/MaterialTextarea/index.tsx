@@ -39,7 +39,7 @@ const MaterialTextarea = ({
       textarea.style.height = "auto";
 
       // Calcular nueva altura con límites
-      const newHeight = Math.min(textarea.scrollHeight, 147);
+      const newHeight = Math.min(textarea.scrollHeight, labelAbove ? 320 : 147);
       textarea.style.height = `${newHeight}px`;
     }
   };
@@ -47,7 +47,7 @@ const MaterialTextarea = ({
   // Ajustar altura cuando cambie el valor
   useEffect(() => {
     adjustHeight();
-  }, [value]);
+  }, [value, labelAbove]);
 
   // Determinar si hay icono para ajustar el padding
   const hasIcon = isSearching || isStop || isContanos || isWeb;
@@ -91,12 +91,12 @@ const MaterialTextarea = ({
           onBlur={() => setIsFocused(false)}
           maxLength={maxLength}
           rows={1}
-          className={`w-full text-black p-4 pt-6   rounded-xl resize-none transition-all duration-300 outline-none overflow-hidden transform hover:scale-[1.01] focus:scale-[1.01] ${
+          className={`w-full text-black p-4 pt-6   rounded-xl resize-none transition-all duration-300 outline-none ${labelAbove ? "overflow-y-auto" : "overflow-hidden"} transform hover:scale-[1.01] focus:scale-[1.01] ${
             hasIcon ? "pl-12" : "pl-4"
           }`}
           style={{
             minHeight: isContanos ? "104px" : "90px",
-            maxHeight: "147px",
+            maxHeight: labelAbove ? "320px" : "147px",
             scrollbarWidth: "thin",
             scrollbarColor: "#14b8a6 #f1f5f9",
             lineHeight: "1.5",
