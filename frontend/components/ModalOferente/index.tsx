@@ -114,7 +114,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_tipo_perfil: "Tipo de perfil",
     oferente_seleccionar_imagen: "Seleccionar imagen",
     oferente_ninguna_imagen: "Ninguna imagen seleccionada",
-    oferente_sede: "Ubicación donde se cumple tu propuesta",
+    oferente_sede: "Sede principal del oferente",
     oferente_pais_sede: "País de la sede principal",
     oferente_ciudad_sede: "Ciudad de la sede principal",
     oferente_url_maps: "URL de Google Maps",
@@ -159,7 +159,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_toast_web: "Completá el sitio web",
     oferente_toast_terminos: "Debés aceptar términos y condiciones",
     oferente_turnstile_required: "Completa la verificacion.",
-    oferente_toast_sede: "Completá el país donde se cumple tu propuesta",
+    oferente_toast_sede: "Completá el país de tu sede principal",
     oferente_toast_categoria_limite: "Podés elegir hasta 3 subcategorías.",
     oferente_toast_subcategoria_requerida: "Debés seleccionar al menos 1 subcategoría (hasta 3).",
     oferente_toast_revision: "Tu publicación está en revisión",
@@ -228,7 +228,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_tipo_perfil: "Profile type",
     oferente_seleccionar_imagen: "Select image",
     oferente_ninguna_imagen: "No image selected",
-    oferente_sede: "Location where your proposal takes place",
+    oferente_sede: "Provider’s main headquarters",
     oferente_pais_sede: "Main headquarters country",
     oferente_ciudad_sede: "Headquarter city",
     oferente_url_maps: "Google Maps URL",
@@ -273,7 +273,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_toast_web: "Complete the website",
     oferente_toast_terminos: "You must accept terms and conditions",
     oferente_turnstile_required: "Please complete the verification.",
-    oferente_toast_sede: "Complete the country where your proposal takes place",
+    oferente_toast_sede: "Select the country of your main headquarters",
     oferente_toast_categoria_limite: "You can choose up to 3 subcategories.",
     oferente_toast_subcategoria_requerida: "You must select at least 1 subcategory (up to 3).",
     oferente_toast_revision: "Your publication is under review",
@@ -342,7 +342,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_tipo_perfil: "Tipo de perfil",
     oferente_seleccionar_imagen: "Selecionar imagem",
     oferente_ninguna_imagen: "Nenhuma imagem selecionada",
-    oferente_sede: "Local onde sua proposta acontece",
+    oferente_sede: "Sede principal do ofertante",
     oferente_pais_sede: "País da sede principal",
     oferente_ciudad_sede: "Cidade da sede principal",
     oferente_url_maps: "URL do Google Maps",
@@ -387,7 +387,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_toast_web: "Complete o site",
     oferente_toast_terminos: "Você deve aceitar os termos e condições",
     oferente_turnstile_required: "Complete a verificacao.",
-    oferente_toast_sede: "Preencha o país onde sua proposta acontece",
+    oferente_toast_sede: "Selecione o país da sua sede principal",
     oferente_toast_categoria_limite: "Você pode escolher até 3 subcategorias.",
     oferente_toast_subcategoria_requerida: "Você deve escolher pelo menos 1 subcategoria (até 3).",
     oferente_toast_revision: "Sua publicação está em revisão",
@@ -456,7 +456,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_tipo_perfil: "Tipo di profilo",
     oferente_seleccionar_imagen: "Seleziona immagine",
     oferente_ninguna_imagen: "Nessuna immagine selezionata",
-    oferente_sede: "Luogo in cui si svolge la tua proposta",
+    oferente_sede: "Sede principale dell’offerente",
     oferente_pais_sede: "Paese della sede principale",
     oferente_ciudad_sede: "Città della sede principale",
     oferente_url_maps: "URL di Google Maps",
@@ -501,7 +501,7 @@ const OFERENTE_MODAL_TEXT = {
     oferente_toast_web: "Completa il sito web",
     oferente_toast_terminos: "Devi accettare termini e condizioni",
     oferente_turnstile_required: "Completa la verifica.",
-    oferente_toast_sede: "Completa il paese in cui si svolge la tua proposta",
+    oferente_toast_sede: "Seleziona il paese della tua sede principale",
     oferente_toast_categoria_limite: "Puoi scegliere fino a 3 sottocategorie.",
     oferente_toast_subcategoria_requerida: "Devi selezionare almeno 1 sottocategoria (fino a 3).",
     oferente_toast_revision: "La tua pubblicazione è in revisione",
@@ -1106,7 +1106,6 @@ export default function ModalOferente({
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const draftLoadedRef = useRef(false);
   const [hasHydratedInitialData, setHasHydratedInitialData] = useState(false);
-  const autoFilledVenueCountryRef = useRef("");
 
   const draftStorageKey = useMemo(() => {
     const keyParts = [
@@ -1317,8 +1316,8 @@ export default function ModalOferente({
         : null;
     setPrimaryVenue({
       country: String(firstVenue?.country ?? mergedInitialData.headquarterCountry ?? "").trim(),
-      city: String(firstVenue?.city ?? mergedInitialData.headquarterCity ?? mergedInitialData.city ?? "").trim(),
-      mapUrl: String(firstVenue?.mapUrl ?? mergedInitialData.headquarterMapUrl ?? mergedInitialData.destinationMapUrl ?? "").trim(),
+      city: String(firstVenue?.city ?? mergedInitialData.headquarterCity ?? "").trim(),
+      mapUrl: String(firstVenue?.mapUrl ?? mergedInitialData.headquarterMapUrl ?? "").trim(),
     });
     setDescription(String(mergedInitialData.contanos ?? mergedInitialData.description ?? "").trim());
     setWebsite(String(mergedInitialData.website ?? "").trim());
@@ -1379,7 +1378,6 @@ export default function ModalOferente({
     setPriceNegotiable(Boolean(mergedInitialData.priceNegotiable));
     setPricePeriod(String(mergedInitialData.pricePeriod ?? "month").trim() || "month");
     setAcceptedTerms(Boolean(mergedInitialData.acceptedTerms ?? true));
-    autoFilledVenueCountryRef.current = String(firstVenue?.country ?? mergedInitialData.headquarterCountry ?? "").trim();
     setHasHydratedInitialData(true);
   }, [initialData]);
 
@@ -1409,7 +1407,7 @@ export default function ModalOferente({
       setIsOfrezco(Boolean(parsed.isOfrezco));
       setIsIntermediario(Boolean(parsed.isIntermediario));
       setDestinationCountry(String(parsed.destinationCountry ?? "").trim());
-      setProviderDetails(readProviderDetails(parsed.providerDetails??{city:parsed.primaryVenue?.city,receivingCountriesMode:parsed.passportCountries?.length?"only":undefined}));
+      setProviderDetails(readProviderDetails(parsed.providerDetails??{receivingCountriesMode:parsed.passportCountries?.length?"only":undefined}));
       setDestinationAvailabilityMode("all");
       setDestinationAvailabilityCountries(Array.isArray(parsed.destinationAvailabilityCountries) ? parsed.destinationAvailabilityCountries.map((entry) => String(entry ?? "").trim()).filter(Boolean) : []);
       setLanguages(Array.isArray(parsed.languages) ? parsed.languages.map((entry) => String(entry ?? "").trim()).filter(Boolean) : []);
@@ -1420,7 +1418,6 @@ export default function ModalOferente({
             mapUrl: String(parsed.primaryVenue.mapUrl ?? "").trim(),
           }
         : { country: "", city: "", mapUrl: "" };
-      autoFilledVenueCountryRef.current = nextVenue.country;
       setPrimaryVenue(nextVenue);
       setDescription(String(parsed.description ?? "").trim());
       setWebsite(String(parsed.website ?? "").trim());
@@ -1539,24 +1536,6 @@ export default function ModalOferente({
   ]);
 
   useEffect(() => {
-    const nextDestinationCountry = String(destinationCountry ?? "").trim();
-    if (!nextDestinationCountry) return;
-    setPrimaryVenue((prev) => {
-      const currentCountry = String(prev.country ?? "").trim();
-      if (!currentCountry) {
-        autoFilledVenueCountryRef.current = nextDestinationCountry;
-        return { ...prev, country: nextDestinationCountry };
-      }
-      if (autoFilledVenueCountryRef.current && normalize(currentCountry) === normalize(autoFilledVenueCountryRef.current)) {
-        autoFilledVenueCountryRef.current = nextDestinationCountry;
-        if (normalize(currentCountry) === normalize(nextDestinationCountry)) return prev;
-        return { ...prev, country: nextDestinationCountry };
-      }
-      return prev;
-    });
-  }, [destinationCountry]);
-
-  useEffect(() => {
     const venueCountry = String(primaryVenue.country ?? "").trim();
     if (!venueCountry) {
       setVenueCitySuggestions([]);
@@ -1578,10 +1557,9 @@ export default function ModalOferente({
         const seen = new Set<string>();
         const nextSuggestions = items
           .flatMap((item: any) => [
-            String(item?.city ?? "").trim(),
-            String(item?.headquarterCity ?? "").trim(),
+            normalize(String(item?.headquarterCountry ?? "")) === normalize(venueCountry) ? String(item?.headquarterCity ?? "").trim() : "",
             ...(Array.isArray(item?.fields?.headquarterLocations)
-              ? item.fields.headquarterLocations.map((location: any) => String(location?.city ?? "").trim())
+              ? item.fields.headquarterLocations.filter((location: any) => normalize(String(location?.country ?? "")) === normalize(venueCountry)).map((location: any) => String(location?.city ?? "").trim())
               : []),
           ])
           .filter(Boolean)
@@ -2084,10 +2062,10 @@ export default function ModalOferente({
     }).filter(g=>g.label&&g.options.length);
   },[categories,filterGroups,resolveCategoryRoot,modalLocale]);
   const detailCopy=({
-    es:{city:"¿En qué ciudad o provincia se ofrece tu propuesta? (si aplica)",activity:"¿A qué actividad te dedicas?",modality:"¿Cómo prestas tus servicios?",passports:"¿Qué pasaportes recibes?",all:"Todos los pasaportes",only:"Solo los países seleccionados",except:"Todos excepto los seleccionados",choose:"Selecciona una opción",passportError:"Indica qué pasaportes recibes y selecciona países si corresponde.",about:"Cuéntanos un poco sobre tu empresa o perfil (opcional)",year:"Año de inicio de actividad (opcional)",requirements:"¿Qué requisitos debe cumplir el viajero? (si aplica)",availability:"¿Cuándo comienza, cuánto dura o cuándo está disponible? (si aplica)",additional:"Sedes adicionales donde se ofrece la propuesta",add:"Añadir sede",remove:"Quitar sede",invalidLink:"Revisa la página web, los enlaces y los mapas. Usa direcciones públicas válidas.",invalidYear:"Revisa el año de inicio de actividad.",invalidVenue:"Completa el país y la ciudad de cada sede adicional."},
-    en:{city:"Where is your offer available? City or region (if applicable)",activity:"What is your activity?",modality:"How do you provide your services?",passports:"Which passports do you accept?",all:"All passports",only:"Only selected countries",except:"All except selected countries",choose:"Select an option",passportError:"Confirm passport eligibility and choose countries when needed.",about:"Tell us about your business or profile (optional)",year:"Year established (optional)",requirements:"What requirements must travelers meet? (if applicable)",availability:"When does it start, how long does it last or when is it available? (if applicable)",additional:"Additional locations offering this service",add:"Add location",remove:"Remove location",invalidLink:"Check the website, links and maps. Use valid public addresses.",invalidYear:"Check the year established.",invalidVenue:"Enter a country and city for each additional location."},
-    pt:{city:"Em qual cidade ou região sua proposta está disponível? (se aplicável)",activity:"Qual é sua atividade?",modality:"Como você presta seus serviços?",passports:"Quais passaportes você aceita?",all:"Todos os passaportes",only:"Apenas os países selecionados",except:"Todos exceto os selecionados",choose:"Selecione uma opção",passportError:"Confirme os passaportes aceitos e selecione os países quando necessário.",about:"Conte um pouco sobre sua empresa ou perfil (opcional)",year:"Ano de início da atividade (opcional)",requirements:"Quais requisitos o viajante deve cumprir? (se aplicável)",availability:"Quando começa, quanto dura ou quando está disponível? (se aplicável)",additional:"Locais adicionais onde a proposta está disponível",add:"Adicionar local",remove:"Remover local",invalidLink:"Verifique o site, os links e os mapas. Use endereços públicos válidos.",invalidYear:"Verifique o ano de início.",invalidVenue:"Informe o país e a cidade de cada local adicional."},
-    it:{city:"In quale città o regione è disponibile la proposta? (se applicabile)",activity:"Qual è la tua attività?",modality:"Come offri i tuoi servizi?",passports:"Quali passaporti accetti?",all:"Tutti i passaporti",only:"Solo i paesi selezionati",except:"Tutti tranne i paesi selezionati",choose:"Seleziona un’opzione",passportError:"Conferma i passaporti accettati e seleziona i paesi se necessario.",about:"Raccontaci della tua azienda o del tuo profilo (facoltativo)",year:"Anno di inizio attività (facoltativo)",requirements:"Quali requisiti deve soddisfare il viaggiatore? (se applicabile)",availability:"Quando inizia, quanto dura o quando è disponibile? (se applicabile)",additional:"Altre sedi in cui è disponibile la proposta",add:"Aggiungi sede",remove:"Rimuovi sede",invalidLink:"Controlla sito, link e mappe. Usa indirizzi pubblici validi.",invalidYear:"Controlla l’anno di inizio attività.",invalidVenue:"Indica il paese e la città di ogni sede aggiuntiva."}
+    es:{city:"¿En qué ciudad o provincia se ofrece tu propuesta? (si aplica)",activity:"¿A qué actividad te dedicas?",modality:"¿Cómo prestas tus servicios?",passports:"¿Qué pasaportes recibes?",all:"Todos los pasaportes",only:"Solo los países seleccionados",except:"Todos excepto los seleccionados",choose:"Selecciona una opción",passportError:"Indica qué pasaportes recibes y selecciona países si corresponde.",about:"Cuéntanos un poco sobre tu empresa o perfil (opcional)",year:"Año de inicio de actividad (opcional)",requirements:"¿Qué requisitos debe cumplir el viajero? (si aplica)",availability:"¿Cuándo comienza, cuánto dura o cuándo está disponible? (si aplica)",additional:"Sedes adicionales del oferente",add:"Añadir sede",remove:"Quitar sede",invalidLink:"Revisa la página web, los enlaces y los mapas. Usa direcciones públicas válidas.",invalidYear:"Revisa el año de inicio de actividad.",invalidVenue:"Completa el país y la ciudad de cada sede adicional."},
+    en:{city:"Where is your offer available? City or region (if applicable)",activity:"What is your activity?",modality:"How do you provide your services?",passports:"Which passports do you accept?",all:"All passports",only:"Only selected countries",except:"All except selected countries",choose:"Select an option",passportError:"Confirm passport eligibility and choose countries when needed.",about:"Tell us about your business or profile (optional)",year:"Year established (optional)",requirements:"What requirements must travelers meet? (if applicable)",availability:"When does it start, how long does it last or when is it available? (if applicable)",additional:"Additional provider locations",add:"Add location",remove:"Remove location",invalidLink:"Check the website, links and maps. Use valid public addresses.",invalidYear:"Check the year established.",invalidVenue:"Enter a country and city for each additional location."},
+    pt:{city:"Em qual cidade ou região sua proposta está disponível? (se aplicável)",activity:"Qual é sua atividade?",modality:"Como você presta seus serviços?",passports:"Quais passaportes você aceita?",all:"Todos os passaportes",only:"Apenas os países selecionados",except:"Todos exceto os selecionados",choose:"Selecione uma opção",passportError:"Confirme os passaportes aceitos e selecione os países quando necessário.",about:"Conte um pouco sobre sua empresa ou perfil (opcional)",year:"Ano de início da atividade (opcional)",requirements:"Quais requisitos o viajante deve cumprir? (se aplicável)",availability:"Quando começa, quanto dura ou quando está disponível? (se aplicável)",additional:"Sedes adicionais do ofertante",add:"Adicionar local",remove:"Remover local",invalidLink:"Verifique o site, os links e os mapas. Use endereços públicos válidos.",invalidYear:"Verifique o ano de início.",invalidVenue:"Informe o país e a cidade de cada local adicional."},
+    it:{city:"In quale città o regione è disponibile la proposta? (se applicabile)",activity:"Qual è la tua attività?",modality:"Come offri i tuoi servizi?",passports:"Quali passaporti accetti?",all:"Tutti i passaporti",only:"Solo i paesi selezionati",except:"Tutti tranne i paesi selezionati",choose:"Seleziona un’opzione",passportError:"Conferma i passaporti accettati e seleziona i paesi se necessario.",about:"Raccontaci della tua azienda o del tuo profilo (facoltativo)",year:"Anno di inizio attività (facoltativo)",requirements:"Quali requisiti deve soddisfare il viaggiatore? (se applicabile)",availability:"Quando inizia, quanto dura o quando è disponibile? (se applicabile)",additional:"Sedi aggiuntive dell’offerente",add:"Aggiungi sede",remove:"Rimuovi sede",invalidLink:"Controlla sito, link e mappe. Usa indirizzi pubblici validi.",invalidYear:"Controlla l’anno di inizio attività.",invalidVenue:"Indica il paese e la città di ogni sede aggiuntiva."}
   } as const)[modalLocale];
   const validateBasic = () => {
     if (!effectiveCountry) {
@@ -2326,7 +2304,7 @@ export default function ModalOferente({
       city: providerDetails.destinationCity.trim(),
       destinationCity: providerDetails.destinationCity.trim(),
       destinationMapUrl: isPaidPlan && normalize(primaryVenue.country)===normalize(destinationCountry)&&normalize(primaryVenue.city)===normalize(providerDetails.destinationCity)?normalizeProviderLink(cleanVenue.mapUrl,"map")||"":"",
-      headquarterCountry: isPaidPlan ? cleanVenue.country || destinationCountry : destinationCountry,
+      headquarterCountry: isPaidPlan ? cleanVenue.country : "",
       headquarterCity: isPaidPlan ? cleanVenue.city : "",
       headquarterMapUrl: isPaidPlan ? normalizeProviderLink(cleanVenue.mapUrl,"map")||"" : "",
       venues: isPaidPlan ? venueEntries : [],
@@ -2772,11 +2750,13 @@ export default function ModalOferente({
     </label>
     {(providerDetails.passportMode==="only"||providerDetails.passportMode==="except")&&<CountryMultiSelect label={providerDetails.passportMode==="except"?detailCopy.except:detailCopy.only} selected={passportCountries} onChange={setPassportCountries} placeholder={mt("oferente_pasaportes_placeholder")}/>}
   </div>;
+  const layoutCopy = ({es:{offer:"Tu propuesta",identity:"Tu perfil y actividad",destination:"Destino de la propuesta",destinationHelp:"Lugar al que viaja el usuario o donde se realiza la actividad, no necesariamente tu sede.",filters:"¿A quién va dirigida?",contact:"Descripción y contacto",hqHelp:"Indicá dónde está ubicada tu organización, aunque ofrezcas servicios en otro país.",media:"Presentación del oferente",details:"Detalles del servicio",commercial:"Contacto y precio del servicio",plan:"Elegí cómo publicar",basic:"Información básica",featured:"Ampliar publicación",review:"Revisión"},en:{offer:"Your offer",identity:"Your profile and activity",destination:"Offer destination",destinationHelp:"Where the traveler goes or the activity takes place, not necessarily your headquarters.",filters:"Who is it for?",contact:"Description and contact",hqHelp:"Enter your organization’s location, even if you offer services in another country.",media:"Provider presentation",details:"Service details",commercial:"Contact and service price",plan:"Choose your plan",basic:"Basic information",featured:"Expand publication",review:"Review"},pt:{offer:"Sua proposta",identity:"Seu perfil e atividade",destination:"Destino da proposta",destinationHelp:"Local da viagem ou atividade, não necessariamente sua sede.",filters:"Para quem é?",contact:"Descrição e contato",hqHelp:"Informe onde fica sua organização, mesmo que ofereça serviços em outro país.",media:"Apresentação do ofertante",details:"Detalhes do serviço",commercial:"Contato e preço do serviço",plan:"Escolha como publicar",basic:"Informações básicas",featured:"Ampliar publicação",review:"Revisão"},it:{offer:"La tua proposta",identity:"Profilo e attività",destination:"Destinazione della proposta",destinationHelp:"Luogo del viaggio o dell’attività, non necessariamente la tua sede.",filters:"A chi si rivolge?",contact:"Descrizione e contatti",hqHelp:"Indica dove si trova la tua organizzazione, anche se offri servizi in un altro paese.",media:"Presentazione dell’offerente",details:"Dettagli del servizio",commercial:"Contatti e prezzo del servizio",plan:"Scegli come pubblicare",basic:"Informazioni di base",featured:"Amplia pubblicazione",review:"Revisione"}} as const)[modalLocale];
+  const sectionHeading = (label:string, helper?:string) => <div className="min-w-0 border-b border-[#0B8FA3]/15 pb-2"><h3 className="text-base font-bold text-[#273166]">{label}</h3>{helper&&<p className="mt-1 text-xs leading-relaxed text-slate-600">{helper}</p>}</div>;
   const basicClassification = <div className="relative z-[2] space-y-4">
     <SingleOptionSelect selectedValue={providerType} setSelectedValue={setProviderType} options={typeOptions} placeholder={mt("oferente_tipo_perfil")} emptyText={mt("oferente_sin_opciones")}/>
     {activityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.activity} setSelectedValues={v=>updateDetails("activity",v)} options={activityOptions} placeholder={detailCopy.activity} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
     {modalityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.modality} setSelectedValues={v=>updateDetails("modality",v)} options={modalityOptions} placeholder={detailCopy.modality} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
-    <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
+    {sectionHeading(layoutCopy.filters)}
     {passportEditor}
     {manualFilterGroups.map(group=>{const values=new Set(group.options.map(o=>o.value));return <MultiOptionSelect key={group.key} selectedValues={providerDetails.filterSelections.filter(v=>values.has(v))} setSelectedValues={v=>updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])].slice(0,20))} options={group.options} placeholder={group.label} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={10}/>;})}
   </div>;
@@ -2787,9 +2767,9 @@ export default function ModalOferente({
     <MaterialTextarea isContanos value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
   </div>;
   const additionalVenueEditor = <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#273166]">{detailCopy.additional}</h3><button type="button" disabled={providerDetails.additionalVenues.length>=7} onClick={()=>updateDetails("additionalVenues",[...providerDetails.additionalVenues,{country:destinationCountry,city:"",mapUrl:""}])} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">+ {detailCopy.add}</button></div>
+    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#273166]">{detailCopy.additional}</h3><button type="button" disabled={providerDetails.additionalVenues.length>=7} onClick={()=>updateDetails("additionalVenues",[...providerDetails.additionalVenues,{country:"",city:"",mapUrl:""}])} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">+ {detailCopy.add}</button></div>
     {providerDetails.additionalVenues.map((venue,index)=>{
-      const change=(key:keyof VenueEntry,value:string)=>updateDetails("additionalVenues",providerDetails.additionalVenues.map((v,i)=>i===index?{...v,[key]:value}:v));
+      const change=(key:keyof VenueEntry,value:string)=>updateDetails("additionalVenues",providerDetails.additionalVenues.map((v,i)=>i===index?(key==="country"&&normalize(v.country)!==normalize(value)?{country:value,city:"",mapUrl:""}:{...v,[key]:value}):v));
       return <div key={index} className="space-y-3 rounded-xl bg-white p-3 shadow-sm">
         <DestinationSelect destinationCountry={venue.country} setDestinationCountry={v=>change("country",v)} label={mt("oferente_pais_sede")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")}/>
         <ProviderTextField label={mt("oferente_ciudad_sede")} value={venue.city} onChange={v=>change("city",v)}/>
@@ -2800,6 +2780,7 @@ export default function ModalOferente({
   </div>;
   const basicStep = (
     <>
+      {sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
           <FileText className="pointer-events-none absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-[#0B8FA3]" />
@@ -2858,16 +2839,20 @@ export default function ModalOferente({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      {sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
           <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={setDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
         </div>
-        <div style={{ position: "relative", zIndex: 9999996 }}>
+        <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
+        <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
           <MultiOptionSelect selectedValues={languages} setSelectedValues={setLanguages} options={languageOptions} placeholder={mt("oferente_idiomas_placeholder")} emptyText={mt("oferente_sin_opciones")} />
         </div>
       </div>
 
+      {sectionHeading(layoutCopy.identity)}
       {basicClassification}
+      {sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
         <MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea value={website} setValue={setWebsite} placeholder={"* " + t("web")} isWeb textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
@@ -2884,6 +2869,7 @@ export default function ModalOferente({
         </Link>
       </label>
 
+      {sectionHeading(layoutCopy.plan)}
       {reviewEditingBasic ? (
         <button type="button" onClick={returnToReview} disabled={formLocked} className="w-full rounded-xl bg-[#273166] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{reviewCopy.return}</button>
       ) : <div className={`mx-auto grid w-full gap-4 ${planCardsGridClass}`}>
@@ -2997,6 +2983,7 @@ export default function ModalOferente({
         {mt("oferente_destacado_intro")}
       </div>
 
+      {sectionHeading(layoutCopy.media)}
       <div className="grid grid-cols-1 gap-4">
         <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_logo_label")}</label>
@@ -3018,6 +3005,7 @@ export default function ModalOferente({
             </div>
           </div>
         </div>
+        {sectionHeading(layoutCopy.details)}
         <div data-featured-type="1" key={featuredTypeFocusKey} style={{ position: "relative", zIndex: 9999995 }}>
           {featuredContentEditor}
         </div>
@@ -3025,17 +3013,15 @@ export default function ModalOferente({
 
       <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
-        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-3">
+        <p className="mb-3 text-xs leading-relaxed text-slate-600">{layoutCopy.hqHelp}</p>
+        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
           <div style={{ position: "relative", zIndex: 9999995 }}>
             <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_pais_sede")}</label>
             <DestinationSelect
               destinationCountry={primaryVenue.country}
               setDestinationCountry={(country) => {
                 const nextCountry = String(country ?? "").trim();
-                if (autoFilledVenueCountryRef.current && normalize(nextCountry) !== normalize(autoFilledVenueCountryRef.current)) {
-                  autoFilledVenueCountryRef.current = "";
-                }
-                setPrimaryVenue((prev) => ({ ...prev, country: nextCountry }));
+                setPrimaryVenue((prev) => normalize(prev.country) === normalize(nextCountry) ? prev : { country: nextCountry, city: "", mapUrl: "" });
               }}
               label={mt("oferente_pais_sede")}
               customClass="mb-0"
@@ -3092,7 +3078,8 @@ export default function ModalOferente({
 
       {additionalVenueEditor}
 
-      <div className="space-y-6">
+      {sectionHeading(layoutCopy.details)}
+      <div className="space-y-4">
         <MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
@@ -3125,7 +3112,7 @@ export default function ModalOferente({
         </div>
         <div className="space-y-2">
           {priceEntries.map((entry, index) => (
-            <div key={`price-entry-${index}`} className="grid grid-cols-[110px_1fr_auto] gap-2">
+            <div key={`price-entry-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-[100px_minmax(0,1fr)_auto]">
               <select value={entry.currency} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, currency: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100">
                 <option value="">{mt("oferente_moneda")}</option>
                 {CURRENCY_OPTIONS.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
@@ -3238,11 +3225,13 @@ export default function ModalOferente({
           </div>
         </div>
       </div>
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          {sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
           <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={setDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
         </div>
-        <div style={{ position: "relative", zIndex: 9999996 }}>
+        <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
+        <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
           <MultiOptionSelect selectedValues={languages} setSelectedValues={setLanguages} options={languageOptions} placeholder={mt("oferente_idiomas_placeholder")} emptyText={mt("oferente_sin_opciones")} />
         </div>
       </div>
@@ -3321,10 +3310,7 @@ export default function ModalOferente({
               destinationCountry={primaryVenue.country}
               setDestinationCountry={(country) => {
                 const nextCountry = String(country ?? "").trim();
-                if (autoFilledVenueCountryRef.current && normalize(nextCountry) !== normalize(autoFilledVenueCountryRef.current)) {
-                  autoFilledVenueCountryRef.current = "";
-                }
-                setPrimaryVenue((prev) => ({ ...prev, country: nextCountry }));
+                setPrimaryVenue((prev) => normalize(prev.country) === normalize(nextCountry) ? prev : { country: nextCountry, city: "", mapUrl: "" });
               }}
               label={mt("oferente_pais_sede")}
               customClass="mb-0"
@@ -3395,13 +3381,13 @@ export default function ModalOferente({
       <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked && paymentUi.status !== "success" ? undefined : onClose} />
       <div className="fixed inset-0 flex items-start justify-center p-3 pt-2 sm:p-4 sm:pt-6" style={{ zIndex: 410, pointerEvents: "none" }}>
         <div
-          className="relative flex max-h-[90vh] w-full max-w-[42rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl"
+          className="relative flex max-h-[94dvh] w-full max-w-[48rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl"
           style={{ pointerEvents: "auto", zIndex: 1000000, isolation: "isolate" }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex-shrink-0 p-6 pb-4 border-b border-gray-100 bg-white">
+          <div className="flex-shrink-0 px-4 py-3 sm:px-6 border-b border-gray-100 bg-white">
             <div className="flex flex-row items-start justify-between">
-              <Image src="/logo-degrade.png" width={200} height={200} className="object-cover w-[10rem] h-[5rem] mb-4" alt="logo degrade" />
+              <Image src="/logo-degrade.png" width={200} height={200} className="object-contain w-[9rem] h-[3rem]" alt="logo degrade" />
               <div className="flex items-center gap-2">
                 {(step !== "basic" || reviewEditingBasic) ? (
                   <button type="button" onClick={() => { setIsOpenModalAI(false); if (reviewEditingBasic) {setReviewEditingBasic(false);setStep("review");} else if(step === "review") setStep("featured"); else setStep("basic"); }} disabled={formLocked} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
@@ -3413,9 +3399,10 @@ export default function ModalOferente({
                 </button>
               </div>
             </div>
+            <div className="mt-2 flex items-center gap-2 text-xs font-semibold text-[#273166]" aria-current="step"><span className="h-1.5 w-10 rounded-full bg-[#00A9C6]"/><span className={`h-1.5 w-10 rounded-full ${step!=="basic"?"bg-[#00A9C6]":"bg-slate-200"}`}/><span className={`h-1.5 w-10 rounded-full ${step==="review"?"bg-[#00A9C6]":"bg-slate-200"}`}/><span>{layoutCopy[step]}</span></div>
           </div>
 
-          <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 pb-24 sm:pb-24 space-y-6">
+          <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-4 sm:p-6 pb-24 sm:pb-24 space-y-5">
             <div className="flex items-center justify-center flex-col text-center">
               <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : t("conecta_con_viajeros")}</h2>
               {step !== "review" && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
