@@ -1,5 +1,7 @@
 "use client";
 
+import { useSmartSearchPreview } from "@/app/hooks/useSmartSearchPreview";
+import SmartSearchVerification from "@/components/SmartSearchVerification";
 import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -64,6 +66,7 @@ export default function SearchBar() {
   const [destinationError, setDestinationError] = useState(false);
   const [searchValue, setSearchValue] = useState(params.get("q") || "");
   const [isFocused, setIsFocused] = useState(false);
+  const preview = useSmartSearchPreview(searchValue,isFocused,locale,destinationCountry,selectedCountry || params.get("country") || "");
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -444,11 +447,14 @@ export default function SearchBar() {
           </div>
 
           {/* Contextual Suggestions Popover */}
-          {isFocused && suggestionsList.length > 0 && (
+          {isFocused && (suggestionsList.length > 0 || preview.status !== "idle") && (
             <div
+              data-search-popover="true"
               className="absolute left-0 right-0 top-full mt-2 z-[260] max-h-[42svh] md:max-h-80 overflow-y-auto overscroll-contain rounded-[12px] bg-white p-3 shadow-2xl border border-gray-100 transition-all animate-in fade-in slide-in-from-top-2 duration-200"
               style={{ overscrollBehavior: "contain" }}
             >
+              <SmartSearchVerification preview={preview} locale={locale} onSelect={()=>setIsFocused(false)} />
+              {suggestionsList.length > 0 && <>
               <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-[#14A7B8]" />
@@ -471,6 +477,7 @@ export default function SearchBar() {
                   </button>
                 ))}
               </div>
+              </>}
             </div>
           )}
         </div>
