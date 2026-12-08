@@ -28,6 +28,45 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
+  // Featured review navigation: exercise actual handlers without a browser or payment network.
+  const reviewSource = fs.readFileSync(path.join(root,'components/ModalOferente/index.tsx'),'utf8');
+  const reviewHandlers = reviewSource.slice(reviewSource.indexOf('  const returnToReview ='),reviewSource.indexOf('  const basicStep ='));
+  const mockReview = new Function('initial', ts.transpileModule(
+    'let {step, selectedPlan, formLocked, turnstileToken, basicValid, featuredValid} = initial;' +
+    'let calls=0, botOpen=true, reviewEditingBasic=false, submitting=false;const reviewSubmitLock={current:false};' +
+    'const validateBasic=()=>basicValid,validateFeatured=()=>basicValid&&featuredValid,setStep=v=>{step=v},setReviewEditingBasic=v=>{reviewEditingBasic=v},setIsOpenModalAI=v=>{botOpen=v},setIsReviewSubmitting=v=>{submitting=v};const submit=async()=>{calls++};const toast={error:()=>{}},mt=v=>v;' +
+    reviewHandlers +
+    'return {goReview,confirmReview,editReviewSection,returnToReview,snapshot:()=>({step,calls,botOpen,reviewEditingBasic,submitting})};',
+    {compilerOptions:{target:ts.ScriptTarget.ES2022}}
+  ).outputText);
+  const defaults={step:'featured',selectedPlan:'featured',formLocked:false,turnstileToken:'test',basicValid:true,featuredValid:true};
+  const flow=mockReview(defaults);
+  await flow.confirmReview();
+  assert.equal(flow.snapshot().calls,0);
+  flow.goReview();
+  assert.equal(flow.snapshot().step,'review');
+  assert.equal(flow.snapshot().calls,0);
+  flow.editReviewSection('basic');
+  assert.equal(flow.snapshot().reviewEditingBasic,true);
+  flow.returnToReview();
+  assert.equal(flow.snapshot().step,'review');
+  await Promise.all([flow.confirmReview(),flow.confirmReview()]);
+  assert.equal(flow.snapshot().calls,1);
+  assert.equal(flow.snapshot().botOpen,false);
+  assert.equal(flow.snapshot().submitting,false);
+  const invalid=mockReview({...defaults,step:'review',featuredValid:false});
+  await invalid.confirmReview();
+  assert.equal(invalid.snapshot().step,'featured');
+  assert.equal(invalid.snapshot().calls,0);
+  const missingToken=mockReview({...defaults,step:'review',turnstileToken:''});
+  await missingToken.confirmReview();
+  assert.equal(missingToken.snapshot().calls,0);
+  const locked=mockReview({...defaults,step:'review',formLocked:true});
+  await locked.confirmReview();
+  assert.equal(locked.snapshot().calls,0);
+  assert.ok(reviewSource.includes('isPaidPlan && (step !== "review" || !validateFeatured())'));
+  assert.ok(reviewSource.includes('onClick={step === "review" ? () => { void confirmReview(); } : goReview}'));
+  console.log('PASS: featured review confirmation, edit navigation, validation and duplicate click guard');
   // Client-feedback regression checks: isolated from the DB and external services.
   const currency = load('app/lib/currency');
   assert.equal(currency.parseAmount('150.50'), 150.5);
