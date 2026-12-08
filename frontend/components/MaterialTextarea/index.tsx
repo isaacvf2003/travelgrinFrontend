@@ -1,8 +1,9 @@
 import { AlertTriangle, Globe, Pencil, PencilIcon } from "lucide-react";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 
 type Props = {
   placeholder: string;
+  labelAbove?: boolean;
   value: string;
   setValue: (text: string) => void;
   isSearching?: boolean;
@@ -15,6 +16,7 @@ type Props = {
 
 const MaterialTextarea = ({
   placeholder,
+  labelAbove = false,
   value,
   setValue,
   isSearching,
@@ -26,6 +28,7 @@ const MaterialTextarea = ({
 }: Props) => {
   const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fieldId = useId();
   const maxLength = 500;
 
   // Función para ajustar automáticamente la altura
@@ -53,7 +56,8 @@ const MaterialTextarea = ({
     return text.substring(0, maxLength - 3) + "...";
   };
   return (
-    <div className="mb-6 relative w-full">
+    <div className={labelAbove ? "relative w-full" : "mb-6 relative w-full"}>
+      {labelAbove && <label htmlFor={fieldId} className="mb-2 block text-sm font-semibold text-[#273166]">{placeholder}</label>}
       <div className="relative">
         {isSearching && (
           <div className="absolute top-4 left-3 z-10">
@@ -77,6 +81,7 @@ const MaterialTextarea = ({
         )}
         <textarea
           ref={textareaRef}
+          id={fieldId}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
@@ -117,7 +122,7 @@ const MaterialTextarea = ({
         />
 
         {/* Label flotante */}
-        <label
+        {!labelAbove && <label htmlFor={fieldId}
           className={`absolute transition-all duration-200 pointer-events-none pr-3  ${
             hasIcon ? "left-12" : "left-8"
           } ${
@@ -140,7 +145,7 @@ const MaterialTextarea = ({
           {isContanos && value.length > 0
             ? truncateText(placeholder, 25)
             : placeholder}
-        </label>
+        </label>}
       </div>
 
       {/* Contador de caracteres y mensaje de ayuda */}
