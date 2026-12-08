@@ -1,7 +1,5 @@
 "use client";
 
-import { useSmartSearchPreview } from "@/app/hooks/useSmartSearchPreview";
-import SmartSearchVerification from "@/components/SmartSearchVerification";
 import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -66,7 +64,6 @@ export default function SearchDestination() {
   const [destinationError, setDestinationError] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [isFocused, setIsFocused] = useState(false);
-  const preview = useSmartSearchPreview(searchValue,isFocused,locale,destinationCountry,selectedCountry || "");
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -77,6 +74,7 @@ export default function SearchDestination() {
 
   // Typewriter effect state: strictly driven by live active offers in titlePool
   const titlePool = useSmartSearchSuggestions(locale, destinationCountry, selectedCountry || "");
+  const contextualPool = useSmartSearchSuggestions(locale, destinationCountry, selectedCountry || "", searchValue, isFocused && Boolean(searchValue.trim()));
   const typewriterPhrases = useMemo(() => {
     const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
     const seen = new Set<string>();
@@ -246,44 +244,15 @@ export default function SearchDestination() {
 
   // Filter and display suggestions strictly from real active catalog offers (never hardcoded nonexistent offers)
   const suggestionsList = useMemo(() => {
-    const norm = normalizeTypoText(searchValue);
-
-    if (titlePool.length > 0) {
-      const uniqueTitles: string[] = [];
-      const seen = new Set<string>();
-      for (const item of titlePool) {
-        const key = normalizeTypoText(item.title || "");
-        if (key && !seen.has(key)) {
-          seen.add(key);
-          uniqueTitles.push(item.title);
-        }
-      }
-
-      if (!norm) {
-        const daySeed = Math.floor(Date.now() / (24 * 60 * 60 * 1000));
-        const count = Math.min(8, uniqueTitles.length);
-        const startIndex = (daySeed * 3) % uniqueTitles.length;
-        const rotated: string[] = [];
-        for (let i = 0; i < count; i++) {
-          rotated.push(uniqueTitles[(startIndex + i) % uniqueTitles.length]);
-        }
-        return Array.from(new Set(rotated)).slice(0, 8);
-      }
-
-      const tokens = norm.split(/\s+/).filter((t) => t.length >= 2);
-      const matched = uniqueTitles.filter((title) => {
-        const normTitle = normalizeTypoText(title);
-        return tokens.some((token) => normTitle.includes(token));
-      });
-
-      if (matched.length > 0) {
-        return Array.from(new Set(matched)).slice(0, 8);
-      }
-      return uniqueTitles.slice(0, 8);
+    const pool = searchValue.trim() ? contextualPool : titlePool;
+    const unique = new Map<string,string>();
+    for (const item of pool) {
+      const title = String(item.title || "").trim();
+      const key = normalizeTypoText(title);
+      if (key && !unique.has(key)) unique.set(key,title);
     }
-
-    return [];
-  }, [searchValue, titlePool]);
+    return Array.from(unique.values()).slice(0,8);
+  }, [searchValue, contextualPool, titlePool]);
 
   const handleSearch = (optionalQuery?: string) => {
     const queryToSearch = (typeof optionalQuery === "string" ? optionalQuery : searchValue).trim();
@@ -417,13 +386,12 @@ export default function SearchDestination() {
           </div>
 
           {/* Contextual Suggestions Popover */}
-          {isFocused && (suggestionsList.length > 0 || preview.status !== "idle") && (
+          {isFocused && suggestionsList.length > 0 && (
             <div
               data-search-popover="true"
               className="absolute left-0 right-0 top-full mt-2 z-[260] max-h-[42svh] md:max-h-80 overflow-y-auto overscroll-contain rounded-xl bg-white p-3 shadow-2xl border border-gray-100 transition-all animate-in fade-in slide-in-from-top-2 duration-200"
               style={{ overscrollBehavior: "contain" }}
             >
-              <SmartSearchVerification preview={preview} locale={locale} onSelect={()=>setIsFocused(false)} />
               {suggestionsList.length > 0 && <>
               <div className="sticky top-0 z-20 -mt-1 mb-2.5 flex items-center justify-between bg-white/95 pb-1 pt-1 backdrop-blur-md px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                 <span className="flex items-center gap-1.5">
