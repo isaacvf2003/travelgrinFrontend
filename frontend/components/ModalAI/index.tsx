@@ -131,6 +131,7 @@ export default function ModalAI({
   }, [description, fieldTarget, isIntermediario, isOfrezco, selectedCategory, typeProfile, waitingForFields]);
 
   const restartChat = () => {
+    if (generationLock.current) return;
     lastFactsRef.current = "";
     setMessages(initialMessages());
     setFieldTarget(initialFieldTarget);
@@ -422,7 +423,7 @@ export default function ModalAI({
 
   // Función para enviar mensaje del usuario en input de descripción
   const sendDescriptionMessage = () => {
-    if (userInput.trim()) {
+    if (!generationLock.current && userInput.trim()) {
       const userMessage = {
         id: messages.length + 1,
         type: "user",
