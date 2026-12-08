@@ -47,6 +47,7 @@ type FilterGroupLite = { key?: string; label?: string; taxonomyType?: string | n
 type SelectOption = { value: string; label: string };
 type SelectOptionGroup = { value: string; label: string; children: SelectOption[] };
 type Step = "basic" | "featured" | "review";
+type ReviewSection = "identity" | "title" | "description" | "included" | "notIncluded" | "classification" | "contact" | "price" | "venue" | "images";
 type PromoValidationState = {
   applied: boolean;
   code: string;
@@ -1069,6 +1070,7 @@ export default function ModalOferente({
   const [filterGroups, setFilterGroups] = useState<FilterGroupLite[]>([]);
   const [step, setStep] = useState<Step>("basic");
   const [reviewEditingBasic,setReviewEditingBasic] = useState(false);
+  const [reviewEdit,setReviewEdit] = useState<ReviewSection | null>(null);
   const [isReviewSubmitting,setIsReviewSubmitting] = useState(false);
   const reviewSubmitLock = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -2569,6 +2571,7 @@ export default function ModalOferente({
     pt:{heading:"Revise sua publicação",intro:"Confira todos os dados antes de confirmar. Você pode editá-los ou pedir ajuda ao assistente.",continue:"Revisar publicação",editBasic:"Editar dados básicos",editFeatured:"Editar dados do destaque",return:"Voltar à revisão",pay:"Confirmar e ir ao pagamento",notSet:"Não informado",all:"Todos os passaportes",accepted:"Aceitos",notAccepted:"Não aceitos",plan:"Plano selecionado",price:"Valor da publicação",duration:"Duração",days:"dias",promo:"Código promocional",editText:"Edite estes textos diretamente ou com o assistente.",description:"Descrição",title:"Título da publicação",noNewCharge:"Sem nova cobrança",write:"Escreva aqui",promoChanged:"O valor ou as condições promocionais mudaram. Revise os dados e confirme novamente."},
     it:{heading:"Rivedi la tua pubblicazione",intro:"Controlla tutti i dati prima di confermare. Puoi modificarli o chiedere aiuto all’assistente.",continue:"Rivedi pubblicazione",editBasic:"Modifica dati di base",editFeatured:"Modifica dati in evidenza",return:"Torna alla revisione",pay:"Conferma e vai al pagamento",notSet:"Non indicato",all:"Tutti i passaporti",accepted:"Accettati",notAccepted:"Non accettati",plan:"Piano selezionato",price:"Costo della pubblicazione",duration:"Durata",days:"giorni",promo:"Codice promozionale",editText:"Modifica questi testi direttamente o con l’assistente.",description:"Descrizione",title:"Titolo della pubblicazione",noNewCharge:"Nessun nuovo addebito",write:"Scrivi qui",promoChanged:"L’importo o le condizioni promozionali sono cambiati. Controlla i dati e conferma di nuovo."}
   } as const)[modalLocale];
+  const paperCopy = ({es:{edit:"Editar",done:"Listo",classification:"Categorías y tipo de propuesta",contact:"Contacto y condiciones",identity:"Datos del oferente",venue:"Sede y ubicación",images:"Galería de imágenes",category:"Categorías",languages:"Idiomas de atención",destination:"País de destino",profile:"Nombre del perfil o marca",email:"Correo de contacto con TravelGrin"},en:{edit:"Edit",done:"Done",classification:"Categories and proposal type",contact:"Contact and terms",identity:"Provider details",venue:"Venue and location",images:"Image gallery",category:"Categories",languages:"Service languages",destination:"Destination country",profile:"Profile or brand name",email:"Contact email for TravelGrin"},pt:{edit:"Editar",done:"Concluir",classification:"Categorias e tipo de proposta",contact:"Contato e condições",identity:"Dados do ofertante",venue:"Sede e localização",images:"Galeria de imagens",category:"Categorias",languages:"Idiomas de atendimento",destination:"País de destino",profile:"Nome do perfil ou marca",email:"E-mail de contato com TravelGrin"},it:{edit:"Modifica",done:"Fatto",classification:"Categorie e tipo di proposta",contact:"Contatti e condizioni",identity:"Dati dell’offerente",venue:"Sede e posizione",images:"Galleria immagini",category:"Categorie",languages:"Lingue di servizio",destination:"Paese di destinazione",profile:"Nome del profilo o marchio",email:"Email di contatto con TravelGrin"}} as const)[modalLocale];
   const includedLabel = mt("oferente_incluye_placeholder").replace(/^\*\s*/,"");
   const notIncludedLabel = mt("oferente_no_incluye_placeholder").replace(/^\*\s*/,"");
   const isPublicationChangeRequestMode = publicationChangeMode || requestKind === "edit_publication";
@@ -2665,18 +2668,25 @@ export default function ModalOferente({
     if (formLocked || !validateFeatured()) return;
     setIsOpenModalAI(false);
     setReviewEditingBasic(false);
+    setReviewEdit(null);
     setStep("review");
   };
-  const editReviewSection = (target: "basic" | "featured") => {
+  const editReviewSection = (target: ReviewSection) => {
     if (formLocked) return;
-    setReviewEditingBasic(target === "basic");
-    setIsOpenModalAI(false);
-    setStep(target);
+    setReviewEdit(current => current === target ? null : target);
+  };
+  const showReviewError = (target: ReviewSection) => {
+    setReviewEdit(target);
+    window.requestAnimationFrame(() => document.getElementById("review-section-"+target)?.scrollIntoView({block:"nearest",behavior:"smooth"}));
   };
   const confirmReview = async () => {
     if (step !== "review" || formLocked || reviewSubmitLock.current || selectedPlan === "basic_free") return;
-    if (!validateBasic()) { editReviewSection("basic"); return; }
-    if (!validateFeatured()) { editReviewSection("featured"); return; }
+    if (!validateBasic()) {
+      if (!effectiveCountry) return;
+      showReviewError(emailError || !email.trim() || !profileName.trim() ? "identity" : !publicationTitle.trim() ? "title" : !proposalCategories.length || (!isOfrezco && !isIntermediario) || !destinationCountry.trim() || !languages.length ? "classification" : !description.trim() ? "description" : "contact");
+      return;
+    }
+    if (!validateFeatured()) { showReviewError(!included.trim() ? "included" : "venue"); return; }
     if (!turnstileToken) { toast.error(mt("oferente_turnstile_required")); return; }
     reviewSubmitLock.current = true;
     setIsOpenModalAI(false);
@@ -3042,64 +3052,234 @@ export default function ModalOferente({
     </>
   );
 
-  const reviewRow = (label: string, value: string) => (
-    <div key={label} className="min-w-0 border-b border-slate-100 py-2 last:border-b-0">
-      <dt className="text-xs font-medium text-slate-500">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-800">{value.trim() || reviewCopy.notSet}</dd>
-    </div>
+
+  const reviewValue = (value: string) => <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">{value.trim() || <span className="text-slate-400">{reviewCopy.notSet}</span>}</p>;
+  const reviewRow = (label: string,value: string) => <div className="min-w-0"><dt className="text-xs font-medium text-slate-500">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-slate-800">{value.trim() || reviewCopy.notSet}</dd></div>;
+  const reviewSection = (key: ReviewSection,label: string,read: React.ReactNode,editor: React.ReactNode) => (
+    <section id={"review-section-"+key} key={key} className="min-w-0 scroll-mt-3 border-t border-slate-200 py-4">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <h3 className="text-sm font-semibold leading-snug text-[#273166]">{label}</h3>
+        <button type="button" aria-expanded={reviewEdit===key} onClick={()=>editReviewSection(key)} disabled={formLocked} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-[#007D92] hover:bg-cyan-50 disabled:opacity-50">{reviewEdit===key?paperCopy.done:paperCopy.edit}</button>
+      </div>
+      {reviewEdit===key?<div className="space-y-3">{editor}</div>:read}
+    </section>
   );
+  const reviewText = (key: "description" | "included" | "notIncluded",label: string,value: string,setValue:(value:string)=>void) => reviewSection(key,label,reviewValue(value),<textarea aria-label={label} value={value} onChange={event=>setValue(event.target.value)} maxLength={500} rows={4} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 resize-y" />);
   const reviewStep = (
     <>
-      <div className="rounded-2xl border border-[#BFEAF3] bg-white p-4">
-        <p className="text-sm text-slate-600">{reviewCopy.intro}</p>
-      </div>
-      <fieldset disabled={formLocked} className="min-w-0 space-y-5 disabled:opacity-70">
-        <div className="space-y-5 rounded-2xl bg-white p-4 shadow-sm">
-          <p className="text-xs text-slate-600">{reviewCopy.editText}</p>
-          <label className="block text-sm font-semibold text-[#273166]">
-            {reviewCopy.title}
-            <input value={publicationTitle} onChange={event=>setPublicationTitle(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30" />
-          </label>
-          <MaterialTextarea labelAbove value={description} setValue={setDescription} placeholder={reviewCopy.description} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-          <MaterialTextarea labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-          <MaterialTextarea labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        </div>
-        <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <button type="button" onClick={()=>editReviewSection("basic")} className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#007D92]">{reviewCopy.editBasic}</button>
-          <dl>
-            {reviewRow(mt("oferente_nombre_perfil").replace(/^\*\s*/,""),profileName)}
-            {reviewRow(mt("oferente_categoria_placeholder").replace(/^\*\s*/,""),proposalCategories.join(", "))}
-            {reviewRow(t("como_actuas"),[isOfrezco?t("ofrezco_directamente"):"",isIntermediario?t("intermediario"):""].filter(Boolean).join(" · "))}
-            {reviewRow(mt("oferente_destino_label").replace(/^\*\s*/,""),destinationCountry)}
-            {reviewRow(mt("oferente_idiomas_placeholder").replace(/^\*\s*/,""),languages.join(", "))}
-            {reviewRow(t("web"),website)}
-            {reviewRow(mt("oferente_email_label").replace(/^\*\s*/,""),email)}
-            {reviewRow(mt("oferente_aceptar_terminos").replace(/^\*\s*/,""),acceptedTerms?reviewCopy.accepted:reviewCopy.notAccepted)}
-          </dl>
-        </section>
-        <section className="rounded-2xl bg-white p-4 shadow-sm">
-          <button type="button" onClick={()=>editReviewSection("featured")} className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#007D92]">{reviewCopy.editFeatured}</button>
-          <dl>
-            {reviewRow(mt("oferente_tipo_perfil"),providerType)}
-            {reviewRow(mt("oferente_sede"),[primaryVenue.city,primaryVenue.country].filter(Boolean).join(", "))}
-            {reviewRow(mt("oferente_url_maps"),primaryVenue.mapUrl)}
-            {reviewRow(mt("oferente_pasaportes_label"),passportCountries.length?passportCountries.join(", "):reviewCopy.all)}
-            {reviewRow(mt("oferente_links_contacto"),contactLinks.filter(entry=>entry.url.trim()).map(entry=>entry.kind+": "+entry.url).join("\n"))}
-            {reviewRow(mt("oferente_precio_moneda"),priceNegotiable?mt("oferente_a_convenir"):priceEntries.filter(entry=>entry.currency&&entry.amount.trim()).map(entry=>entry.currency+" "+entry.amount).join("\n"))}
-            {reviewRow(mt("oferente_periodo_precio"),({month:mt("oferente_periodo_mes"),week:mt("oferente_periodo_semana"),day:mt("oferente_periodo_dia"),year:mt("oferente_periodo_anio"),once:mt("oferente_periodo_unico")} as Record<string,string>)[pricePeriod]||pricePeriod)}
-          </dl>
-          <div className="mt-3 space-y-2">
-            <p className="text-xs font-medium text-slate-500">{mt("oferente_logo_label")}</p>
-            {providerLogo ? <img src={providerLogo} alt={mt("oferente_logo_label")} className="h-20 w-20 rounded-xl border border-slate-200 object-cover" /> : <p className="text-sm text-slate-600">{reviewCopy.notSet}</p>}
-            <p className="text-xs font-medium text-slate-500">{mt("oferente_imagenes_servicio")} · {serviceImages.length}/5</p>
-            {serviceImages.length ? <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{serviceImages.map((image,index)=><img key={index} src={image} alt={mt("oferente_servicio_alt")+" "+(index+1)} className="h-20 w-full rounded-xl border border-slate-200 object-cover" />)}</div> : <p className="text-sm text-slate-600">{mt("oferente_sin_imagenes")}</p>}
+      <p className="text-center text-sm text-slate-600">{reviewCopy.intro}</p>
+      <fieldset disabled={formLocked} className="min-w-0 rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm sm:px-6 disabled:opacity-70">
+        <section id="review-section-identity" className="pb-5">
+          <div className="flex items-start gap-3">
+            <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-200 bg-[#F4FCFD] text-xl font-semibold text-[#007D92]">
+              {providerLogo?<img src={providerLogo} alt={mt("oferente_logo_label")} className="h-full w-full object-contain"/>:(profileName.trim().charAt(0).toUpperCase()||<UserRound className="h-7 w-7"/>)}
+            </div>
+            <div className="min-w-0 flex-1 pt-1">
+              <p className="break-words text-base font-bold text-[#273166]">{profileName||reviewCopy.notSet}</p>
+              <p className="mt-1 break-all text-xs text-slate-500">{email||reviewCopy.notSet}</p>
+            </div>
+            <button type="button" aria-expanded={reviewEdit==="identity"} onClick={()=>editReviewSection("identity")} className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-[#007D92] hover:bg-cyan-50">{reviewEdit==="identity"?paperCopy.done:paperCopy.edit}</button>
           </div>
+          {reviewEdit==="identity"&&<div className="mt-4 space-y-3">
+            <label className="block text-xs font-medium text-slate-600">{paperCopy.profile}<input value={profileName} onChange={event=>setProfileName(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/></label>
+            <div>
+        <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")} />
+      </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input id="review-logo-upload" type="file" accept="image/*" className="sr-only" onChange={event=>{void handleProviderLogoUpload(event.target.files?.[0]??null);event.currentTarget.value="";}}/>
+              <label htmlFor="review-logo-upload" className="cursor-pointer rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92]">{mt("oferente_seleccionar_imagen")}</label>
+              {providerLogo&&<button type="button" onClick={()=>{setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");}} className="text-xs text-slate-600">{mt("oferente_quitar")}</button>}
+            </div>
+          </div>}
         </section>
+        {reviewSection("title",reviewCopy.title,<p className="break-words text-lg font-semibold leading-snug text-[#273166]">{publicationTitle||reviewCopy.notSet}</p>,<input aria-label={reviewCopy.title} value={publicationTitle} onChange={event=>setPublicationTitle(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/>)}
+        {reviewText("description",reviewCopy.description,description,setDescription)}
+        {reviewText("included",includedLabel,included,setIncluded)}
+        {reviewText("notIncluded",notIncludedLabel,notIncluded,setNotIncluded)}
+        {reviewSection("classification",paperCopy.classification,<dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {reviewRow(paperCopy.category,proposalCategories.join(", "))}
+          {reviewRow(mt("oferente_tipo_perfil"),providerType)}
+          {reviewRow(t("como_actuas"),[isOfrezco?t("ofrezco_directamente"):"",isIntermediario?t("intermediario"):""].filter(Boolean).join(" · "))}
+          {reviewRow(paperCopy.destination,destinationCountry)}
+          {reviewRow(paperCopy.languages,languages.join(", "))}
+          {reviewRow(mt("oferente_pasaportes_label"),passportCountries.length?passportCountries.join(", "):reviewCopy.all)}
+        </dl>,<>
+          <div style={{ position: "relative", zIndex: 9999998 }}>
+          <MultiOptionSelect
+            selectedValues={proposalCategories}
+            setSelectedValues={setProposalCategories}
+            options={categoriaOptions}
+            optionGroups={categoriaOptionGroups}
+            placeholder={mt("oferente_categoria_placeholder")}
+            icon="tag"
+            isEmpty={isEmptyProposalCategory}
+            emptyText={mt("oferente_sin_opciones")}
+            maxSelections={MAX_PROVIDER_CATEGORIES}
+            onLimitReached={() => toast.error(mt("oferente_toast_categoria_limite"))}
+          />
+        </div>
+          <SingleOptionSelect selectedValue={providerType} setSelectedValue={setProviderType} options={typeOptions} placeholder={mt("oferente_tipo_perfil")} emptyText={mt("oferente_sin_opciones")}/>
+          <div className="rounded-2xl bg-white/60 p-4 shadow-inner">
+        <p className="text-[#273166] text-[17px] font-semibold text-center">*{t("como_actuas")}</p>
+        <div className="mt-4 flex flex-col items-start justify-start space-y-4 w-full lg:px-4">
+          <RoundedCheckbox id="ofrezco" checked={isOfrezco} onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setIsOfrezco(e.target.checked); setIsIntermediario(false); }} label={t("ofrezco_directamente")} />
+          <div className="ml-5 md:-ml-0">
+            <RoundedCheckbox id="intermediario" checked={isIntermediario} onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setIsIntermediario(e.target.checked); setIsOfrezco(false); }} label={t("intermediario")} />
+          </div>
+        </div>
+      </div>
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
+          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={setDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
+        </div>
+        <div style={{ position: "relative", zIndex: 9999996 }}>
+          <MultiOptionSelect selectedValues={languages} setSelectedValues={setLanguages} options={languageOptions} placeholder={mt("oferente_idiomas_placeholder")} emptyText={mt("oferente_sin_opciones")} />
+        </div>
+      </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+        <CountryMultiSelect
+          label={mt("oferente_pasaportes_label")}
+          selected={passportCountries}
+          onChange={setPassportCountries}
+          placeholder={mt("oferente_pasaportes_placeholder")}
+        />
+        <p className="mt-2 text-xs text-slate-500">{mt("oferente_pasaportes_helper")}</p>
+      </div>
+        </>)}
+        {reviewSection("contact",paperCopy.contact,<dl className="space-y-3">
+          {reviewRow(t("web"),website)}
+          {reviewRow(mt("oferente_links_contacto"),contactLinks.filter(entry=>entry.url.trim()).map(entry=>[entry.kind,entry.label,entry.url].filter(Boolean).join(" · ")).join("\n"))}
+          {reviewRow(mt("oferente_aceptar_terminos").replace(/^\*\s*/,""),acceptedTerms?reviewCopy.accepted:reviewCopy.notAccepted)}
+        </dl>,<>
+          <label className="block text-xs font-medium text-slate-600">{t("web")}<input value={website} onChange={event=>setWebsite(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/></label>
+          <div className="rounded-lg bg-slate-50 p-3">
+        <div className="mb-3 flex items-center justify-between">
+          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_links_contacto")}</label>
+          <button type="button" onClick={() => setContactLinks((prev) => [...prev, { kind: "web", url: "", label: "" }])} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">{mt("oferente_anadir_link")}</button>
+        </div>
+        <div className="space-y-2">
+          {contactLinks.map((entry, index) => (
+            <div key={`contact-${index}`} className="grid grid-cols-1 gap-2 md:grid-cols-[140px_1fr_auto]">
+              <select value={entry.kind} onChange={(event) => setContactLinks((prev) => prev.map((item, idx) => idx === index ? { ...item, kind: event.target.value as ContactKind } : item))} className="h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30">
+                <option value="web">Web</option><option value="email">Email</option><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="whatsapp">WhatsApp</option><option value="cellphone">{mt("oferente_contact_cellphone")}</option><option value="linkedin">LinkedIn</option><option value="other">{mt("oferente_contact_other")}</option>
+              </select>
+              <div className="relative">
+                <LinkIcon className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]" />
+                <input value={entry.url} onChange={(event) => setContactLinks((prev) => prev.map((item, idx) => idx === index ? { ...item, url: event.target.value } : item))} title={mt("oferente_link_email_placeholder")} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30" placeholder={mt("oferente_link_email_placeholder")} />
+              </div>
+              <button type="button" onClick={() => setContactLinks((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev)} disabled={contactLinks.length <= 1} className="rounded-xl border border-slate-200 px-3 text-xs text-slate-600 disabled:opacity-40">{mt("oferente_quitar")}</button>
+            </div>
+          ))}
+        </div>
+      </div>
+          <label className={`flex items-center gap-3 rounded-xl bg-white/80 p-3 text-sm shadow-sm ${isEmptyTerms ? "text-red-600 ring-1 ring-red-300" : "text-[#273166]"}`}>
+        <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="h-4 w-4 rounded border-gray-300 accent-[#00A9C6]" />
+        <Link href="/term-condicion" target="_blank" className="font-medium underline decoration-[#00A9C6]/50 underline-offset-4 hover:text-[#00A9C6]" onClick={(event) => event.stopPropagation()}>
+          {mt("oferente_aceptar_terminos")}
+        </Link>
+      </label>
+        </>)}
+        {reviewSection("price",mt("oferente_precio_moneda"),<dl className="space-y-3">
+          {reviewRow(mt("oferente_precio_moneda"),priceNegotiable?mt("oferente_a_convenir"):priceEntries.filter(entry=>entry.currency&&entry.amount.trim()).map(entry=>entry.currency+" "+entry.amount).join("\n"))}
+          {reviewRow(mt("oferente_periodo_precio"),({month:mt("oferente_periodo_mes"),week:mt("oferente_periodo_semana"),day:mt("oferente_periodo_dia"),year:mt("oferente_periodo_anio"),once:mt("oferente_periodo_unico")} as Record<string,string>)[pricePeriod]||pricePeriod)}
+        </dl>,<div className="rounded-lg bg-slate-50 p-3">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_precio_moneda")}</label>
+          <button type="button" onClick={() => setPriceEntries((prev) => [...prev, { currency: "", amount: "" }])} disabled={priceNegotiable} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{mt("oferente_agregar_moneda")}</button>
+        </div>
+        <div className="space-y-2">
+          {priceEntries.map((entry, index) => (
+            <div key={`price-entry-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-[90px_minmax(0,1fr)_auto]">
+              <select value={entry.currency} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, currency: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100">
+                <option value="">{mt("oferente_moneda")}</option>
+                {CURRENCY_OPTIONS.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
+              </select>
+              <input value={entry.amount} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, amount: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100" placeholder={mt("oferente_monto")} />
+              <button type="button" onClick={() => setPriceEntries((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev)} disabled={priceNegotiable || priceEntries.length <= 1} className="rounded-xl border border-slate-200 px-3 text-xs text-slate-600 disabled:opacity-40">{mt("oferente_quitar")}</button>
+            </div>
+          ))}
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={priceNegotiable} onChange={(event) => setPriceNegotiable(event.target.checked)} className="h-4 w-4 accent-[#00A9C6]" /> {mt("oferente_a_convenir")}</label>
+        <div className="mt-3">
+          <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_periodo_precio")}</label>
+          <select value={pricePeriod} onChange={(event) => setPricePeriod(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30">
+            <option value="month">{mt("oferente_periodo_mes")}</option><option value="week">{mt("oferente_periodo_semana")}</option><option value="day">{mt("oferente_periodo_dia")}</option><option value="year">{mt("oferente_periodo_anio")}</option><option value="once">{mt("oferente_periodo_unico")}</option>
+          </select>
+        </div>
+      </div>)}
+        {reviewSection("venue",paperCopy.venue,<dl className="space-y-3">
+          {reviewRow(mt("oferente_sede"),[primaryVenue.city,primaryVenue.country].filter(Boolean).join(", "))}
+          {reviewRow(mt("oferente_url_maps"),primaryVenue.mapUrl)}
+        </dl>,<div className="rounded-lg bg-slate-50 p-3">
+        <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
+        <div className="grid grid-cols-1 gap-3">
+          <div style={{ position: "relative", zIndex: 9999995 }}>
+            <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_pais_sede")}</label>
+            <DestinationSelect
+              destinationCountry={primaryVenue.country}
+              setDestinationCountry={(country) => {
+                const nextCountry = String(country ?? "").trim();
+                if (autoFilledVenueCountryRef.current && normalize(nextCountry) !== normalize(autoFilledVenueCountryRef.current)) {
+                  autoFilledVenueCountryRef.current = "";
+                }
+                setPrimaryVenue((prev) => ({ ...prev, country: nextCountry }));
+              }}
+              label={mt("oferente_pais_sede")}
+              customClass="mb-0"
+              isInModal
+              textBuscarPais={t("buscar_pais")}
+              noHayPaises={t("no_hay_paises")}
+            />
+          </div>
+          <div className="min-w-0">
+            <input value={primaryVenue.city} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, city: event.target.value }))} list="provider-venue-city-suggestions" autoComplete="address-level2" title={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} />
+            {venueCitySuggestions.length ? (
+              <datalist id="provider-venue-city-suggestions">
+                {venueCitySuggestions.map((city) => (
+                  <option key={city} value={city} />
+                ))}
+              </datalist>
+            ) : null}
+          </div>
+          <div className="min-w-0">
+            <div className="relative">
+              <MapPin className="pointer-events-none absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-[#0B8FA3]" />
+              <input value={primaryVenue.mapUrl} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, mapUrl: event.target.value }))} title={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-12 pr-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} />
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">{mt("oferente_sede_helper")}</p>
+      </div>)}
+        {reviewSection("images",paperCopy.images+" · "+serviceImages.length+"/5",serviceImages.length?<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{serviceImages.map((image,index)=><img key={index} src={image} alt={mt("oferente_servicio_alt")+" "+(index+1)} className="aspect-[4/3] w-full rounded-lg border border-slate-200 object-contain"/>)}</div>:reviewValue(mt("oferente_sin_imagenes")),<div className="rounded-lg bg-slate-50 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_imagenes_servicio")}</label>
+          <span className="text-xs text-slate-500">{serviceImages.length}/5</span>
+        </div>
+        <input id="service-images-upload" type="file" accept="image/*" multiple onChange={(event) => { handleServiceImagesUpload(event.target.files); event.currentTarget.value = ""; }} className="sr-only" />
+        <label htmlFor="service-images-upload" className="mt-3 inline-flex cursor-pointer items-center rounded-xl bg-[#EAF9FB] px-4 py-2 text-sm font-bold text-[#007D92] transition hover:bg-[#D8F3F0]">
+          {mt("oferente_elegir_imagenes")}
+        </label>
+        <p className="mt-2 text-xs text-slate-500">{mt("oferente_limite_imagenes")}</p>
+        {serviceImages.length ? (
+          <div className="mt-3 grid grid-cols-3 gap-2 md:grid-cols-5">
+            {serviceImages.map((image, index) => (
+              <button key={`${index}-${image.slice(0, 20)}`} type="button" onClick={() => { setServiceImages((prev) => prev.filter((_, idx) => idx !== index)); setServiceImageAssets((prev) => prev.filter((_, idx) => idx !== index)); setServiceImageNames((prev) => prev.filter((_, idx) => idx !== index)); }} className="group relative h-20 overflow-hidden rounded-xl border border-slate-200">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={image} alt={`${mt("oferente_servicio_alt")} ${index + 1}`} className="h-full w-full object-cover" />
+                <span className="absolute inset-0 hidden place-items-center bg-black/50 text-xs font-semibold text-white group-hover:grid">{mt("oferente_quitar")}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-3 flex items-center gap-2 text-sm text-slate-500"><ImagePlus className="h-4 w-4" /> {mt("oferente_sin_imagenes")}</div>
+        )}
+        {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
+      </div>)}
       </fieldset>
-      <section className="rounded-2xl bg-white p-4 shadow-sm">
-        <dl>
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <dl className="grid grid-cols-2 gap-3">
           {reviewRow(reviewCopy.plan,paidPlanTitle)}
-          {reviewRow(reviewCopy.duration,String(promoValidation.applied&&promoValidation.durationDays?promoValidation.durationDays:featured120PlanPricing.durationDays||120)+" "+reviewCopy.days)}
+          {reviewRow(reviewCopy.duration,String(effectiveFeaturedDurationDays)+" "+reviewCopy.days)}
           {reviewRow(reviewCopy.price,canReuseCompletedPayment||isPublicationChangeRequestMode?reviewCopy.noNewCharge:featuredPriceBreakdown.finalLabel+" · "+effectivePlanPricing.currency)}
           {reviewRow(reviewCopy.promo,promoCode)}
         </dl>
@@ -3135,8 +3315,8 @@ export default function ModalOferente({
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 pb-24 sm:pb-24 space-y-6">
             <div className="flex items-center justify-center flex-col text-center">
-              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h2>
-              <h2 className="mt-2" style={{ color: "#323232" }}>{step === "review" ? reviewCopy.heading : step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
+              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : t("conecta_con_viajeros")}</h2>
+              {step !== "review" && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
             </div>
             <PaymentStatusPanel
               state={paymentUi}
@@ -3199,6 +3379,7 @@ export default function ModalOferente({
           website={website}
           country={selectedCountry}
           fieldTarget="description"
+          reviewMode={step === "review"}
           includedContext={step !== "basic" ? included : undefined}
         />
       ) : null}
