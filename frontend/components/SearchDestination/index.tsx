@@ -2,7 +2,7 @@
 
 import { useSmartSearchSuggestions, matchingCatalogCompletions } from "@/app/hooks/useSmartSearchSuggestions";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Sparkles, X } from "lucide-react";
 import ButtonSolid from "../ButtonSolid";
@@ -57,6 +57,7 @@ function normalizeTypoText(input: unknown): string {
 
 export default function SearchDestination() {
   const router = useRouter();
+  const [isSearching,startSearch] = useTransition();
   const { t, locale } = useTranslation();
   const { selectedCountry } = useCountry();
 
@@ -148,9 +149,11 @@ export default function SearchDestination() {
     if (savedDestination) setDestinationCountry(savedDestination);
   }, []);
 
-  useEffect(() => {
-    writeStoredDestination(destinationCountry);
-  }, [destinationCountry]);
+  const changeDestination = (country:string) => {
+    setDestinationCountry(country);
+    writeStoredDestination(country);
+    setDestinationError(false);
+  };
 
   // Load categories taxonomy
   useEffect(() => {
@@ -287,7 +290,8 @@ export default function SearchDestination() {
     if (hasDestinationFilter) params.set("destinationCountry", destinationCountry.trim());
     params.set("page", "1");
 
-    router.push(`/buscar?${params.toString()}`);
+    writeStoredDestination(destinationCountry);
+    startSearch(() => router.push(`/buscar?${params.toString()}`));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -428,7 +432,7 @@ export default function SearchDestination() {
           <div className="relative z-[70]">
             <DestinationSelect
               destinationCountry={destinationCountry}
-              setDestinationCountry={setDestinationCountry}
+              setDestinationCountry={changeDestination}
               label={t("lugar_de_destino")}
               customClass="mb-0 text-black pb-4"
               labelStyle="top-[23px] left-10"
