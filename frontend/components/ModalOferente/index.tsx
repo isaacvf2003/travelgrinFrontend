@@ -16,6 +16,7 @@ import FloatingAIButton from "../FloatingAIButton";
 import ModalAI from "../ModalAI";
 import CountryMultiSelect from "../CountryMultiSelect";
 import TurnstileWidget from "@/components/TurnstileWidget";
+import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
@@ -2778,8 +2779,48 @@ export default function ModalOferente({
       </div>;
     })}
   </div>;
+
+  const changeDestinationCountry = (next:string) => {
+    if(normalize(next)!==normalize(destinationCountry)) updateDetails("destinationCity","");
+    setDestinationCountry(next);
+  };
+  const applyWebsiteField = (key:ImportKey,value:string) => {
+    if(formLocked) return;
+    switch(key){
+      case "title": setPublicationTitle(value); break;
+      case "name": setProfileName(value); break;
+      case "description": setDescription(value); break;
+      case "providerDescription": updateDetails("providerDescription",value); break;
+      case "providerStartYear": updateDetails("providerStartYear",value); break;
+      case "requirements": updateDetails("requirements",value); break;
+      case "availability": updateDetails("availability",value); break;
+      case "included": setIncluded(value); break;
+      case "notIncluded": setNotIncluded(value); break;
+    }
+  };
+  const applyWebsiteLocation = async(kind:"destination"|"headquarter",country:string,city:string):Promise<boolean> => {
+    if(formLocked) return false;
+    const response=await fetch("/api/countries");
+    if(!response.ok) return false;
+    const payload=await response.json();
+    const items=Array.isArray(payload?.items)?payload.items:[];
+    const match=items.find((entry:any)=>[entry?.name?.common,entry?.translations?.spa?.common,entry?.translations?.por?.common,entry?.translations?.ita?.common,entry?.cca2].some(v=>typeof v==="string"&&normalize(v)===normalize(country)));
+    if(!match) return false;
+    const canonical=String(match.translations?.spa?.common||match.name?.common||"").trim();
+    if(!canonical) return false;
+    if(kind==="destination"){
+      if(destinationAvailabilityMode==="some"&&!destinationAvailabilityCountries.some(value=>[canonical,match.name?.common,match.cca2].some(v=>typeof v==="string"&&normalize(v)===normalize(value)))) return false;
+      setDestinationCountry(canonical);
+      if(city||normalize(canonical)!==normalize(destinationCountry)) updateDetails("destinationCity",city);
+    }else{
+      setPrimaryVenue(prev=>normalize(canonical)===normalize(prev.country)?{...prev,country:canonical,city:city||prev.city,...(city&&normalize(city)!==normalize(prev.city)?{mapUrl:""}:{})}:{country:canonical,city,mapUrl:""});
+    }
+    return true;
+  };
+  const websiteImport = (importStep:"basic"|"featured") => <ProviderWebsiteImport key={importStep} locale={modalLocale} step={importStep} website={website} disabled={formLocked} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked)setWebsite(value);}}/>;
   const basicStep = (
     <>
+      {!reviewEditingBasic&&websiteImport("basic")}
       {sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -2842,7 +2883,7 @@ export default function ModalOferente({
       {sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
-          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={setDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
+          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={changeDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
         </div>
         <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
         <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
@@ -2983,6 +3024,7 @@ export default function ModalOferente({
         {mt("oferente_destacado_intro")}
       </div>
 
+      {websiteImport("featured")}
       {sectionHeading(layoutCopy.media)}
       <div className="grid grid-cols-1 gap-4">
         <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
@@ -3228,7 +3270,7 @@ export default function ModalOferente({
           {sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
-          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={setDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
+          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={changeDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
         </div>
         <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
         <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
