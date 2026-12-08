@@ -1,6 +1,6 @@
 "use client";
 
-import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
+import { useSmartSearchSuggestions, matchingCatalogCompletions } from "@/app/hooks/useSmartSearchSuggestions";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -244,7 +244,7 @@ export default function SearchDestination() {
 
   // Filter and display suggestions strictly from real active catalog offers (never hardcoded nonexistent offers)
   const suggestionsList = useMemo(() => {
-    const pool = searchValue.trim() ? contextualPool : titlePool;
+    const pool = searchValue.trim() ? (contextualPool.length ? contextualPool : matchingCatalogCompletions(titlePool,searchValue)) : titlePool;
     const unique = new Map<string,string>();
     for (const item of pool) {
       const title = String(item.title || "").trim();
@@ -365,7 +365,7 @@ export default function SearchDestination() {
               aria-label={t("buscar")}
               type="text"
               value={searchValue}
-              onChange={(e) => setSearchValue(e.target.value)}
+              onChange={(e) => { setSearchValue(e.target.value); setIsFocused(true); }}
               onFocus={handleMobileFocusPosition}
               onKeyDown={handleKeyDown}
               autoComplete="off"
