@@ -4,12 +4,20 @@ import { useTranslation } from "@/app/hooks/useTranslation";
 import { createPortal } from "react-dom";
 import { useState, useEffect, useRef } from "react";
 
+type AssistantField = "title" | "description" | "included" | "notIncluded";
+
 export default function ModalAI({
   onClose,
   description: initialDescription,
   setDescription: setInitialDescription,
   publicationTitle,
   setPublicationTitle,
+  baseDescriptionSetter,
+  serviceLanguages,
+  includedValue,
+  setIncludedValue,
+  notIncludedValue,
+  setNotIncludedValue,
   // Props del formulario de oferente
   typeProfile,
   selectedCategory,
@@ -27,6 +35,12 @@ export default function ModalAI({
   setDescription?: (desc: string) => void;
   publicationTitle?: string;
   setPublicationTitle?: (title:string) => void;
+  baseDescriptionSetter?: (text:string) => void;
+  serviceLanguages?: string[];
+  includedValue?: string;
+  setIncludedValue?: (text:string) => void;
+  notIncludedValue?: string;
+  setNotIncludedValue?: (text:string) => void;
   // Tipos para los props del formulario
   typeProfile?: string;
   selectedCategory?: string;
@@ -36,13 +50,20 @@ export default function ModalAI({
   contanos?: string;
   website?: string;
   country?: string;
-  fieldTarget?: "title" | "description" | "included" | "notIncluded";
+  fieldTarget?: AssistantField;
   includedContext?: string;
 }) {
   const { t, locale } = useTranslation();
   const [fieldTarget,setFieldTarget] = useState(initialFieldTarget);
-  const description = fieldTarget === "title" ? publicationTitle : initialDescription;
-  const setDescription = fieldTarget === "title" ? setPublicationTitle : setInitialDescription;
+  const fields: Record<AssistantField,{value?:string;apply?: (value:string)=>void}> = {
+    title:{value:publicationTitle,apply:setPublicationTitle},
+    description:{value:contanos ?? (initialFieldTarget === "description" ? initialDescription : ""),apply:baseDescriptionSetter ?? (initialFieldTarget === "description" ? setInitialDescription : undefined)},
+    included:{value:includedValue ?? (initialFieldTarget === "included" ? initialDescription : includedContext),apply:setIncludedValue ?? (initialFieldTarget === "included" ? setInitialDescription : undefined)},
+    notIncluded:{value:notIncludedValue ?? (initialFieldTarget === "notIncluded" ? initialDescription : ""),apply:setNotIncludedValue ?? (initialFieldTarget === "notIncluded" ? setInitialDescription : undefined)},
+  };
+  const availableFields = (Object.keys(fields) as AssistantField[]).filter(key=>Boolean(fields[key].apply));
+  const isAvailable = (value:unknown): value is AssistantField => typeof value === "string" && availableFields.includes(value as AssistantField);
+  const description = fields[fieldTarget].value;
   const titleCopy = ({
     es:{action:"Crear o mejorar el título",request:"Propón un título para mi publicación usando los datos que ya completé.",ask:"Contame qué servicio ofrecés para poder proponerte un título.",draft:"Te propongo este título:",accept:"Usar este título",success:"Actualicé el título de tu publicación.",back:"Mejorar la descripción",again:"Proponé otro título sin cambiar los datos.",field:"Título de la publicación",included:"Mejorar qué incluye",notIncluded:"Mejorar qué no incluye"},
     en:{action:"Create or improve the title",request:"Suggest a title using the information already entered.",ask:"Tell me what service you offer so I can suggest a title.",draft:"Here is a suggested title:",accept:"Use this title",success:"Your publication title was updated.",back:"Improve the description",again:"Suggest another title using the same facts.",field:"Publication title",included:"Improve what's included",notIncluded:"Improve what's not included"},
@@ -53,11 +74,9 @@ export default function ModalAI({
   const [userInput, setUserInput] = useState("");
   const [currentStep, setCurrentStep] = useState("initial"); // initial, qualification, description
   const [showDescriptionInput, setShowDescriptionInput] = useState(true);
-  const lastFactsRef = useRef("");
   const generationLock = useRef(false);
   const [messages, setMessages] = useState<any[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [suggestedDescription, setSuggestedDescription] = useState("");
   // Ref para el contenedor de mensajes para auto-scroll
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -111,7 +130,7 @@ export default function ModalAI({
     if (hasRequiredFields) {
       // Los campos están completos, continuar automáticamente
       const botResponse = {
-        id: messages.length + 1,
+        id: Date.now(),
         type: "bot",
         content: description && description.trim() 
           ? t("perfecto_todos_campos").replace(
@@ -132,10 +151,8 @@ export default function ModalAI({
 
   const restartChat = () => {
     if (generationLock.current) return;
-    lastFactsRef.current = "";
     setMessages(initialMessages());
     setFieldTarget(initialFieldTarget);
-    setSuggestedDescription("");
     setShowDescriptionInput(true);
     setCurrentStep("initial");
     setWaitingForFields(false);
@@ -158,6 +175,8 @@ export default function ModalAI({
   // Función para mejorar descripción
   const handleDescriptionImprovement = () => {
     if (generationLock.current) return;
+    setFieldTarget(initialFieldTarget);
+    const originalValue = fields[initialFieldTarget].value;
     const userMessage = {
       id: messages.length + 1,
       type: "user",
@@ -168,13 +187,13 @@ export default function ModalAI({
     let botResponse;
 
     // Verificar si tiene los campos requeridos: Tipo de perfil, Categoría y Actúo como
-    const requiresTypeProfile = fieldTarget === "included" || fieldTarget === "notIncluded";
+    const requiresTypeProfile = initialFieldTarget === "included" || initialFieldTarget === "notIncluded";
     const hasRequiredFields =
       selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile);
 
     if (hasRequiredFields) {
       // A) Ya completó los campos requeridos - ir directo al input
-      if (description && description.trim()) {
+      if (originalValue && originalValue.trim()) {
         botResponse = {
           id: messages.length + 2,
           type: "bot",
@@ -182,7 +201,7 @@ export default function ModalAI({
          timestamp: getCurrentTimestamp(),
           showDescriptionInput: true,
         };
-        setUserInput(description ?? "")
+        setUserInput(originalValue ?? "")
       } else {
         botResponse = {
           id: messages.length + 2,
@@ -221,11 +240,11 @@ export default function ModalAI({
   };
 
   // Función para generar descripción con IA (límites del backend y validación del formulario)
-  const generateDescription = async (userMessage?: string, guidance = false, target = fieldTarget, fresh = false) => {
+  const generateDescription = async (userMessage?: string, guidance = false, target: AssistantField = fieldTarget, automatic = false) => {
     if (generationLock.current) return;
     // The backend enforces bounded per-IP, global, and shared AI budget limits.
     // Do not permanently block an honest provider in a browser session.
-    const currentValue = target === "title" ? publicationTitle : initialDescription;
+    const currentValue = fields[target].value;
     const messageToSend = (userMessage || userInput || currentValue || "").trim();
     const requiresTypeProfile = target === "included" || target === "notIncluded";
     const hasRequiredContext = Boolean(
@@ -241,7 +260,7 @@ export default function ModalAI({
     }
 
     generationLock.current = true;
-    lastFactsRef.current = messageToSend;
+    setWaitingForFields(false);
     setIsGenerating(true);
 
     try {
@@ -271,10 +290,13 @@ export default function ModalAI({
           fieldTarget: target,
           publicationTitle,
           destinationCountry,
+          serviceLanguages,
           baseDescription: contanos,
-          mode: !guidance && hasRequiredContext ? "draft" : "guidance",
-          includedContext,
-          history: (fresh ? [] : messages).filter(message => message.type === "user" || message.type === "bot").slice(-8).map(message => ({ role: message.type === "user" ? "user" : "assistant", content: String(message.content ?? "").slice(0, 500) })),
+          mode: automatic ? "auto" : !guidance && hasRequiredContext ? "draft" : "guidance",
+          availableFields,
+          includedContext: fields.included.value,
+          notIncludedContext: fields.notIncluded.value,
+          history: messages.filter(message => message.type === "user" || message.type === "bot").slice(-8).map(message => ({ role: message.type === "user" ? "user" : "assistant", content: String(message.content ?? "").slice(0, 500) })),
         }),
       });
 
@@ -323,24 +345,28 @@ export default function ModalAI({
       }
       if (!data || typeof data !== "object") throw new Error("Invalid assistant response");
       if (data.kind === "answer" && typeof data.answer === "string" && data.answer.trim()) {
+        if (automatic && isAvailable(data.fieldTarget)) setFieldTarget(data.fieldTarget);
         setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: data.answer, timestamp: getCurrentTimestamp() }]);
         setUserInput("");
         setShowDescriptionInput(true);
         return;
       }
       const newDescription = data.description;
-      if (typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > (target === "title" ? 120 : 500) || (target === "title" && (data.fieldTarget !== "title" || /[\r\n]/.test(newDescription))) || (data.fieldTarget && data.fieldTarget !== target)) throw new Error("Invalid assistant draft");
-      setSuggestedDescription(newDescription);
+      const resolvedTarget = automatic ? data.fieldTarget : target;
+      if (data.kind !== "draft" || !isAvailable(resolvedTarget) || (data.fieldTarget && data.fieldTarget !== resolvedTarget) || typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > (resolvedTarget === "title" ? 120 : 500) || (resolvedTarget === "title" && (data.fieldTarget !== "title" || /[\r\n]/.test(newDescription)))) throw new Error("Invalid assistant draft");
+      setFieldTarget(resolvedTarget);
+      setCurrentStep("description");
 
       // Agregar mensaje del bot con la descripción generada
       const newBotMessage = {
         id: messages.length + 1,
         type: "bot",
-        content: target === "title" ? `${titleCopy.draft}\n\n${newDescription}` : t("he_creado").replace("{{newDescription}}",newDescription),
+        content: resolvedTarget === "title" ? `${titleCopy.draft}\n\n${newDescription}` : resolvedTarget === "included" || resolvedTarget === "notIncluded" ? `${resolvedTarget === "included" ? titleCopy.included : titleCopy.notIncluded}:\n\n${newDescription}` : t("he_creado").replace("{{newDescription}}",newDescription),
         timestamp: getCurrentTimestamp(),
         showDescriptionButtons: true,
         draft: newDescription,
-        draftTarget: target,
+        draftTarget: resolvedTarget,
+        draftBase: fields[resolvedTarget].value ?? "",
       };
 
       setMessages((prev) => [...prev, newBotMessage]);
@@ -366,16 +392,17 @@ export default function ModalAI({
   };
 
   // Función para aceptar la descripción sugerida
-  const acceptDescription = (draft = suggestedDescription, target = fieldTarget) => {
-    if (target !== fieldTarget || generationLock.current) return;
-    if (setDescription && draft) {
-      setDescription(draft);
-      toast.success(fieldTarget === "title" ? titleCopy.success : t("success_desc"));
+  const acceptDescription = (draft: string, target: AssistantField, base: string) => {
+    if (generationLock.current || !isAvailable(target) || !draft || (fields[target].value ?? "") !== base) return;
+    const apply = fields[target].apply;
+    if (apply) {
+      apply(draft);
+      toast.success(target === "title" ? titleCopy.success : t("success_desc"));
 
       const confirmMessage = {
         id: messages.length + 1,
         type: "bot",
-        content:fieldTarget === "title" ? titleCopy.success : t("perfecto_actualize"),
+        content:target === "title" ? titleCopy.success : t("perfecto_actualize"),
         timestamp: getCurrentTimestamp(),
       };
 
@@ -386,53 +413,54 @@ export default function ModalAI({
   };
 
   // Función para generar otra descripción
-  const generateAnother = () => {
+  const generateAnother = (target: AssistantField = fieldTarget) => {
+    if (!isAvailable(target) || generationLock.current) return;
+    setFieldTarget(target);
     const requestMessage = {
       id: messages.length + 1,
       type: "user",
-      content: fieldTarget === "title" ? titleCopy.again : t("dame_otra"),
+      content: target === "title" ? titleCopy.again : t("dame_otra"),
       timestamp: getCurrentTimestamp(),
     };
 
     setMessages((prev) => [...prev, requestMessage]);
-    const facts = lastFactsRef.current || description || contanos || "";
-    generateDescription(fieldTarget === "title" ? titleCopy.again : facts ? `${facts}\n${t("genera_desc")}` : t("genera_desc"));
+    generateDescription(target === "title" ? titleCopy.again : t("dame_otra"), false, target);
   };
 
   const selectTitle = () => {
     if (!setPublicationTitle || generationLock.current) return;
     setFieldTarget("title");
-    setSuggestedDescription("");
     setWaitingForFields(false);
     setShowDescriptionInput(true);
     setUserInput("");
-    lastFactsRef.current = "";
     setCurrentStep("description");
     const entry = {id:Date.now(),type:"user",content:titleCopy.action,timestamp:getCurrentTimestamp()};
     if (publicationTitle?.trim() || contanos?.trim()) {
-      setMessages([entry]);
-      void generateDescription(titleCopy.request,false,"title",true);
+      setMessages(prev=>[...prev,entry]);
+      void generateDescription(titleCopy.request,false,"title");
     } else {
-      setMessages([entry,{id:Date.now()+1,type:"bot",content:titleCopy.ask,timestamp:getCurrentTimestamp()}]);
+      setMessages(prev=>[...prev,entry,{id:Date.now()+1,type:"bot",content:titleCopy.ask,timestamp:getCurrentTimestamp()}]);
     }
   };
   const selectOriginalField = () => {
     if (generationLock.current) return;
-    restartChat();
+    setFieldTarget(initialFieldTarget);
+    setWaitingForFields(false);
+    setShowDescriptionInput(true);
   };
 
   // Función para enviar mensaje del usuario en input de descripción
   const sendDescriptionMessage = () => {
     if (!generationLock.current && userInput.trim()) {
       const userMessage = {
-        id: messages.length + 1,
+        id: Date.now(),
         type: "user",
         content: userInput,
         timestamp: getCurrentTimestamp(),
       };
 
       setMessages((prev) => [...prev, userMessage]);
-      generateDescription(userInput);
+      void generateDescription(userInput,false,fieldTarget,true);
       // Scroll inmediato después de agregar mensaje del usuario
       setTimeout(() => scrollToBottom(), 50);
     }
@@ -762,8 +790,8 @@ export default function ModalAI({
                   {message.showDescriptionButtons && (
                     <div className="flex flex-col space-y-2 mt-3">
                       <button
-                        onClick={() => acceptDescription(message.draft || suggestedDescription,message.draftTarget || fieldTarget)}
-                        disabled={isGenerating || (!message.draft && !suggestedDescription)}
+                        onClick={() => acceptDescription(message.draft,message.draftTarget,message.draftBase)}
+                        disabled={isGenerating || !message.draft || !isAvailable(message.draftTarget) || (fields[message.draftTarget as AssistantField]?.value ?? "") !== message.draftBase}
                         className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
                         style={{
                           backgroundColor: "#10b981",
@@ -774,10 +802,10 @@ export default function ModalAI({
                           fontWeight: "500",
                         }}
                       >
-                        {message.draftTarget === "title" ? titleCopy.accept : t("aceptar_descripcion")}
+                        {message.draftTarget === "title" ? titleCopy.accept : message.draftTarget === "included" || message.draftTarget === "notIncluded" ? ({es:"Usar este texto",en:"Use this text",pt:"Usar este texto",it:"Usa questo testo"}[locale as "es"|"en"|"pt"|"it"] || "Usar este texto") : t("aceptar_descripcion")}
                       </button>
                       <button
-                        onClick={generateAnother}
+                        onClick={()=>generateAnother(message.draftTarget)}
                         className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
                         disabled={isGenerating}
                         style={{

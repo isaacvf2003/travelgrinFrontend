@@ -3062,6 +3062,12 @@ export default function ModalOferente({
           key={aiFieldTarget}
           publicationTitle={publicationTitle}
           setPublicationTitle={setPublicationTitle}
+          baseDescriptionSetter={setDescription}
+          serviceLanguages={languages}
+          includedValue={step === "featured" ? included : undefined}
+          setIncludedValue={step === "featured" ? setIncluded : undefined}
+          notIncludedValue={step === "featured" ? notIncluded : undefined}
+          setNotIncludedValue={step === "featured" ? setNotIncluded : undefined}
           description={aiFieldTarget === "included" ? included : aiFieldTarget === "notIncluded" ? notIncluded : description}
           setDescription={aiFieldTarget === "included" ? setIncluded : aiFieldTarget === "notIncluded" ? setNotIncluded : setDescription}
           typeProfile={providerType}
