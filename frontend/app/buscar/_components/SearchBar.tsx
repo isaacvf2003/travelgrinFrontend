@@ -128,6 +128,7 @@ export default function SearchBar() {
 
   // Typewriter effect state: strictly driven by live active offers in titlePool
   const titlePool = useSmartSearchSuggestions(locale, destinationCountry, selectedCountry || params.get("country") || "");
+  const contextualPool = useSmartSearchSuggestions(locale, destinationCountry, selectedCountry || params.get("country") || "", searchValue, isFocused && Boolean(searchValue.trim()));
   const typewriterPhrases = useMemo(() => {
     const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
     const seen = new Set<string>();
@@ -272,44 +273,15 @@ export default function SearchBar() {
 
   // Filter and display suggestions strictly from real active catalog offers (never hardcoded nonexistent offers)
   const suggestionsList = useMemo(() => {
-    const norm = normalizeTypoText(searchValue);
-
-    if (titlePool.length > 0) {
-      const uniqueTitles: string[] = [];
-      const seen = new Set<string>();
-      for (const item of titlePool) {
-        const key = normalizeTypoText(item.title || "");
-        if (key && !seen.has(key)) {
-          seen.add(key);
-          uniqueTitles.push(item.title);
-        }
-      }
-
-      if (!norm) {
-        const daySeed = Math.floor(Date.now() / (24 * 60 * 60 * 1000));
-        const count = Math.min(8, uniqueTitles.length);
-        const startIndex = (daySeed * 3) % uniqueTitles.length;
-        const rotated: string[] = [];
-        for (let i = 0; i < count; i++) {
-          rotated.push(uniqueTitles[(startIndex + i) % uniqueTitles.length]);
-        }
-        return Array.from(new Set(rotated)).slice(0, 8);
-      }
-
-      const tokens = norm.split(/\s+/).filter((t) => t.length >= 2);
-      const matched = uniqueTitles.filter((title) => {
-        const normTitle = normalizeTypoText(title);
-        return tokens.some((token) => normTitle.includes(token));
-      });
-
-      if (matched.length > 0) {
-        return Array.from(new Set(matched)).slice(0, 8);
-      }
-      return uniqueTitles.slice(0, 8);
+    const pool = searchValue.trim() ? contextualPool : titlePool;
+    const unique = new Map<string,string>();
+    for (const item of pool) {
+      const title = String(item.title || "").trim();
+      const key = normalizeTypoText(title);
+      if (key && !unique.has(key)) unique.set(key,title);
     }
-
-    return [];
-  }, [searchValue, titlePool]);
+    return Array.from(unique.values()).slice(0,8);
+  }, [searchValue, contextualPool, titlePool]);
 
   const handleSearch = (optionalQuery?: string) => {
     const queryToSearch = (typeof optionalQuery === "string" ? optionalQuery : searchValue).trim();
