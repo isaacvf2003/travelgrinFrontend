@@ -98,19 +98,26 @@ export default function SearchBar() {
     setDestinationCountry(country);
     writeStoredDestination(country);
     setDestinationError(false);
+    applySearchParams(next => {
+      if (country.trim()) next.set("destinationCountry",country.trim());
+      else next.delete("destinationCountry");
+      if(next.get("autoCategory")==="1")next.delete("category");
+      next.delete("autoCategory");
+      next.delete("page");
+      next.delete("prestacionesPage");
+    }, "context");
   };
 
   // Sync passport selected in NavBar (from any page) with /buscar ?country= param
   useEffect(() => {
     if (!isCountryHydrated) return;
     const desiredPassport = selectedCountry.trim();
-    if (!desiredPassport) return;
     const currentUrlPassport = (params.get("country") || "").trim();
     const savedDestination = committedDestination === null && !destinationEdited.current ? readStoredDestination() : "";
     if (currentUrlPassport.toLowerCase() === desiredPassport.toLowerCase() && !savedDestination) return;
 
     applySearchParams((next) => {
-      next.set("country", desiredPassport);
+      if(desiredPassport)next.set("country", desiredPassport);else next.delete("country");
       if (savedDestination && !next.has("destinationCountry")) next.set("destinationCountry",savedDestination);
       next.delete("page");
       next.delete("prestacionesPage");
