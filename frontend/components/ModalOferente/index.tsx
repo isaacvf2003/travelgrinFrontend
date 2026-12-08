@@ -556,6 +556,7 @@ type ProviderFormDraft = {
   version: number;
   updatedAt: number;
   step: Step;
+  reviewEditingBasic?: boolean;
   selectedPlan: "basic_free" | "featured" | "monthly";
   selectedPaidPlanType: "featured_120d" | "featured_monthly";
   publicationTitle: string;
@@ -909,6 +910,7 @@ function PlanCard({
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
               value={promoCode}
+              disabled={promoDisabled}
               onChange={(event) => onPromoCodeChange?.(event.target.value)}
               className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
               style={{ colorScheme: "light" }}
@@ -1369,6 +1371,7 @@ export default function ModalOferente({
       const parsed = JSON.parse(stored) as Partial<ProviderFormDraft> | null;
       if (!parsed || parsed.version !== PROVIDER_DRAFT_VERSION) return;
       setStep(parsed.step === "review" && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly") ? "review" : parsed.step === "featured" ? "featured" : "basic");
+      setReviewEditingBasic(parsed.step === "basic" && parsed.reviewEditingBasic === true && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly"));
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
       setSelectedPaidPlanType(parsed.selectedPaidPlanType === "featured_monthly" ? "featured_monthly" : "featured_120d");
       setPublicationTitle(String(parsed.publicationTitle ?? "").trim());
@@ -1426,6 +1429,7 @@ export default function ModalOferente({
       version: PROVIDER_DRAFT_VERSION,
       updatedAt: Date.now(),
       step,
+      reviewEditingBasic,
       selectedPlan,
       selectedPaidPlanType,
       publicationTitle,
@@ -1498,6 +1502,7 @@ export default function ModalOferente({
     requestKind,
     sourcePublicationId,
     step,
+    reviewEditingBasic,
     website,
   ]);
 
@@ -2306,7 +2311,7 @@ export default function ModalOferente({
     if (isLoading) return;
     if (!validateBasic()) return;
     const isPaidPlan = publicationPlan === "featured" || publicationPlan === "monthly";
-    if (isPaidPlan && !validateFeatured()) return;
+    if (isPaidPlan && (step !== "review" || !validateFeatured())) return;
     if (!turnstileToken) {
       toast.error(mt("oferente_turnstile_required"));
       return;
@@ -2323,6 +2328,14 @@ export default function ModalOferente({
       }
       if (result.promoInfo) {
         activePromo = result.promoInfo;
+        // Never initiate checkout at a different promotional amount or duration
+        // from the review the provider just confirmed.
+        if (step === "review" && (!promoValidation.applied || promoValidation.error ||
+          promoValidation.code !== activePromo.code || promoValidation.discountedAmount !== activePromo.discountedAmount ||
+          promoValidation.durationDays !== activePromo.durationDays || promoValidation.customPrice !== activePromo.customPrice)) {
+          toast(reviewCopy.promoChanged);
+          return;
+        }
       }
     }
 
@@ -2551,10 +2564,10 @@ export default function ModalOferente({
     ? (locale === "en" ? "Monthly plan" : locale === "pt" ? "Plano mensal" : locale === "it" ? "Piano mensile" : "Plan mensual")
     : mt("oferente_publicacion_destacada");
   const reviewCopy = ({
-    es:{heading:"Revisa tu publicación",intro:"Comprueba todos los datos antes de confirmar. Puedes editarlos o pedirle ayuda al asistente.",continue:"Revisar publicación",editBasic:"Editar datos básicos",editFeatured:"Editar datos del destacado",return:"Volver a la revisión",pay:"Confirmar e ir al pago",notSet:"Sin completar",all:"Todos los pasaportes",accepted:"Aceptados",notAccepted:"No aceptados",plan:"Plan seleccionado",price:"Importe de la publicación",duration:"Duración",days:"días",promo:"Código promocional",editText:"Puedes modificar estos textos directamente o con el asistente.",description:"Descripción",title:"Título de la publicación",noNewCharge:"Sin nuevo cobro",write:"Escribe aquí"},
-    en:{heading:"Review your publication",intro:"Check all details before confirming. You can edit them or ask the assistant for help.",continue:"Review publication",editBasic:"Edit basic details",editFeatured:"Edit featured details",return:"Back to review",pay:"Confirm and proceed to payment",notSet:"Not provided",all:"All passports",accepted:"Accepted",notAccepted:"Not accepted",plan:"Selected plan",price:"Publication fee",duration:"Duration",days:"days",promo:"Promo code",editText:"Edit these texts directly or with the assistant.",description:"Description",title:"Publication title",noNewCharge:"No new charge",write:"Write here"},
-    pt:{heading:"Revise sua publicação",intro:"Confira todos os dados antes de confirmar. Você pode editá-los ou pedir ajuda ao assistente.",continue:"Revisar publicação",editBasic:"Editar dados básicos",editFeatured:"Editar dados do destaque",return:"Voltar à revisão",pay:"Confirmar e ir ao pagamento",notSet:"Não informado",all:"Todos os passaportes",accepted:"Aceitos",notAccepted:"Não aceitos",plan:"Plano selecionado",price:"Valor da publicação",duration:"Duração",days:"dias",promo:"Código promocional",editText:"Edite estes textos diretamente ou com o assistente.",description:"Descrição",title:"Título da publicação",noNewCharge:"Sem nova cobrança",write:"Escreva aqui"},
-    it:{heading:"Rivedi la tua pubblicazione",intro:"Controlla tutti i dati prima di confermare. Puoi modificarli o chiedere aiuto all’assistente.",continue:"Rivedi pubblicazione",editBasic:"Modifica dati di base",editFeatured:"Modifica dati in evidenza",return:"Torna alla revisione",pay:"Conferma e vai al pagamento",notSet:"Non indicato",all:"Tutti i passaporti",accepted:"Accettati",notAccepted:"Non accettati",plan:"Piano selezionato",price:"Costo della pubblicazione",duration:"Durata",days:"giorni",promo:"Codice promozionale",editText:"Modifica questi testi direttamente o con l’assistente.",description:"Descrizione",title:"Titolo della pubblicazione",noNewCharge:"Nessun nuovo addebito",write:"Scrivi qui"}
+    es:{heading:"Revisa tu publicación",intro:"Comprueba todos los datos antes de confirmar. Puedes editarlos o pedirle ayuda al asistente.",continue:"Revisar publicación",editBasic:"Editar datos básicos",editFeatured:"Editar datos del destacado",return:"Volver a la revisión",pay:"Confirmar e ir al pago",notSet:"Sin completar",all:"Todos los pasaportes",accepted:"Aceptados",notAccepted:"No aceptados",plan:"Plan seleccionado",price:"Importe de la publicación",duration:"Duración",days:"días",promo:"Código promocional",editText:"Puedes modificar estos textos directamente o con el asistente.",description:"Descripción",title:"Título de la publicación",noNewCharge:"Sin nuevo cobro",write:"Escribe aquí",promoChanged:"El importe o las condiciones del código se actualizaron. Revisa los datos y confirma de nuevo."},
+    en:{heading:"Review your publication",intro:"Check all details before confirming. You can edit them or ask the assistant for help.",continue:"Review publication",editBasic:"Edit basic details",editFeatured:"Edit featured details",return:"Back to review",pay:"Confirm and proceed to payment",notSet:"Not provided",all:"All passports",accepted:"Accepted",notAccepted:"Not accepted",plan:"Selected plan",price:"Publication fee",duration:"Duration",days:"days",promo:"Promo code",editText:"Edit these texts directly or with the assistant.",description:"Description",title:"Publication title",noNewCharge:"No new charge",write:"Write here",promoChanged:"The promotional terms or amount changed. Review the details and confirm again."},
+    pt:{heading:"Revise sua publicação",intro:"Confira todos os dados antes de confirmar. Você pode editá-los ou pedir ajuda ao assistente.",continue:"Revisar publicação",editBasic:"Editar dados básicos",editFeatured:"Editar dados do destaque",return:"Voltar à revisão",pay:"Confirmar e ir ao pagamento",notSet:"Não informado",all:"Todos os passaportes",accepted:"Aceitos",notAccepted:"Não aceitos",plan:"Plano selecionado",price:"Valor da publicação",duration:"Duração",days:"dias",promo:"Código promocional",editText:"Edite estes textos diretamente ou com o assistente.",description:"Descrição",title:"Título da publicação",noNewCharge:"Sem nova cobrança",write:"Escreva aqui",promoChanged:"O valor ou as condições promocionais mudaram. Revise os dados e confirme novamente."},
+    it:{heading:"Rivedi la tua pubblicazione",intro:"Controlla tutti i dati prima di confermare. Puoi modificarli o chiedere aiuto all’assistente.",continue:"Rivedi pubblicazione",editBasic:"Modifica dati di base",editFeatured:"Modifica dati in evidenza",return:"Torna alla revisione",pay:"Conferma e vai al pagamento",notSet:"Non indicato",all:"Tutti i passaporti",accepted:"Accettati",notAccepted:"Non accettati",plan:"Piano selezionato",price:"Costo della pubblicazione",duration:"Durata",days:"giorni",promo:"Codice promozionale",editText:"Modifica questi testi direttamente o con l’assistente.",description:"Descrizione",title:"Titolo della pubblicazione",noNewCharge:"Nessun nuovo addebito",write:"Scrivi qui",promoChanged:"L’importo o le condizioni promozionali sono cambiati. Controlla i dati e conferma di nuovo."}
   } as const)[modalLocale];
   const includedLabel = mt("oferente_incluye_placeholder").replace(/^\*\s*/,"");
   const notIncludedLabel = mt("oferente_no_incluye_placeholder").replace(/^\*\s*/,"");
@@ -2641,7 +2654,7 @@ export default function ModalOferente({
 
   if (!mounted) return null;
   const isPaymentBusy = paymentUi.status === "preparing" || paymentUi.status === "redirected";
-  const formLocked = isLoading || isPaymentBusy || isReviewSubmitting;
+  const formLocked = isLoading || isPaymentBusy || isReviewSubmitting || paymentUi.status === "success";
   const returnToReview = () => {
     if (formLocked || !validateBasic()) return;
     setReviewEditingBasic(false);
@@ -2830,17 +2843,17 @@ export default function ModalOferente({
         <PlanCard
           title={paidPlanTitle}
           tone="featured"
-          price={featuredPriceBreakdown.finalLabel}
+          price={step === "review" && (canReuseCompletedPayment || isPublicationChangeRequestMode) ? reviewCopy.noNewCharge : featuredPriceBreakdown.finalLabel}
           basePrice={featuredPriceBreakdown.baseLabel}
-          showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
-          priceCaption={`Moneda: ${effectivePlanPricing.currency}`}
+          showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough && !(step === "review" && (canReuseCompletedPayment || isPublicationChangeRequestMode))}
+          priceCaption={`${mt("oferente_moneda")}: ${effectivePlanPricing.currency}`}
           items={featuredItems}
           buttonLabel={
             step !== "review" ? reviewCopy.continue : formLocked
               ? t("guardando")
               : isPublicationChangeRequestMode
                 ? mt("oferente_solicitar_cambios")
-                : resumeMode
+                : canReuseCompletedPayment
                   ? resumeSubmitLabel
                   : ((promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0)
                     ? mt("oferente_publicar_destacado_gratis")
@@ -2850,7 +2863,7 @@ export default function ModalOferente({
           }
           onClick={step === "review" ? () => { void confirmReview(); } : goReview}
           disabled={formLocked || (step === "review" && !turnstileToken)}
-          showPromo
+          showPromo={!(step === "review" && (canReuseCompletedPayment || isPublicationChangeRequestMode))}
           promoCode={promoCode}
           onPromoCodeChange={setPromoCode}
           onApplyPromo={() => { void applyPromoCode(); }}
@@ -3038,8 +3051,7 @@ export default function ModalOferente({
   const reviewStep = (
     <>
       <div className="rounded-2xl border border-[#BFEAF3] bg-white p-4">
-        <h3 className="text-lg font-semibold text-[#273166]">{reviewCopy.heading}</h3>
-        <p className="mt-1 text-sm text-slate-600">{reviewCopy.intro}</p>
+        <p className="text-sm text-slate-600">{reviewCopy.intro}</p>
       </div>
       <fieldset disabled={formLocked} className="min-w-0 space-y-5 disabled:opacity-70">
         <div className="space-y-5 rounded-2xl bg-white p-4 shadow-sm">
@@ -3121,7 +3133,7 @@ export default function ModalOferente({
             </div>
           </div>
 
-          <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 space-y-6">
+          <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 pb-24 sm:pb-24 space-y-6">
             <div className="flex items-center justify-center flex-col text-center">
               <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h2>
               <h2 className="mt-2" style={{ color: "#323232" }}>{step === "review" ? reviewCopy.heading : step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
