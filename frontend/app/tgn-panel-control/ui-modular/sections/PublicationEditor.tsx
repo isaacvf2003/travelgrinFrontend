@@ -1793,9 +1793,10 @@ export default function PublicationEditor({
     const selectedCategoryMetas = rawCategories.map(
       (value) => categoryAliasToMeta.get(normalizeComparable(value)) ?? { value, root: value, taxonomy: "categoria", parentId: null },
     );
-    const mappedCategories = Array.from(new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria").map((item) => item.root).filter(Boolean)));
+    const manualFilterMetas = normalizeStringArray(extra.filterSelections as string[] | string | undefined).map(value=>categoryAliasToMeta.get(normalizeComparable(value))).filter((item):item is NonNullable<typeof item>=>Boolean(item)&&!["actividad","modalidad","idiomas","prestacion","prestaciones","tipo","tipos"].includes(item?.taxonomy||""));
+    const mappedCategories = Array.from(new Set([...selectedCategoryMetas.filter(item=>item.taxonomy==="categoria"),...manualFilterMetas].map(item=>item.root).filter(Boolean)));
     const mappedSubcategories = Array.from(
-      new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria" && item.parentId).map((item) => item.value).filter(Boolean)),
+      new Set([...selectedCategoryMetas.filter(item=>item.taxonomy==="categoria"),...manualFilterMetas].filter(item=>item.parentId).map(item=>item.value).filter(Boolean)),
     );
     const categoryActivities = selectedCategoryMetas.filter((item) => item.taxonomy === "actividad").map((item) => item.root || item.value).filter(Boolean);
     const categoryModalities = selectedCategoryMetas.filter((item) => item.taxonomy === "modalidad").map((item) => item.root || item.value).filter(Boolean);
