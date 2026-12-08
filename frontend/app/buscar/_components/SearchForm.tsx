@@ -1,25 +1,21 @@
 "use client";
 
+import { useSmartSearchPreview } from "@/app/hooks/useSmartSearchPreview";
+import SmartSearchVerification from "@/components/SmartSearchVerification";
 import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
 import type { SanitizedSuggestionItem } from "@/app/lib/smartSearchClient";
 
-import Link from "next/link";
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/app/hooks/useTranslation";
 import {
   ArrowUpRight,
-  CheckCircle2,
-  Globe,
   Loader2,
-  MapPin,
   Search,
   Sparkles,
   X,
 } from "lucide-react";
 import { useSearchNavigation } from "./SearchNavigationContext";
-import { publicationPath } from "@/app/lib/publicationSlug";
 
-import type { LivePreviewResultItem } from "@/app/lib/smartSearchScraping";
 
 type SearchEntry = [string, string | string[] | undefined];
 
@@ -74,27 +70,14 @@ export default function SearchForm({
   const [inputValue, setInputValue] = useState(q || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [livePreviewItems, setLivePreviewItems] = useState<LivePreviewResultItem[]>([]);
-  const [wantsAddressOrHq, setWantsAddressOrHq] = useState(false);
-  const [userGoalSummary, setUserGoalSummary] = useState("");
-  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const ignoreScrollUntilRef = useRef<number>(0);
   const scrollStartYRef = useRef<number>(0);
   const ghostContainerRef = useRef<HTMLDivElement>(null);
-  const previewCacheRef = useRef<
-    Map<
-      string,
-      {
-        wantsAddressOrHq: boolean;
-        userGoalSummary: string;
-        items: LivePreviewResultItem[];
-      }
-    >
-  >(new Map());
   const destinationCountry = params.get("destinationCountry") || "";
   const passportCountry = params.get("country") || "";
+  const preview = useSmartSearchPreview(inputValue,isFocused,locale,destinationCountry,passportCountry);
 
   // Typewriter effect state for placeholder: strictly driven by live active offers in titlePool
   const [typewriterText, setTypewriterText] = useState("");
@@ -167,83 +150,6 @@ export default function SearchForm({
     setInputValue(q || "");
     setIsSubmitting(false);
   }, [q, params]);
-
-  // Debounced live mini-scraping preview + deep intent summary (650ms debounce + in-memory cache to minimize Vercel usage)
-  useEffect(() => {
-    const trimmed = inputValue.trim();
-    if (!isFocused || trimmed.length < 4) {
-      setLivePreviewItems([]);
-      setWantsAddressOrHq(false);
-      setUserGoalSummary("");
-      setIsLoadingPreview(false);
-      return;
-    }
-
-    const clippedQuery = trimmed.slice(0, 450);
-    const cacheKey = `${locale}|${destinationCountry}|${passportCountry}|${normalizeTypoText(clippedQuery)}`;
-    const cached = previewCacheRef.current.get(cacheKey);
-    if (cached) {
-      setLivePreviewItems(cached.items);
-      setWantsAddressOrHq(cached.wantsAddressOrHq);
-      setUserGoalSummary(cached.userGoalSummary);
-      setIsLoadingPreview(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setLivePreviewItems([]);
-    setUserGoalSummary("");
-    setIsLoadingPreview(true);
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch("/api/smart-search/preview", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            q: clippedQuery,
-            locale,
-            destinationCountry,
-            passportCountry,
-            limit: 4,
-          }),
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          setIsLoadingPreview(false);
-          return;
-        }
-        const json = await res.json().catch(() => null);
-        if (!controller.signal.aborted && json && json.ok && Array.isArray(json.items)) {
-          const summaryText = typeof json.userGoalSummary === "string" ? json.userGoalSummary : "";
-          setLivePreviewItems(json.items);
-          setWantsAddressOrHq(Boolean(json.wantsAddressOrHq));
-          setUserGoalSummary(summaryText);
-
-          if (previewCacheRef.current.size > 40) {
-            const firstKey = previewCacheRef.current.keys().next().value;
-            if (firstKey) previewCacheRef.current.delete(firstKey);
-          }
-          previewCacheRef.current.set(cacheKey, {
-            wantsAddressOrHq: Boolean(json.wantsAddressOrHq),
-            userGoalSummary: summaryText,
-            items: json.items,
-          });
-        }
-      } catch {
-        // Ignore aborted or transient errors
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoadingPreview(false);
-        }
-      }
-    }, 650);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [inputValue, isFocused, locale, destinationCountry, passportCountry]);
 
   // Handle clicking/tapping outside to close suggestions dropdown
   useEffect(() => {
@@ -620,7 +526,7 @@ export default function SearchForm({
       </form>
 
       {/* Contextual Suggestions & Live Scraping Verification Popover */}
-      {isFocused && (filteredSuggestions.length > 0 || (inputValue.trim().length >= 4 && (isLoadingPreview || livePreviewItems.length > 0 || userGoalSummary))) && (
+      {isFocused && (filteredSuggestions.length > 0 || preview.status !== "idle") && (
         <div
           data-search-popover="true"
           className="absolute left-0 right-0 top-full z-[260] mt-2 max-h-[44svh] md:max-h-[min(72vh,460px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-2 duration-200"
@@ -653,93 +559,7 @@ export default function SearchForm({
             </>
           ) : null}
 
-          {inputValue.trim().length >= 4 && (isLoadingPreview || livePreviewItems.length > 0 || userGoalSummary) ? (
-            <div className="mt-3 border-t border-slate-100 pt-3">
-              <div className="mb-2 flex items-center justify-between px-1 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-                <span className="flex items-center gap-1.5">
-                  {isLoadingPreview ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#14A7B8]" />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5 text-[#14A7B8]" />
-                  )}
-                  Verificación rápida en publicaciones y web oficial
-                </span>
-                {isLoadingPreview ? (
-                  <span className="text-[10px] font-normal normal-case text-slate-400">Analizando...</span>
-                ) : null}
-              </div>
-
-              {userGoalSummary ? (
-                <div className="mb-2 rounded-lg border border-[#14A7B8]/25 bg-[#F3FCFD] px-2.5 py-1.5 text-[11px] text-[#0E7A89]">
-                  <span className="font-semibold">Lo que entendí que buscás: </span>
-                  <span>{userGoalSummary}</span>
-                </div>
-              ) : null}
-
-              {livePreviewItems.length > 0 ? (
-                <div className="space-y-1.5">
-                  {livePreviewItems.map((pub) => {
-                    const href = publicationPath(
-                      pub.id,
-                      pub.title,
-                      pub.primaryGroupKey === "prestacion" ? "prestaciones" : "publicacion"
-                    );
-                    const locationLabel = [pub.city, pub.country].filter(Boolean).join(", ");
-                    return (
-                      <Link
-                        key={`prev-${pub.id}`}
-                        href={href}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => setIsFocused(false)}
-                        className="flex flex-col gap-1 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 transition hover:border-[#14A7B8]/50 hover:bg-[#F3FCFD]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-800 line-clamp-1">
-                            {pub.title}
-                          </span>
-                          {locationLabel ? (
-                            <span className="shrink-0 text-[10px] font-medium text-slate-500">
-                              {locationLabel}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {pub.officialWebStatus === "verified" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 border border-emerald-200/70">
-                              <CheckCircle2 className="h-3 w-3" />
-                              {pub.officialWebEvidence || "Confirmado en web oficial"}
-                            </span>
-                          ) : pub.officialWebStatus === "not_confirmed" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700 border border-amber-200/70">
-                              <Globe className="h-3 w-3" />
-                              {pub.officialWebEvidence || "Web oficial sin mención directa"}
-                            </span>
-                          ) : null}
-
-                          {wantsAddressOrHq ? (
-                            pub.addressStatus === "verified_in_pub" || pub.addressStatus === "verified_in_web" ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF9FB] px-2 py-0.5 text-[10px] font-medium text-[#0E7A89] border border-[#14A7B8]/30">
-                                <MapPin className="h-3 w-3" />
-                                {pub.addressSummary[0]
-                                  ? `Sede/Dir: ${pub.addressSummary[0]}`
-                                  : "Sede/dirección disponible"}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                                <MapPin className="h-3 w-3" />
-                                Sin dirección o sede especificada
-                              </span>
-                            )
-                          ) : null}
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          <SmartSearchVerification preview={preview} locale={locale} onSelect={()=>setIsFocused(false)} />
         </div>
       )}
 
