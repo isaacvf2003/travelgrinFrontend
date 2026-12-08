@@ -3,7 +3,6 @@
 import { useSmartSearchPreview } from "@/app/hooks/useSmartSearchPreview";
 import SmartSearchVerification from "@/components/SmartSearchVerification";
 import { useSmartSearchSuggestions } from "@/app/hooks/useSmartSearchSuggestions";
-import type { SanitizedSuggestionItem } from "@/app/lib/smartSearchClient";
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@/app/hooks/useTranslation";
@@ -42,14 +41,6 @@ const COMMON_TYPOS: Array<[RegExp, string]> = [
 ];
 
 const CLIENT_ROTATION_STEP = 4;
-const LOCAL_FILLER_WORDS = new Set([
-  "de", "la", "el", "en", "y", "a", "o", "los", "las", "un", "una", "unos", "unas",
-  "por", "para", "con", "sin", "que", "como", "quiero", "necesito", "busco", "estoy",
-  "ir", "me", "voy", "viajar", "hacer", "tener", "ver", "hay", "donde", "cual", "hola",
-  "che", "amigo", "porfa", "favor", "poder", "puedo", "sobre", "al", "del", "mi", "tu",
-  "su", "es", "son", "esta", "este", "eso", "aqui", "alla", "alli", "aca",
-]);
-
 function normalizeTypoText(str: string): string {
   let res = str.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
   for (const [pattern, rep] of COMMON_TYPOS) {
@@ -82,6 +73,7 @@ export default function SearchForm({
   // Typewriter effect state for placeholder: strictly driven by live active offers in titlePool
   const [typewriterText, setTypewriterText] = useState("");
   const titlePool = useSmartSearchSuggestions(locale, destinationCountry, passportCountry);
+  const contextualPool = useSmartSearchSuggestions(locale, destinationCountry, passportCountry, inputValue, isFocused && Boolean(inputValue.trim()));
   const typewriterPhrases = useMemo(() => {
     const intro = NEUTRAL_PLACEHOLDER_BY_LOCALE[locale] ?? NEUTRAL_PLACEHOLDER_BY_LOCALE.es;
     const seen = new Set<string>();
@@ -241,7 +233,7 @@ export default function SearchForm({
     const raw = inputValue;
     const normInput = normalizeTypoText(raw);
     const allSuggestions = Array.from(
-      new Set(titlePool.map((s) => s.title).filter(Boolean))
+      new Set(contextualPool.map((s) => s.title).filter(Boolean))
     );
     if (!allSuggestions.length) return "";
 
@@ -314,60 +306,19 @@ export default function SearchForm({
     }
 
     return "";
-  }, [inputValue, locale, titlePool]);
+  }, [inputValue, locale, contextualPool]);
 
-  // Contextual suggestions list: auto-rotates real publication titles client-side & filters locally without hitting Vercel
+  // Use only contextual suggestions for a typed query; idle examples never act as matches.
   const filteredSuggestions = useMemo(() => {
-    const raw = inputValue.trim();
-    const normInput = normalizeTypoText(raw);
-    const uniquePool: SanitizedSuggestionItem[] = [];
-    const seen = new Set<string>();
-    for (const item of titlePool) {
-      const key = normalizeTypoText(item.title || "");
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        uniquePool.push(item);
-      }
+    const pool = inputValue.trim() ? contextualPool : titlePool;
+    const unique = new Map<string,string>();
+    for (const item of pool) {
+      const title = String(item.title || "").trim();
+      const key = normalizeTypoText(title);
+      if (key && !unique.has(key)) unique.set(key,title);
     }
-
-    if (uniquePool.length > 0) {
-      if (!normInput) {
-        const count = Math.min(8, uniquePool.length);
-        return uniquePool.slice(0, count).map((item) => item.title);
-      }
-
-      const keywords = normInput
-        .split(/\s+/)
-        .filter((t) => t.length >= 2 && !LOCAL_FILLER_WORDS.has(t));
-
-      const scored = uniquePool
-        .map((item) => {
-          const normTitle = normalizeTypoText(item.title);
-          const normMeta = normalizeTypoText(
-            `${item.title} ${item.originalTitle || ""} ${item.category || ""} ${item.city || ""} ${item.country || ""}`
-          );
-          let score = 0;
-          if (normTitle.startsWith(normInput)) score += 30;
-          else if (normTitle.includes(normInput)) score += 16;
-          for (const kw of keywords) {
-            if (normTitle.includes(kw)) score += 8;
-            else if (normMeta.includes(kw)) score += 4;
-          }
-          return { title: item.title, score };
-        })
-        .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 8)
-        .map((x) => x.title);
-
-      if (scored.length > 0) return scored;
-
-      const count = Math.min(8, uniquePool.length);
-      return uniquePool.slice(0, count).map((item) => item.title);
-    }
-
-    return [];
-  }, [inputValue, titlePool]);
+    return Array.from(unique.values()).slice(0,8);
+  }, [inputValue, contextualPool, titlePool]);
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
