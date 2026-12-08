@@ -715,13 +715,16 @@ function MultiOptionSelect({
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         title={displayText}
-        className="flex w-full items-center justify-between rounded-2xl bg-white p-4 pt-6 text-left transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl focus:scale-[1.01]"
+        className="relative flex w-full items-center justify-between rounded-2xl bg-white p-4 pt-6 text-left transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl focus:scale-[1.01] focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30"
+        aria-expanded={isOpen}
+        aria-label={placeholder}
         style={{
           boxShadow: isEmpty
             ? "0 8px 25px -8px rgba(220, 38, 38, 0.4), 0 4px 12px -4px rgba(220, 38, 38, 0.2)"
             : "0 12px 36px -18px rgba(8, 217, 189, 0.55), 0 6px 18px -9px rgba(4, 181, 189, 0.35)",
         }}
       >
+        {(isOpen || selectedLabels.length>0) && <span className="pointer-events-none absolute left-12 right-9 top-1 truncate text-[10px] font-medium text-[#007D92]">{placeholder}</span>}
         <span className="flex min-w-0 items-center gap-3">
           <Icon className="h-5 w-5 shrink-0 text-[#0B8FA3]" />
           <span title={displayText} className={`truncate ${selectedLabels.length ? "text-gray-700 font-medium" : "text-gray-600"}`}>
@@ -2161,6 +2164,7 @@ export default function ModalOferente({
     }
     if (providerDetails.providerStartYear && (!/^\d{4}$/.test(providerDetails.providerStartYear)||Number(providerDetails.providerStartYear)>new Date().getFullYear()||Number(providerDetails.providerStartYear)<1000)) {toast.error(detailCopy.invalidYear);return false;}
     if (providerDetails.additionalVenues.some(v=>!v.country.trim()||!v.city.trim())) {toast.error(detailCopy.invalidVenue);return false;}
+    if (contactLinks.filter(v=>v.url.trim()).length>12) {toast.error(detailCopy.invalidLink);return false;}
     if ([primaryVenue,...providerDetails.additionalVenues].some(v=>v.mapUrl.trim()&&!normalizeProviderLink(v.mapUrl,"map")) || contactLinks.some(v=>v.url.trim()&&!normalizeProviderLink(v.url,v.kind))) {toast.error(detailCopy.invalidLink);return false;}
     if (!primaryVenue.country.trim()) {
       toast.error(mt("oferente_toast_sede"));
@@ -2306,9 +2310,9 @@ export default function ModalOferente({
       destinationCountry,
       city: providerDetails.destinationCity.trim(),
       destinationCity: providerDetails.destinationCity.trim(),
-      destinationMapUrl: normalize(primaryVenue.country)===normalize(destinationCountry)&&normalize(primaryVenue.city)===normalize(providerDetails.destinationCity)?normalizeProviderLink(cleanVenue.mapUrl,"map")||"":"",
-      headquarterCountry: cleanVenue.country || destinationCountry,
-      headquarterCity: cleanVenue.city,
+      destinationMapUrl: isPaidPlan && normalize(primaryVenue.country)===normalize(destinationCountry)&&normalize(primaryVenue.city)===normalize(providerDetails.destinationCity)?normalizeProviderLink(cleanVenue.mapUrl,"map")||"":"",
+      headquarterCountry: isPaidPlan ? cleanVenue.country || destinationCountry : destinationCountry,
+      headquarterCity: isPaidPlan ? cleanVenue.city : "",
       headquarterMapUrl: isPaidPlan ? normalizeProviderLink(cleanVenue.mapUrl,"map")||"" : "",
       venues: isPaidPlan ? venueEntries : [],
       receivingCountriesMode: providerDetails.passportMode || "all",
@@ -2732,10 +2736,10 @@ export default function ModalOferente({
     if (step !== "review" || formLocked || reviewSubmitLock.current || mediaUploadLock.current || selectedPlan === "basic_free") return;
     if (!validateBasic()) {
       if (!effectiveCountry) return;
-      showReviewError(emailError || !email.trim() || !profileName.trim() ? "identity" : !publicationTitle.trim() ? "title" : !proposalCategories.length || (!isOfrezco && !isIntermediario) || !destinationCountry.trim() || !languages.length ? "classification" : !description.trim() ? "description" : "contact");
+      showReviewError(emailError || !email.trim() || !profileName.trim() ? "identity" : !publicationTitle.trim() ? "title" : !proposalCategories.length || (!isOfrezco && !isIntermediario) || !destinationCountry.trim() || !languages.length || !providerDetails.passportMode || (providerDetails.passportMode!=="all"&&!passportCountries.length) ? "classification" : !description.trim() ? "description" : "contact");
       return;
     }
-    if (!validateFeatured()) { showReviewError(!included.trim() ? "included" : "venue"); return; }
+    if (!validateFeatured()) { showReviewError(!included.trim() ? "included" : providerDetails.providerStartYear && (!/^\d{4}$/.test(providerDetails.providerStartYear)||Number(providerDetails.providerStartYear)>new Date().getFullYear()||Number(providerDetails.providerStartYear)<1000) ? "details" : contactLinks.some(v=>v.url.trim()&&!normalizeProviderLink(v.url,v.kind)) ? "contact" : "venue"); return; }
     if (!turnstileToken) { toast.error(mt("oferente_turnstile_required")); return; }
     reviewSubmitLock.current = true;
     setIsOpenModalAI(false);
@@ -2752,7 +2756,7 @@ export default function ModalOferente({
     </label>
     {(providerDetails.passportMode==="only"||providerDetails.passportMode==="except")&&<CountryMultiSelect label={providerDetails.passportMode==="except"?detailCopy.except:detailCopy.only} selected={passportCountries} onChange={setPassportCountries} placeholder={mt("oferente_pasaportes_placeholder")}/>}
   </div>;
-  const basicClassification = <div className="space-y-4">
+  const basicClassification = <div className="relative z-[2] space-y-4">
     <SingleOptionSelect selectedValue={providerType} setSelectedValue={setProviderType} options={typeOptions} placeholder={mt("oferente_tipo_perfil")} emptyText={mt("oferente_sin_opciones")}/>
     {activityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.activity} setSelectedValues={v=>updateDetails("activity",v)} options={activityOptions} placeholder={detailCopy.activity} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
     {modalityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.modality} setSelectedValues={v=>updateDetails("modality",v)} options={modalityOptions} placeholder={detailCopy.modality} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
@@ -2760,10 +2764,10 @@ export default function ModalOferente({
     {passportEditor}
   </div>;
   const featuredContentEditor = <div className="space-y-4">
-    <MaterialTextarea value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
+    <MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
     <ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>
-    <MaterialTextarea value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
-    <MaterialTextarea value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
+    <MaterialTextarea isContanos value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
+    <MaterialTextarea isContanos value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
   </div>;
   const additionalVenueEditor = <div className="space-y-3">
     <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#273166]">{detailCopy.additional}</h3><button type="button" disabled={providerDetails.additionalVenues.length>=7} onClick={()=>updateDetails("additionalVenues",[...providerDetails.additionalVenues,{country:destinationCountry,city:"",mapUrl:""}])} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">+ {detailCopy.add}</button></div>
@@ -2976,7 +2980,7 @@ export default function ModalOferente({
         {mt("oferente_destacado_intro")}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_logo_label")}</label>
           <div className="mt-3 flex items-center gap-3">
