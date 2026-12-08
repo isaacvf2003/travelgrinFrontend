@@ -46,7 +46,7 @@ type FilterOptionLite = { value?: string; label?: string; labelI18n?: Record<str
 type FilterGroupLite = { key?: string; label?: string; taxonomyType?: string | null; options?: FilterOptionLite[] };
 type SelectOption = { value: string; label: string };
 type SelectOptionGroup = { value: string; label: string; children: SelectOption[] };
-type Step = "basic" | "featured";
+type Step = "basic" | "featured" | "review";
 type PromoValidationState = {
   applied: boolean;
   code: string;
@@ -552,7 +552,6 @@ type PriceEntry = { currency: string; amount: string };
 type VenueEntry = { country: string; city: string; mapUrl: string };
 type ContactKind = "web" | "email" | "youtube" | "instagram" | "facebook" | "whatsapp" | "cellphone" | "linkedin" | "other";
 type ContactEntry = { kind: ContactKind; url: string; label: string };
-type AiFieldTarget = "description" | "included" | "notIncluded";
 type ProviderFormDraft = {
   version: number;
   updatedAt: number;
@@ -1067,6 +1066,9 @@ export default function ModalOferente({
   const [categories, setCategories] = useState<Category[]>([]);
   const [filterGroups, setFilterGroups] = useState<FilterGroupLite[]>([]);
   const [step, setStep] = useState<Step>("basic");
+  const [reviewEditingBasic,setReviewEditingBasic] = useState(false);
+  const [isReviewSubmitting,setIsReviewSubmitting] = useState(false);
+  const reviewSubmitLock = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [paymentUi, setPaymentUi] = useState<PaymentUiState>({ status: "idle" });
   const paymentTabRef = useRef<Window | null>(null);
@@ -1074,7 +1076,6 @@ export default function ModalOferente({
   const paymentResultReceivedRef = useRef(false);
   const submittedServiceIdRef = useRef<string | null>(null);
   const [isOpenModalAI, setIsOpenModalAI] = useState(false);
-  const [featuredAiTarget, setFeaturedAiTarget] = useState<AiFieldTarget>("included");
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const draftLoadedRef = useRef(false);
   const [hasHydratedInitialData, setHasHydratedInitialData] = useState(false);
@@ -1367,7 +1368,7 @@ export default function ModalOferente({
       if (!stored) return;
       const parsed = JSON.parse(stored) as Partial<ProviderFormDraft> | null;
       if (!parsed || parsed.version !== PROVIDER_DRAFT_VERSION) return;
-      setStep(parsed.step === "featured" ? "featured" : "basic");
+      setStep(parsed.step === "review" && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly") ? "review" : parsed.step === "featured" ? "featured" : "basic");
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
       setSelectedPaidPlanType(parsed.selectedPaidPlanType === "featured_monthly" ? "featured_monthly" : "featured_120d");
       setPublicationTitle(String(parsed.publicationTitle ?? "").trim());
@@ -1791,8 +1792,7 @@ export default function ModalOferente({
     paymentResultReceivedRef.current = true;
     clearPaymentWatcher();
     setIsLoading(false);
-    setStep("featured");
-    setFeaturedTypeFocusKey((prev) => prev + 1);
+    setStep("review");
     if (result === "success") {
       setPaymentUi({ status: "success", messageKey: "oferente_pago_completado" });
       clearDraft();
@@ -2533,6 +2533,8 @@ export default function ModalOferente({
       const result = await applyPromoCode();
       if (!result.valid) return;
     }
+    setReviewEditingBasic(false);
+    setIsOpenModalAI(false);
     setStep("featured");
     setFeaturedTypeFocusKey((prev) => prev + 1);
   };
@@ -2548,7 +2550,14 @@ export default function ModalOferente({
   const paidPlanTitle = selectedPlan === "monthly"
     ? (locale === "en" ? "Monthly plan" : locale === "pt" ? "Plano mensal" : locale === "it" ? "Piano mensile" : "Plan mensual")
     : mt("oferente_publicacion_destacada");
-  const aiFieldTarget: AiFieldTarget = step === "featured" ? featuredAiTarget : "description";
+  const reviewCopy = ({
+    es:{heading:"Revisa tu publicación",intro:"Comprueba todos los datos antes de confirmar. Puedes editarlos o pedirle ayuda al asistente.",continue:"Revisar publicación",editBasic:"Editar datos básicos",editFeatured:"Editar datos del destacado",return:"Volver a la revisión",pay:"Confirmar e ir al pago",notSet:"Sin completar",all:"Todos los pasaportes",accepted:"Aceptados",notAccepted:"No aceptados",plan:"Plan seleccionado",price:"Importe de la publicación",duration:"Duración",days:"días",promo:"Código promocional",editText:"Puedes modificar estos textos directamente o con el asistente.",description:"Descripción",title:"Título de la publicación",noNewCharge:"Sin nuevo cobro",write:"Escribe aquí"},
+    en:{heading:"Review your publication",intro:"Check all details before confirming. You can edit them or ask the assistant for help.",continue:"Review publication",editBasic:"Edit basic details",editFeatured:"Edit featured details",return:"Back to review",pay:"Confirm and proceed to payment",notSet:"Not provided",all:"All passports",accepted:"Accepted",notAccepted:"Not accepted",plan:"Selected plan",price:"Publication fee",duration:"Duration",days:"days",promo:"Promo code",editText:"Edit these texts directly or with the assistant.",description:"Description",title:"Publication title",noNewCharge:"No new charge",write:"Write here"},
+    pt:{heading:"Revise sua publicação",intro:"Confira todos os dados antes de confirmar. Você pode editá-los ou pedir ajuda ao assistente.",continue:"Revisar publicação",editBasic:"Editar dados básicos",editFeatured:"Editar dados do destaque",return:"Voltar à revisão",pay:"Confirmar e ir ao pagamento",notSet:"Não informado",all:"Todos os passaportes",accepted:"Aceitos",notAccepted:"Não aceitos",plan:"Plano selecionado",price:"Valor da publicação",duration:"Duração",days:"dias",promo:"Código promocional",editText:"Edite estes textos diretamente ou com o assistente.",description:"Descrição",title:"Título da publicação",noNewCharge:"Sem nova cobrança",write:"Escreva aqui"},
+    it:{heading:"Rivedi la tua pubblicazione",intro:"Controlla tutti i dati prima di confermare. Puoi modificarli o chiedere aiuto all’assistente.",continue:"Rivedi pubblicazione",editBasic:"Modifica dati di base",editFeatured:"Modifica dati in evidenza",return:"Torna alla revisione",pay:"Conferma e vai al pagamento",notSet:"Non indicato",all:"Tutti i passaporti",accepted:"Accettati",notAccepted:"Non accettati",plan:"Piano selezionato",price:"Costo della pubblicazione",duration:"Durata",days:"giorni",promo:"Codice promozionale",editText:"Modifica questi testi direttamente o con l’assistente.",description:"Descrizione",title:"Titolo della pubblicazione",noNewCharge:"Nessun nuovo addebito",write:"Scrivi qui"}
+  } as const)[modalLocale];
+  const includedLabel = mt("oferente_incluye_placeholder").replace(/^\*\s*/,"");
+  const notIncludedLabel = mt("oferente_no_incluye_placeholder").replace(/^\*\s*/,"");
   const isPublicationChangeRequestMode = publicationChangeMode || requestKind === "edit_publication";
   const resumeSubmitLabel = locale === "en"
     ? "Update publication"
@@ -2584,11 +2593,10 @@ export default function ModalOferente({
       : `max-w-[920px] xl:gap-5 ${visiblePlanCount >= 3 ? "lg:grid-cols-3" : visiblePlanCount === 2 ? "md:grid-cols-2" : "md:grid-cols-1"}`;
 
   useEffect(() => {
-    if (step !== "featured") return;
     const frame = window.requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>("[data-featured-type='1'] select, [data-featured-type='1'] button");
-      el?.focus();
-      modalBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      if (step === "featured") el?.focus();
+      modalBodyRef.current?.scrollTo({ top: 0, behavior: "auto" });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [step, featuredTypeFocusKey]);
@@ -2633,6 +2641,36 @@ export default function ModalOferente({
 
   if (!mounted) return null;
   const isPaymentBusy = paymentUi.status === "preparing" || paymentUi.status === "redirected";
+  const formLocked = isLoading || isPaymentBusy || isReviewSubmitting;
+  const returnToReview = () => {
+    if (formLocked || !validateBasic()) return;
+    setReviewEditingBasic(false);
+    setIsOpenModalAI(false);
+    setStep("review");
+  };
+  const goReview = () => {
+    if (formLocked || !validateFeatured()) return;
+    setIsOpenModalAI(false);
+    setReviewEditingBasic(false);
+    setStep("review");
+  };
+  const editReviewSection = (target: "basic" | "featured") => {
+    if (formLocked) return;
+    setReviewEditingBasic(target === "basic");
+    setIsOpenModalAI(false);
+    setStep(target);
+  };
+  const confirmReview = async () => {
+    if (step !== "review" || formLocked || reviewSubmitLock.current) return;
+    if (!validateBasic()) { editReviewSection("basic"); return; }
+    if (!validateFeatured()) { editReviewSection("featured"); return; }
+    if (!turnstileToken) { toast.error(mt("oferente_turnstile_required")); return; }
+    reviewSubmitLock.current = true;
+    setIsOpenModalAI(false);
+    setIsReviewSubmitting(true);
+    try { await submit(selectedPlan === "monthly" ? "monthly" : "featured"); }
+    finally { reviewSubmitLock.current = false; setIsReviewSubmitting(false); }
+  };
 
   const basicStep = (
     <>
@@ -2719,7 +2757,9 @@ export default function ModalOferente({
         </Link>
       </label>
 
-      <div className={`mx-auto grid w-full gap-4 ${planCardsGridClass}`}>
+      {reviewEditingBasic ? (
+        <button type="button" onClick={returnToReview} disabled={formLocked} className="w-full rounded-xl bg-[#273166] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{reviewCopy.return}</button>
+      ) : <div className={`mx-auto grid w-full gap-4 ${planCardsGridClass}`}>
         {visiblePlanSet.has("basic_free") ? (
           <PlanCard
             title={mt("oferente_publicacion_basica")}
@@ -2781,8 +2821,47 @@ export default function ModalOferente({
             compact={useCompactPlanCardSize}
           />
         ) : null}
-      </div>
+      </div>}
     </>
+  );
+
+  const paidPlanCard = (
+      <div className="mx-auto w-full max-w-[21rem]">
+        <PlanCard
+          title={paidPlanTitle}
+          tone="featured"
+          price={featuredPriceBreakdown.finalLabel}
+          basePrice={featuredPriceBreakdown.baseLabel}
+          showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
+          priceCaption={`Moneda: ${effectivePlanPricing.currency}`}
+          items={featuredItems}
+          buttonLabel={
+            step !== "review" ? reviewCopy.continue : formLocked
+              ? t("guardando")
+              : isPublicationChangeRequestMode
+                ? mt("oferente_solicitar_cambios")
+                : resumeMode
+                  ? resumeSubmitLabel
+                  : ((promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0)
+                    ? mt("oferente_publicar_destacado_gratis")
+                    : selectedPlan === "monthly"
+                      ? monthlySubmitLabel
+                      : reviewCopy.pay
+          }
+          onClick={step === "review" ? () => { void confirmReview(); } : goReview}
+          disabled={formLocked || (step === "review" && !turnstileToken)}
+          showPromo
+          promoCode={promoCode}
+          onPromoCodeChange={setPromoCode}
+          onApplyPromo={() => { void applyPromoCode(); }}
+          promoPlaceholder={mt("oferente_codigo_promocional")}
+          promoApplyLabel={mt("oferente_promo_aplicar")}
+          promoDisabled={formLocked}
+          promoStatusText={promoValidation.message}
+          promoStatusError={promoValidation.error}
+          compact
+        />
+      </div>
   );
 
   const featuredStep = (
@@ -2894,11 +2973,9 @@ export default function ModalOferente({
         <p className="mt-2 text-xs text-slate-500">{mt("oferente_pasaportes_helper")}</p>
       </div>
 
-      <div className="space-y-4">
-        <MaterialTextarea value={included} setValue={setIncluded} placeholder={mt("oferente_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        <button type="button" className="text-sm font-semibold text-[#007D92] hover:underline" onClick={() => { setFeaturedAiTarget("included"); setIsOpenModalAI(true); }}>{t("asistente_ia")} · {mt("oferente_incluye_placeholder")}</button>
-        <MaterialTextarea value={notIncluded} setValue={setNotIncluded} placeholder={mt("oferente_no_incluye_placeholder")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        <button type="button" className="text-sm font-semibold text-[#007D92] hover:underline" onClick={() => { setFeaturedAiTarget("notIncluded"); setIsOpenModalAI(true); }}>{t("asistente_ia")} · {mt("oferente_no_incluye_placeholder")}</button>
+      <div className="space-y-6">
+        <MaterialTextarea labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        <MaterialTextarea labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
@@ -2948,48 +3025,80 @@ export default function ModalOferente({
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[21rem]">
-        <PlanCard
-          title={paidPlanTitle}
-          tone="featured"
-          price={featuredPriceBreakdown.finalLabel}
-          basePrice={featuredPriceBreakdown.baseLabel}
-          showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
-          priceCaption={`Moneda: ${effectivePlanPricing.currency}`}
-          items={featuredItems}
-          buttonLabel={
-            isLoading
-              ? t("guardando")
-              : isPublicationChangeRequestMode
-                ? mt("oferente_solicitar_cambios")
-                : resumeMode
-                  ? resumeSubmitLabel
-                  : ((promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0)
-                    ? mt("oferente_publicar_destacado_gratis")
-                    : selectedPlan === "monthly"
-                      ? monthlySubmitLabel
-                      : mt("oferente_publicar_destacado")
-          }
-          onClick={() => submit(selectedPlan === "monthly" ? "monthly" : "featured")}
-          disabled={isLoading || isPaymentBusy || !turnstileToken}
-          showPromo
-          promoCode={promoCode}
-          onPromoCodeChange={setPromoCode}
-          onApplyPromo={() => { void applyPromoCode(); }}
-          promoPlaceholder={mt("oferente_codigo_promocional")}
-          promoApplyLabel={mt("oferente_promo_aplicar")}
-          promoDisabled={isLoading || isPaymentBusy}
-          promoStatusText={promoValidation.message}
-          promoStatusError={promoValidation.error}
-          compact
-        />
+      {paidPlanCard}
+    </>
+  );
+
+  const reviewRow = (label: string, value: string) => (
+    <div key={label} className="min-w-0 border-b border-slate-100 py-2 last:border-b-0">
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-800">{value.trim() || reviewCopy.notSet}</dd>
+    </div>
+  );
+  const reviewStep = (
+    <>
+      <div className="rounded-2xl border border-[#BFEAF3] bg-white p-4">
+        <h3 className="text-lg font-semibold text-[#273166]">{reviewCopy.heading}</h3>
+        <p className="mt-1 text-sm text-slate-600">{reviewCopy.intro}</p>
       </div>
+      <fieldset disabled={formLocked} className="min-w-0 space-y-5 disabled:opacity-70">
+        <div className="space-y-5 rounded-2xl bg-white p-4 shadow-sm">
+          <p className="text-xs text-slate-600">{reviewCopy.editText}</p>
+          <label className="block text-sm font-semibold text-[#273166]">
+            {reviewCopy.title}
+            <input value={publicationTitle} onChange={event=>setPublicationTitle(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-base font-normal text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30" />
+          </label>
+          <MaterialTextarea labelAbove value={description} setValue={setDescription} placeholder={reviewCopy.description} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+          <MaterialTextarea labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+          <MaterialTextarea labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        </div>
+        <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <button type="button" onClick={()=>editReviewSection("basic")} className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#007D92]">{reviewCopy.editBasic}</button>
+          <dl>
+            {reviewRow(mt("oferente_nombre_perfil").replace(/^\*\s*/,""),profileName)}
+            {reviewRow(mt("oferente_categoria_placeholder").replace(/^\*\s*/,""),proposalCategories.join(", "))}
+            {reviewRow(t("como_actuas"),[isOfrezco?t("ofrezco_directamente"):"",isIntermediario?t("intermediario"):""].filter(Boolean).join(" · "))}
+            {reviewRow(mt("oferente_destino_label").replace(/^\*\s*/,""),destinationCountry)}
+            {reviewRow(mt("oferente_idiomas_placeholder").replace(/^\*\s*/,""),languages.join(", "))}
+            {reviewRow(t("web"),website)}
+            {reviewRow(mt("oferente_email_label").replace(/^\*\s*/,""),email)}
+            {reviewRow(mt("oferente_aceptar_terminos").replace(/^\*\s*/,""),acceptedTerms?reviewCopy.accepted:reviewCopy.notAccepted)}
+          </dl>
+        </section>
+        <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <button type="button" onClick={()=>editReviewSection("featured")} className="mb-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#007D92]">{reviewCopy.editFeatured}</button>
+          <dl>
+            {reviewRow(mt("oferente_tipo_perfil"),providerType)}
+            {reviewRow(mt("oferente_sede"),[primaryVenue.city,primaryVenue.country].filter(Boolean).join(", "))}
+            {reviewRow(mt("oferente_url_maps"),primaryVenue.mapUrl)}
+            {reviewRow(mt("oferente_pasaportes_label"),passportCountries.length?passportCountries.join(", "):reviewCopy.all)}
+            {reviewRow(mt("oferente_links_contacto"),contactLinks.filter(entry=>entry.url.trim()).map(entry=>entry.kind+": "+entry.url).join("\n"))}
+            {reviewRow(mt("oferente_precio_moneda"),priceNegotiable?mt("oferente_a_convenir"):priceEntries.filter(entry=>entry.currency&&entry.amount.trim()).map(entry=>entry.currency+" "+entry.amount).join("\n"))}
+            {reviewRow(mt("oferente_periodo_precio"),({month:mt("oferente_periodo_mes"),week:mt("oferente_periodo_semana"),day:mt("oferente_periodo_dia"),year:mt("oferente_periodo_anio"),once:mt("oferente_periodo_unico")} as Record<string,string>)[pricePeriod]||pricePeriod)}
+          </dl>
+          <div className="mt-3 space-y-2">
+            <p className="text-xs font-medium text-slate-500">{mt("oferente_logo_label")}</p>
+            {providerLogo ? <img src={providerLogo} alt={mt("oferente_logo_label")} className="h-20 w-20 rounded-xl border border-slate-200 object-cover" /> : <p className="text-sm text-slate-600">{reviewCopy.notSet}</p>}
+            <p className="text-xs font-medium text-slate-500">{mt("oferente_imagenes_servicio")} · {serviceImages.length}/5</p>
+            {serviceImages.length ? <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{serviceImages.map((image,index)=><img key={index} src={image} alt={mt("oferente_servicio_alt")+" "+(index+1)} className="h-20 w-full rounded-xl border border-slate-200 object-cover" />)}</div> : <p className="text-sm text-slate-600">{mt("oferente_sin_imagenes")}</p>}
+          </div>
+        </section>
+      </fieldset>
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <dl>
+          {reviewRow(reviewCopy.plan,paidPlanTitle)}
+          {reviewRow(reviewCopy.duration,String(promoValidation.applied&&promoValidation.durationDays?promoValidation.durationDays:featured120PlanPricing.durationDays||120)+" "+reviewCopy.days)}
+          {reviewRow(reviewCopy.price,canReuseCompletedPayment||isPublicationChangeRequestMode?reviewCopy.noNewCharge:featuredPriceBreakdown.finalLabel+" · "+effectivePlanPricing.currency)}
+          {reviewRow(reviewCopy.promo,promoCode)}
+        </dl>
+      </section>
+      {paidPlanCard}
     </>
   );
 
   const modalContent = (
     <>
-      <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={isPaymentBusy ? undefined : onClose} />
+      <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked ? undefined : onClose} />
       <div className="fixed inset-0 flex items-start justify-center p-3 pt-2 sm:p-4 sm:pt-6" style={{ zIndex: 410, pointerEvents: "none" }}>
         <div
           className="relative flex max-h-[90vh] w-full max-w-[42rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl"
@@ -3000,12 +3109,12 @@ export default function ModalOferente({
             <div className="flex flex-row items-start justify-between">
               <Image src="/logo-degrade.png" width={200} height={200} className="object-cover w-[10rem] h-[5rem] mb-4" alt="logo degrade" />
               <div className="flex items-center gap-2">
-                {step === "featured" ? (
-                  <button type="button" onClick={() => setStep("basic")} disabled={isPaymentBusy} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+                {(step !== "basic" || reviewEditingBasic) ? (
+                  <button type="button" onClick={() => { setIsOpenModalAI(false); if (reviewEditingBasic) {setReviewEditingBasic(false);setStep("review");} else if(step === "review") setStep("featured"); else setStep("basic"); }} disabled={formLocked} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
                     {mt("oferente_volver_atras")}
                   </button>
                 ) : null}
-                <button onClick={onClose} disabled={isPaymentBusy} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
+                <button onClick={onClose} disabled={formLocked} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
                   <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </div>
@@ -3015,7 +3124,7 @@ export default function ModalOferente({
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-5 sm:p-6 space-y-6">
             <div className="flex items-center justify-center flex-col text-center">
               <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{t("conecta_con_viajeros")}</h2>
-              <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
+              <h2 className="mt-2" style={{ color: "#323232" }}>{step === "review" ? reviewCopy.heading : step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>
             </div>
             <PaymentStatusPanel
               state={paymentUi}
@@ -3034,7 +3143,7 @@ export default function ModalOferente({
                 ) : null}
               </div>
             ) : null}
-            {step === "basic" ? basicStep : featuredStep}
+            {step === "basic" ? basicStep : step === "featured" ? featuredStep : reviewStep}
             <TurnstileWidget
               resetKey={turnstileResetKey}
               onTokenChange={setTurnstileToken}
@@ -3046,7 +3155,7 @@ export default function ModalOferente({
             </div>
           </div>
 
-          {step !== "featured" ? (
+          {!formLocked ? (
             <div className="pointer-events-none absolute bottom-4 right-4 z-[2147483000] h-16 w-16 md:h-14 md:w-14">
               <div className="pointer-events-auto relative h-full w-full">
                 <FloatingAIButton is425w={false} onClick={() => setIsOpenModalAI(true)} isInFooter />
@@ -3056,20 +3165,19 @@ export default function ModalOferente({
         </div>
       </div>
 
-      {isOpenModalAI ? (
+      {isOpenModalAI && !formLocked ? (
         <ModalAI
           onClose={() => setIsOpenModalAI(false)}
-          key={aiFieldTarget}
           publicationTitle={publicationTitle}
           setPublicationTitle={setPublicationTitle}
           baseDescriptionSetter={setDescription}
           serviceLanguages={languages}
-          includedValue={step === "featured" ? included : undefined}
-          setIncludedValue={step === "featured" ? setIncluded : undefined}
-          notIncludedValue={step === "featured" ? notIncluded : undefined}
-          setNotIncludedValue={step === "featured" ? setNotIncluded : undefined}
-          description={aiFieldTarget === "included" ? included : aiFieldTarget === "notIncluded" ? notIncluded : description}
-          setDescription={aiFieldTarget === "included" ? setIncluded : aiFieldTarget === "notIncluded" ? setNotIncluded : setDescription}
+          includedValue={step !== "basic" ? included : undefined}
+          setIncludedValue={step !== "basic" ? setIncluded : undefined}
+          notIncludedValue={step !== "basic" ? notIncluded : undefined}
+          setNotIncludedValue={step !== "basic" ? setNotIncluded : undefined}
+          description={description}
+          setDescription={setDescription}
           typeProfile={providerType}
           selectedCategory={proposalCategories.join(", ")}
           isOfrezco={isOfrezco}
@@ -3078,8 +3186,8 @@ export default function ModalOferente({
           contanos={description}
           website={website}
           country={selectedCountry}
-          fieldTarget={aiFieldTarget}
-          includedContext={aiFieldTarget === "notIncluded" ? included : undefined}
+          fieldTarget="description"
+          includedContext={step !== "basic" ? included : undefined}
         />
       ) : null}
     </>
