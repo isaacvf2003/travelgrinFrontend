@@ -13,6 +13,7 @@ export default function ModalAI({
   publicationTitle,
   setPublicationTitle,
   baseDescriptionSetter,
+  serviceLanguages,
   includedValue,
   setIncludedValue,
   notIncludedValue,
@@ -35,6 +36,7 @@ export default function ModalAI({
   publicationTitle?: string;
   setPublicationTitle?: (title:string) => void;
   baseDescriptionSetter?: (text:string) => void;
+  serviceLanguages?: string[];
   includedValue?: string;
   setIncludedValue?: (text:string) => void;
   notIncludedValue?: string;
@@ -288,6 +290,7 @@ export default function ModalAI({
           fieldTarget: target,
           publicationTitle,
           destinationCountry,
+          serviceLanguages,
           baseDescription: contanos,
           mode: automatic ? "auto" : !guidance && hasRequiredContext ? "draft" : "guidance",
           availableFields,
