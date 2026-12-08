@@ -310,6 +310,8 @@ export default function SearchBar() {
     }
 
     applySearchParams((next) => {
+      if (next.get("autoCategory")==="1") next.delete("category");
+      next.delete("autoCategory");
       if (queryToSearch) next.set("q", queryToSearch);
       else next.delete("q");
 
