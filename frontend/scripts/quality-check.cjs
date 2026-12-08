@@ -28,12 +28,29 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
+  const providerLinks=load('app/lib/providerLinks');
+  for(const url of ['javascript:alert(1)','data:text/html,hello','file:///etc/passwd','http://localhost','http://127.0.0.1','http://2130706433','http://0x7f000001','http://[::1]','https://foo.internal','https://user:pass@google.com','https://google.com:1234','//google.com','https://google.com\\@evil.com','https://foo.local'])assert.equal(providerLinks.normalizeProviderLink(url),null);
+  assert.equal(providerLinks.normalizeProviderLink('www.travelgrin.com'),'https://www.travelgrin.com/');
+  assert.equal(providerLinks.normalizeProviderLink('https://www.google.com/maps/place/Mendoza','map'),'https://www.google.com/maps/place/Mendoza');
+  assert.equal(providerLinks.normalizeProviderLink('https://maps.app.goo.gl/abc','map'),'https://maps.app.goo.gl/abc');
+  assert.equal(providerLinks.normalizeProviderLink('https://google.com.evil.com/maps','map'),null);
+  assert.equal(providerLinks.normalizeProviderLink('https://www.google.com.ar/maps/place/Mendoza','map'),'https://www.google.com.ar/maps/place/Mendoza');
+  assert.equal(providerLinks.normalizeProviderLink('person@example.com','email'),'person@example.com');
+  assert.equal(providerLinks.normalizeProviderLink('mailto:person@example.com?bcc=other@example.com','email'),null);
+  assert.equal(providerLinks.normalizeProviderLink('+54 (261) 123-4567','cellphone'),'+542611234567');
+  assert.equal(providerLinks.providerLinksAreSafe({website:'www.travelgrin.com',venues:[{mapUrl:'https://maps.app.goo.gl/abc'}],socialLinksDetailed:[{kind:'email',url:'person@example.com'}],socialLinks:['person@example.com'],images:['data:image/webp;base64,AAAA']}),true);
+  assert.equal(providerLinks.providerLinksAreSafe({venues:[{mapUrl:'https://evil.com'}]}),false);
+  assert.equal(providerLinks.providerLinksAreSafe({imageAssets:[{url:'javascript:alert(1)'}]}),false);
+  assert.equal(providerLinks.providerLinksAreSafe({providerLogo:'data:image/svg+xml;base64,AAAA'}),false);
+  assert.equal(providerLinks.providerLinksAreSafe({socialLinksDetailed:[{kind:'web',url:'https://user@google.com'}]}),false);
+  assert.equal(providerLinks.providerLinksAreSafe({images:Array(6).fill('https://travelgrin.com/image.jpg')}),false);
+  console.log('PASS: 28 provider link and media policy checks');
   // Inline review navigation: run the actual event handlers with no payment network.
   const reviewSource = fs.readFileSync(path.join(root,'components/ModalOferente/index.tsx'),'utf8');
-  const reviewHandlers = reviewSource.slice(reviewSource.indexOf('  const returnToReview ='),reviewSource.indexOf('  const basicStep ='));
+  const reviewHandlers = reviewSource.slice(reviewSource.indexOf('  const returnToReview ='),reviewSource.indexOf('  const passportEditor ='));
   const mockReview = new Function('initial', ts.transpileModule(
     'let {step,selectedPlan,formLocked,turnstileToken,basicValid,featuredValid,uploading=false,included="Included",email="test@example.test",emailError="",profileName="Provider",publicationTitle="Title",proposalCategories=["Category"],isOfrezco=true,isIntermediario=false,destinationCountry="Argentina",languages=["es"],description="Description",effectiveCountry="Argentina"}=initial;' +
-    'let calls=0,botOpen=true,reviewEditingBasic=false,submitting=false,reviewEdit=null;const reviewSubmitLock={current:false},mediaUploadLock={current:uploading};const window={requestAnimationFrame:()=>0};' +
+    'const providerDetails={passportMode:"all",providerStartYear:""},passportCountries=[],contactLinks=[];const normalizeProviderLink=v=>v;let calls=0,botOpen=true,reviewEditingBasic=false,submitting=false,reviewEdit=null;const reviewSubmitLock={current:false},mediaUploadLock={current:uploading};const window={requestAnimationFrame:()=>0};' +
     'const validateBasic=()=>basicValid,validateFeatured=()=>basicValid&&featuredValid,setStep=v=>{step=v},setReviewEditingBasic=v=>{reviewEditingBasic=v},setIsOpenModalAI=v=>{botOpen=v},setIsReviewSubmitting=v=>{submitting=v},setReviewEdit=v=>{reviewEdit=typeof v==="function"?v(reviewEdit):v};const submit=async()=>{calls++};const toast={error:()=>{}},mt=v=>v;' +
     reviewHandlers +
     'return {goReview,confirmReview,editReviewSection,returnToReview,snapshot:()=>({step,calls,botOpen,reviewEditingBasic,submitting,reviewEdit})};',
@@ -46,7 +63,7 @@ function load(file) {
   flow.goReview();
   assert.equal(flow.snapshot().step,'review');
   assert.equal(flow.snapshot().calls,0);
-  for (const key of ['identity','title','description','included','notIncluded','classification','contact','price','venue','images']) {
+  for (const key of ['identity','title','description','included','notIncluded','classification','contact','price','venue','images','details']) {
     flow.editReviewSection(key);
     assert.equal(flow.snapshot().reviewEdit,key);
     assert.equal(flow.snapshot().step,'review');
