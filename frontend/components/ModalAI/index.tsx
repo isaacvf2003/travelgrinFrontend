@@ -6,8 +6,10 @@ import { useState, useEffect, useRef } from "react";
 
 export default function ModalAI({
   onClose,
-  description,
-  setDescription,
+  description: initialDescription,
+  setDescription: setInitialDescription,
+  publicationTitle,
+  setPublicationTitle,
   // Props del formulario de oferente
   typeProfile,
   selectedCategory,
@@ -17,12 +19,14 @@ export default function ModalAI({
   contanos,
   website,
   country,
-  fieldTarget = "description",
+  fieldTarget: initialFieldTarget = "description",
   includedContext,
 }: {
   onClose: () => void;
   description?: string;
   setDescription?: (desc: string) => void;
+  publicationTitle?: string;
+  setPublicationTitle?: (title:string) => void;
   // Tipos para los props del formulario
   typeProfile?: string;
   selectedCategory?: string;
@@ -32,10 +36,20 @@ export default function ModalAI({
   contanos?: string;
   website?: string;
   country?: string;
-  fieldTarget?: "description" | "included" | "notIncluded";
+  fieldTarget?: "title" | "description" | "included" | "notIncluded";
   includedContext?: string;
 }) {
   const { t, locale } = useTranslation();
+  const [fieldTarget,setFieldTarget] = useState(initialFieldTarget);
+  const description = fieldTarget === "title" ? publicationTitle : initialDescription;
+  const setDescription = fieldTarget === "title" ? setPublicationTitle : setInitialDescription;
+  const titleCopy = ({
+    es:{action:"Crear o mejorar el título",request:"Propón un título para mi publicación usando los datos que ya completé.",ask:"Contame qué servicio ofrecés para poder proponerte un título.",draft:"Te propongo este título:",accept:"Usar este título",success:"Actualicé el título de tu publicación.",back:"Mejorar la descripción",again:"Proponé otro título sin cambiar los datos.",field:"Título de la publicación",included:"Mejorar qué incluye",notIncluded:"Mejorar qué no incluye"},
+    en:{action:"Create or improve the title",request:"Suggest a title using the information already entered.",ask:"Tell me what service you offer so I can suggest a title.",draft:"Here is a suggested title:",accept:"Use this title",success:"Your publication title was updated.",back:"Improve the description",again:"Suggest another title using the same facts.",field:"Publication title",included:"Improve what's included",notIncluded:"Improve what's not included"},
+    pt:{action:"Criar ou melhorar o título",request:"Sugira um título com os dados já preenchidos.",ask:"Conte qual serviço oferece para que eu possa sugerir um título.",draft:"Sugiro este título:",accept:"Usar este título",success:"O título da publicação foi atualizado.",back:"Melhorar a descrição",again:"Sugira outro título sem alterar os dados.",field:"Título da publicação",included:"Melhorar o que está incluído",notIncluded:"Melhorar o que não está incluído"},
+    it:{action:"Crea o migliora il titolo",request:"Proponi un titolo usando i dati già inseriti.",ask:"Descrivi il servizio che offri per ricevere un titolo.",draft:"Ti propongo questo titolo:",accept:"Usa questo titolo",success:"Il titolo della pubblicazione è stato aggiornato.",back:"Migliora la descrizione",again:"Proponi un altro titolo usando gli stessi dati.",field:"Titolo della pubblicazione",included:"Migliora cosa è incluso",notIncluded:"Migliora cosa non è incluso"}
+  } as const)[locale as "es"|"en"|"pt"|"it"] || {action:"Crear o mejorar el título",request:"Propón un título para mi publicación.",ask:"Contame qué servicio ofrecés.",draft:"Te propongo este título:",accept:"Usar este título",success:"Actualicé el título de tu publicación.",back:"Mejorar la descripción",again:"Proponé otro título sin cambiar los datos.",field:"Título de la publicación",included:"Mejorar qué incluye",notIncluded:"Mejorar qué no incluye"};
+  const fieldActionLabel = initialFieldTarget === "included" ? titleCopy.included : initialFieldTarget === "notIncluded" ? titleCopy.notIncluded : titleCopy.back;
   const [userInput, setUserInput] = useState("");
   const [currentStep, setCurrentStep] = useState("initial"); // initial, qualification, description
   const [showDescriptionInput, setShowDescriptionInput] = useState(true);
@@ -91,7 +105,7 @@ export default function ModalAI({
     if (!waitingForFields) return;
 
     // Verificar si ahora ya tiene los campos completos
-    const requiresTypeProfile = fieldTarget !== "description";
+    const requiresTypeProfile = fieldTarget === "included" || fieldTarget === "notIncluded";
     const hasRequiredFields = selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile);
     
     if (hasRequiredFields) {
@@ -117,8 +131,10 @@ export default function ModalAI({
   }, [description, fieldTarget, isIntermediario, isOfrezco, selectedCategory, typeProfile, waitingForFields]);
 
   const restartChat = () => {
+    if (generationLock.current) return;
     lastFactsRef.current = "";
     setMessages(initialMessages());
+    setFieldTarget(initialFieldTarget);
     setSuggestedDescription("");
     setShowDescriptionInput(true);
     setCurrentStep("initial");
@@ -141,6 +157,7 @@ export default function ModalAI({
 
   // Función para mejorar descripción
   const handleDescriptionImprovement = () => {
+    if (generationLock.current) return;
     const userMessage = {
       id: messages.length + 1,
       type: "user",
@@ -151,7 +168,7 @@ export default function ModalAI({
     let botResponse;
 
     // Verificar si tiene los campos requeridos: Tipo de perfil, Categoría y Actúo como
-    const requiresTypeProfile = fieldTarget !== "description";
+    const requiresTypeProfile = fieldTarget === "included" || fieldTarget === "notIncluded";
     const hasRequiredFields =
       selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile);
 
@@ -204,14 +221,15 @@ export default function ModalAI({
   };
 
   // Función para generar descripción con IA (límites del backend y validación del formulario)
-  const generateDescription = async (userMessage?: string, guidance = false) => {
+  const generateDescription = async (userMessage?: string, guidance = false, target = fieldTarget, fresh = false) => {
     if (generationLock.current) return;
     // The backend enforces bounded per-IP, global, and shared AI budget limits.
     // Do not permanently block an honest provider in a browser session.
-    const messageToSend = (userMessage || userInput || description || "").trim();
-    const requiresTypeProfile = fieldTarget !== "description";
+    const currentValue = target === "title" ? publicationTitle : initialDescription;
+    const messageToSend = (userMessage || userInput || currentValue || "").trim();
+    const requiresTypeProfile = target === "included" || target === "notIncluded";
     const hasRequiredContext = Boolean(
-      selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile)
+      target === "title" || (selectedCategory && (isOfrezco || isIntermediario) && (!requiresTypeProfile || typeProfile))
     );
     if (messageToSend.length < 2) {
       toast.error(
@@ -249,13 +267,14 @@ export default function ModalAI({
           actingAs,
           userMessage: messageToSend.slice(0, 1500),
           language: locale, // Detectar idioma
-          currentDescription: description,
-          fieldTarget,
+          currentDescription: currentValue,
+          fieldTarget: target,
+          publicationTitle,
           destinationCountry,
           baseDescription: contanos,
           mode: !guidance && hasRequiredContext ? "draft" : "guidance",
           includedContext,
-          history: messages.filter(message => message.type === "user" || message.type === "bot").slice(-8).map(message => ({ role: message.type === "user" ? "user" : "assistant", content: String(message.content ?? "").slice(0, 500) })),
+          history: (fresh ? [] : messages).filter(message => message.type === "user" || message.type === "bot").slice(-8).map(message => ({ role: message.type === "user" ? "user" : "assistant", content: String(message.content ?? "").slice(0, 500) })),
         }),
       });
 
@@ -310,20 +329,18 @@ export default function ModalAI({
         return;
       }
       const newDescription = data.description;
-      if (typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > 500) throw new Error("Invalid assistant draft");
+      if (typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > (target === "title" ? 120 : 500) || (target === "title" && (data.fieldTarget !== "title" || /[\r\n]/.test(newDescription))) || (data.fieldTarget && data.fieldTarget !== target)) throw new Error("Invalid assistant draft");
       setSuggestedDescription(newDescription);
 
       // Agregar mensaje del bot con la descripción generada
       const newBotMessage = {
         id: messages.length + 1,
         type: "bot",
-        content: t("he_creado").replace(
-          "{{newDescription}}",
-          newDescription
-        ),
+        content: target === "title" ? `${titleCopy.draft}\n\n${newDescription}` : t("he_creado").replace("{{newDescription}}",newDescription),
         timestamp: getCurrentTimestamp(),
         showDescriptionButtons: true,
         draft: newDescription,
+        draftTarget: target,
       };
 
       setMessages((prev) => [...prev, newBotMessage]);
@@ -349,15 +366,16 @@ export default function ModalAI({
   };
 
   // Función para aceptar la descripción sugerida
-  const acceptDescription = (draft = suggestedDescription) => {
+  const acceptDescription = (draft = suggestedDescription, target = fieldTarget) => {
+    if (target !== fieldTarget || generationLock.current) return;
     if (setDescription && draft) {
       setDescription(draft);
-      toast.success(t("success_desc"));
+      toast.success(fieldTarget === "title" ? titleCopy.success : t("success_desc"));
 
       const confirmMessage = {
         id: messages.length + 1,
         type: "bot",
-        content:t("perfecto_actualize"),
+        content:fieldTarget === "title" ? titleCopy.success : t("perfecto_actualize"),
         timestamp: getCurrentTimestamp(),
       };
 
@@ -372,18 +390,40 @@ export default function ModalAI({
     const requestMessage = {
       id: messages.length + 1,
       type: "user",
-      content: t("dame_otra"),
+      content: fieldTarget === "title" ? titleCopy.again : t("dame_otra"),
       timestamp: getCurrentTimestamp(),
     };
 
     setMessages((prev) => [...prev, requestMessage]);
     const facts = lastFactsRef.current || description || contanos || "";
-    generateDescription(facts ? `${facts}\n${t("genera_desc")}` : t("genera_desc"));
+    generateDescription(fieldTarget === "title" ? titleCopy.again : facts ? `${facts}\n${t("genera_desc")}` : t("genera_desc"));
+  };
+
+  const selectTitle = () => {
+    if (!setPublicationTitle || generationLock.current) return;
+    setFieldTarget("title");
+    setSuggestedDescription("");
+    setWaitingForFields(false);
+    setShowDescriptionInput(true);
+    setUserInput("");
+    lastFactsRef.current = "";
+    setCurrentStep("description");
+    const entry = {id:Date.now(),type:"user",content:titleCopy.action,timestamp:getCurrentTimestamp()};
+    if (publicationTitle?.trim() || contanos?.trim()) {
+      setMessages([entry]);
+      void generateDescription(titleCopy.request,false,"title",true);
+    } else {
+      setMessages([entry,{id:Date.now()+1,type:"bot",content:titleCopy.ask,timestamp:getCurrentTimestamp()}]);
+    }
+  };
+  const selectOriginalField = () => {
+    if (generationLock.current) return;
+    restartChat();
   };
 
   // Función para enviar mensaje del usuario en input de descripción
   const sendDescriptionMessage = () => {
-    if (userInput.trim()) {
+    if (!generationLock.current && userInput.trim()) {
       const userMessage = {
         id: messages.length + 1,
         type: "user",
@@ -644,8 +684,9 @@ export default function ModalAI({
                           fontWeight: "500",
                         }}
                       >
-                        {t("mejorar_descripcion")}
+                        {initialFieldTarget === "description" ? t("mejorar_descripcion") : fieldActionLabel}
                       </button>
+                      {setPublicationTitle && <button type="button" disabled={isGenerating} onClick={selectTitle} className="bg-[#007D92] hover:bg-[#00677A] text-white px-3 py-1.5 rounded-full text-xs transition-colors duration-200">{titleCopy.action}</button>}
                     </div>
                   )}
 
@@ -721,7 +762,7 @@ export default function ModalAI({
                   {message.showDescriptionButtons && (
                     <div className="flex flex-col space-y-2 mt-3">
                       <button
-                        onClick={() => acceptDescription(message.draft || suggestedDescription)}
+                        onClick={() => acceptDescription(message.draft || suggestedDescription,message.draftTarget || fieldTarget)}
                         disabled={isGenerating || (!message.draft && !suggestedDescription)}
                         className="bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
                         style={{
@@ -733,7 +774,7 @@ export default function ModalAI({
                           fontWeight: "500",
                         }}
                       >
-                        {t("aceptar_descripcion")}
+                        {message.draftTarget === "title" ? titleCopy.accept : t("aceptar_descripcion")}
                       </button>
                       <button
                         onClick={generateAnother}
@@ -768,6 +809,11 @@ export default function ModalAI({
               </div>
             ))}
 
+            {fieldTarget === "title" && (
+              <div className="flex justify-center py-1">
+                <button type="button" disabled={isGenerating} onClick={selectOriginalField} className="text-xs font-medium text-[#007D92] hover:underline disabled:opacity-50">{fieldActionLabel}</button>
+              </div>
+            )}
             {/* Typing indicator */}
             {isGenerating && (
               <div className="flex items-start space-x-2">

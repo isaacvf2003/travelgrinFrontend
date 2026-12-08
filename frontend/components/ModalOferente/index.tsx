@@ -3060,6 +3060,8 @@ export default function ModalOferente({
         <ModalAI
           onClose={() => setIsOpenModalAI(false)}
           key={aiFieldTarget}
+          publicationTitle={publicationTitle}
+          setPublicationTitle={setPublicationTitle}
           description={aiFieldTarget === "included" ? included : aiFieldTarget === "notIncluded" ? notIncluded : description}
           setDescription={aiFieldTarget === "included" ? setIncluded : aiFieldTarget === "notIncluded" ? setNotIncluded : setDescription}
           typeProfile={providerType}
