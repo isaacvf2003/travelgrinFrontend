@@ -11,7 +11,7 @@ const TTL = 45_000;
 export function useSmartSearchSuggestions(locale: string, destinationCountry: string, passportCountry = "", query = "", enabled = true) {
   const q = query.trim().slice(0, 200);
   const active = enabled && (!q || q.length >= 2);
-  const key = "tg_search_suggestions:v4:" + JSON.stringify([locale,destinationCountry,passportCountry,q]);
+  const key = "tg_search_suggestions:v5:" + JSON.stringify([locale,destinationCountry,passportCountry,q]);
   const [state,setState] = useState<{key:string;items:SanitizedSuggestionItem[]} | null>(null);
 
   useEffect(() => {

@@ -3,7 +3,7 @@ import { getBackendApiUrl } from "@/app/api/admin/auth/_lib/backend";
 import { sanitizeSuggestionText } from "@/app/lib/smartSearchClient";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 15;
+export const maxDuration = 20;
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     const backend=getBackendApiUrl();
     if(!backend)return NextResponse.json({ok:false,items:[]},{status:503});
     const params=new URLSearchParams({q,locale,destinationCountry,passportCountry,limit:q?"8":"16",rotate:"0"});
-    const upstream=await fetch(backend+"/api/smart-search/suggestions?"+params.toString(),{cache:"no-store",signal:AbortSignal.timeout(10000),redirect:"error"});
+    const upstream=await fetch(backend+"/api/smart-search/suggestions?"+params.toString(),{cache:"no-store",signal:AbortSignal.timeout(14000),redirect:"error"});
     const data=await upstream.json().catch(()=>null);
     if(!upstream.ok||!data?.ok||!Array.isArray(data.items)){
       const headers=new Headers({"Cache-Control":"no-store"});
