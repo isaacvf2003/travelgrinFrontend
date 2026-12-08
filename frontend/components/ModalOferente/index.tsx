@@ -2674,7 +2674,7 @@ export default function ModalOferente({
     setStep(target);
   };
   const confirmReview = async () => {
-    if (step !== "review" || formLocked || reviewSubmitLock.current) return;
+    if (step !== "review" || formLocked || reviewSubmitLock.current || selectedPlan === "basic_free") return;
     if (!validateBasic()) { editReviewSection("basic"); return; }
     if (!validateFeatured()) { editReviewSection("featured"); return; }
     if (!turnstileToken) { toast.error(mt("oferente_turnstile_required")); return; }
@@ -3110,7 +3110,7 @@ export default function ModalOferente({
 
   const modalContent = (
     <>
-      <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked ? undefined : onClose} />
+      <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked && paymentUi.status !== "success" ? undefined : onClose} />
       <div className="fixed inset-0 flex items-start justify-center p-3 pt-2 sm:p-4 sm:pt-6" style={{ zIndex: 410, pointerEvents: "none" }}>
         <div
           className="relative flex max-h-[90vh] w-full max-w-[42rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl"
@@ -3126,7 +3126,7 @@ export default function ModalOferente({
                     {mt("oferente_volver_atras")}
                   </button>
                 ) : null}
-                <button onClick={onClose} disabled={formLocked} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
+                <button onClick={onClose} disabled={formLocked && paymentUi.status !== "success"} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
                   <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </div>
