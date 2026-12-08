@@ -47,7 +47,7 @@ function normalizeTypoText(input: unknown): string {
 }
 
 export default function SearchBar() {
-  const { params, applySearchParams, isNavigating } = useSearchNavigation();
+  const { params, applySearchParams, isSearching } = useSearchNavigation();
   const { t, locale } = useTranslation();
   const { selectedCountry, isCountryHydrated } = useCountry();
 
@@ -61,8 +61,9 @@ export default function SearchBar() {
           : "Buscando...";
 
   const [destinationCountry, setDestinationCountry] = useState(
-    params.get("destinationCountry") || readStoredDestination() || ""
+    params.get("destinationCountry") || ""
   );
+  const destinationEdited = useRef(false);
   const [destinationError, setDestinationError] = useState(false);
   const [searchValue, setSearchValue] = useState(params.get("q") || "");
   const [isFocused, setIsFocused] = useState(false);
@@ -81,12 +82,23 @@ export default function SearchBar() {
     if (qParam !== searchValue && document.activeElement !== inputRef.current) {
       setSearchValue(qParam);
     }
-    const destParam = params.get("destinationCountry") || "";
-    if (destParam && destParam !== destinationCountry) {
-      setDestinationCountry(destParam);
-      writeStoredDestination(destParam);
-    }
   }, [params]);
+  const committedDestination = params.get("destinationCountry");
+  useEffect(() => {
+    if (committedDestination !== null) {
+      setDestinationCountry(committedDestination);
+      writeStoredDestination(committedDestination);
+    } else if (!destinationEdited.current) {
+      setDestinationCountry(readStoredDestination());
+    }
+  }, [committedDestination]);
+
+  const changeDestination = (country:string) => {
+    destinationEdited.current = true;
+    setDestinationCountry(country);
+    writeStoredDestination(country);
+    setDestinationError(false);
+  };
 
   // Sync passport selected in NavBar (from any page) with /buscar ?country= param
   useEffect(() => {
@@ -94,21 +106,18 @@ export default function SearchBar() {
     const desiredPassport = selectedCountry.trim();
     if (!desiredPassport) return;
     const currentUrlPassport = (params.get("country") || "").trim();
-    if (currentUrlPassport.toLowerCase() === desiredPassport.toLowerCase()) return;
+    const savedDestination = committedDestination === null && !destinationEdited.current ? readStoredDestination() : "";
+    if (currentUrlPassport.toLowerCase() === desiredPassport.toLowerCase() && !savedDestination) return;
 
     applySearchParams((next) => {
       next.set("country", desiredPassport);
+      if (savedDestination && !next.has("destinationCountry")) next.set("destinationCountry",savedDestination);
       next.delete("page");
       next.delete("prestacionesPage");
-    });
-  }, [isCountryHydrated, selectedCountry, params, applySearchParams]);
+    }, "context");
+  }, [isCountryHydrated, selectedCountry, params, applySearchParams, committedDestination]);
 
-  useEffect(() => {
-    if (destinationCountry.trim()) {
-      writeStoredDestination(destinationCountry);
-      setDestinationError(false);
-    }
-  }, [destinationCountry]);
+  // Store explicit changes only; hydration must not erase a saved destination.
 
   // Load categories taxonomy
   useEffect(() => {
@@ -288,6 +297,8 @@ export default function SearchBar() {
     const hasDestinationFilter = Boolean(destinationCountry.trim());
 
     setIsFocused(false);
+    destinationEdited.current = true;
+    writeStoredDestination(destinationCountry);
 
     // Detect matching category and subcategories
     const { matchedCategories } = detectCategoryAndSubcategoriesFromQuery(
@@ -329,7 +340,7 @@ export default function SearchBar() {
 
       next.delete("page");
       next.delete("prestacionesPage");
-    });
+    }, "search");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -464,7 +475,7 @@ export default function SearchBar() {
           <div className="relative z-[70]">
             <DestinationSelect
               destinationCountry={destinationCountry}
-              setDestinationCountry={setDestinationCountry}
+              setDestinationCountry={changeDestination}
               label={t("lugar_de_destino")}
               customClass="mb-0 text-black pb-0"
               labelStyle="top-[16px] left-9 text-[13.5px]"
@@ -481,12 +492,12 @@ export default function SearchBar() {
         {/* Submit button (≈ 16%): alto 52px, radio 12px */}
         <div className="relative z-[60] w-full lg:flex-[16] lg:min-w-0">
           <ButtonSolid
-            title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{isNavigating ? searchingLabel : t("buscar")}</span>}
+            title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{isSearching ? searchingLabel : t("buscar")}</span>}
             hexButton="#15A4AE"
             classStyle="w-full h-[52px] rounded-[12px] font-medium text-white transition-all duration-300 shadow-sm hover:shadow-md flex items-center justify-center text-[15px]"
             hasSubmit={true}
             onSubmit={() => handleSearch()}
-            disabled={isNavigating}
+            disabled={isSearching}
           />
         </div>
       </div>
