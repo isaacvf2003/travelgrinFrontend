@@ -162,11 +162,16 @@ function addPublicationToTaxonomyBuckets(
       if (cat) {
         target.add(normKey(cat.description));
         target.add(normKey(cat.id));
-        if (includeAncestors && cat.parentId) {
-          const parent = categoryById.get(cat.parentId);
-          if (parent) {
+        if (includeAncestors) {
+          const seen = new Set<string>([cat.id]);
+          let parentId = cat.parentId;
+          while (parentId && !seen.has(parentId)) {
+            seen.add(parentId);
+            const parent = categoryById.get(parentId);
+            if (!parent) break;
             target.add(normKey(parent.description));
             target.add(normKey(parent.id));
+            parentId = parent.parentId;
           }
         }
       }
@@ -556,7 +561,7 @@ export default function Filters({
   const splitCategoryCsv = (value: string | null) => splitCsvWithKnownValues(value, categoryLabels);
 
   const hasActiveFacetFilter = useMemo(() => {
-    const nonFacetKeys = new Set(["country", "page", "prestacionesPage", "sort", "priceCurrency"]);
+    const nonFacetKeys = new Set(["country", "page", "prestacionesPage", "sort", "priceCurrency", "autoCategory", "facets"]);
     for (const [key, value] of optimisticParams.entries()) {
       if (!nonFacetKeys.has(key) && String(value ?? "").trim()) return true;
     }
@@ -564,7 +569,7 @@ export default function Filters({
   }, [optimisticParams]);
 
   const availableBuckets = useMemo((): TaxonomyBuckets | null => {
-    if (!scopePublications || scopePublications.length === 0) return null;
+    if (!scopePublications) return null;
     const buckets: TaxonomyBuckets = {
       category: new Set<string>(),
       actividad: new Set<string>(),
@@ -617,6 +622,7 @@ export default function Filters({
       const aliases = relatedQueryKeys(key);
       const isCat = key === "category";
       const isSub = key === "subcategory";
+      if (isCat || isSub) next.set("autoCategory","off");
       const mergedCurrentValues = aliases.flatMap((alias) => {
         if (alias === "category") return isCat ? activeCategoryList : splitCategoryCsv(next.get(alias));
         if (alias === "subcategory") return isSub ? activeSubcategoryList : splitCategoryCsv(next.get(alias));
@@ -915,7 +921,7 @@ export default function Filters({
         if (isCategoryGroup(group)) {
           const tree = categoryTreeByBlock.get(group.id);
           if (!tree?.roots.length) return false;
-          const selectedRootDescriptions = activeCategoryList.map(normKey);
+          const selectedRootDescriptions = [...activeCategoryList.map(normKey), ...tree.roots.filter(root => (tree.childrenBy.get(root.id) ?? []).some(child=>hasCsvValue(activeSubcategoryList,child.description))).map(root=>normKey(root.description))];
           const visibleRoots = tree.roots.filter(
             (r) =>
               selectedRootDescriptions.includes(normKey(r.description)) ||
@@ -931,7 +937,7 @@ export default function Filters({
               groupAvail.has(normKey(r.id))
           );
         }
-        if (group.type === "range" || group.key === "price") return true;
+        if (group.type === "range" || group.key === "price") return Boolean(scopePublications?.length || optimisticParams.get(`${group.key}Min`) || optimisticParams.get(`${group.key}Max`) || !availableBuckets);
         const mergedOptions = buildMergedOptionsForGroup(group);
         if (!mergedOptions.length) return false;
         const queryKey = taxonomyTypeQueryKey(group);
@@ -955,7 +961,7 @@ export default function Filters({
             groupAvail.has(normKey(o.id))
         );
       });
-  }, [orderedGroups, categoryTreeByBlock, availableBuckets, optimisticParams, activeCategoryList]);
+  }, [orderedGroups, categoryTreeByBlock, availableBuckets, optimisticParams, activeCategoryList, activeSubcategoryList, scopePublications]);
 
   const visibleSidebarGroups = useMemo(() => {
     if (showAllFilterBlocks) return groupsForSidebar;
@@ -1081,7 +1087,7 @@ export default function Filters({
           if (!tree?.roots.length) return null;
           const groupAvail = getAvailableSetForGroup(group);
 
-          const selectedRootDescriptions = activeCategoryList.map(normKey);
+          const selectedRootDescriptions = [...activeCategoryList.map(normKey), ...tree.roots.filter(root => (tree.childrenBy.get(root.id) ?? []).some(child=>hasCsvValue(activeSubcategoryList,child.description))).map(root=>normKey(root.description))];
           let availableRoots = tree.roots.filter(
             (r) =>
               selectedRootDescriptions.includes(normKey(r.description)) ||
