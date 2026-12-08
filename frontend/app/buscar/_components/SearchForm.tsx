@@ -325,6 +325,8 @@ export default function SearchForm({
     setIsSubmitting(true);
     setIsFocused(false);
     applySearchParams((next) => {
+      if (next.get("autoCategory")==="1") next.delete("category");
+      next.delete("autoCategory");
       if (rawQ) next.set("q", rawQ);
       else next.delete("q");
 
