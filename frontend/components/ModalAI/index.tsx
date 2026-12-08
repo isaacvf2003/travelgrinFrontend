@@ -6,6 +6,12 @@ import { useState, useEffect, useRef } from "react";
 
 type AssistantField = "title" | "description" | "included" | "notIncluded";
 
+function assistantLanguageTag(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 35) return null;
+  const tag = value.trim().toLowerCase();
+  return /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/.test(tag) && !/^(?:und|mul|zxx)(?:-|$)/.test(tag) ? tag : null;
+}
+
 export default function ModalAI({
   onClose,
   description: initialDescription,
@@ -75,6 +81,8 @@ export default function ModalAI({
   const [currentStep, setCurrentStep] = useState("initial"); // initial, qualification, description
   const [showDescriptionInput, setShowDescriptionInput] = useState(true);
   const generationLock = useRef(false);
+  const replyLanguageRef = useRef<string | null>(null);
+  const draftLanguagesRef = useRef<Partial<Record<AssistantField,string>>>({});
   const [messages, setMessages] = useState<any[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   // Ref para el contenedor de mensajes para auto-scroll
@@ -151,6 +159,8 @@ export default function ModalAI({
 
   const restartChat = () => {
     if (generationLock.current) return;
+    replyLanguageRef.current = null;
+    draftLanguagesRef.current = {};
     setMessages(initialMessages());
     setFieldTarget(initialFieldTarget);
     setShowDescriptionInput(true);
@@ -240,7 +250,7 @@ export default function ModalAI({
   };
 
   // Función para generar descripción con IA (límites del backend y validación del formulario)
-  const generateDescription = async (userMessage?: string, guidance = false, target: AssistantField = fieldTarget, automatic = false) => {
+  const generateDescription = async (userMessage?: string, guidance = false, target: AssistantField = fieldTarget, automatic = false, retryLanguage?: string) => {
     if (generationLock.current) return;
     // The backend enforces bounded per-IP, global, and shared AI budget limits.
     // Do not permanently block an honest provider in a browser session.
@@ -285,7 +295,11 @@ export default function ModalAI({
           selectedCategory,
           actingAs,
           userMessage: messageToSend.slice(0, 1500),
-          language: locale, // Detectar idioma
+          language: locale, // Interface language, used only as a fallback.
+          languageMode: "conversation",
+          messageSource: automatic ? "typed" : "shortcut",
+          previousReplyLanguage: replyLanguageRef.current,
+          preferredDraftLanguage: assistantLanguageTag(retryLanguage) || draftLanguagesRef.current[target] || null,
           currentDescription: currentValue,
           fieldTarget: target,
           publicationTitle,
@@ -344,9 +358,12 @@ export default function ModalAI({
         return;
       }
       if (!data || typeof data !== "object") throw new Error("Invalid assistant response");
+      const replyLanguage = assistantLanguageTag(data.replyLanguage);
+      const draftLanguage = assistantLanguageTag(data.draftLanguage);
       if (data.kind === "answer" && typeof data.answer === "string" && data.answer.trim()) {
+        if (replyLanguage) replyLanguageRef.current = replyLanguage;
         if (automatic && isAvailable(data.fieldTarget)) setFieldTarget(data.fieldTarget);
-        setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: data.answer, timestamp: getCurrentTimestamp() }]);
+        setMessages(prev => [...prev, { id: Date.now(), type: "bot", content: data.answer, language: replyLanguage || undefined, timestamp: getCurrentTimestamp() }]);
         setUserInput("");
         setShowDescriptionInput(true);
         return;
@@ -354,6 +371,8 @@ export default function ModalAI({
       const newDescription = data.description;
       const resolvedTarget = automatic ? data.fieldTarget : target;
       if (data.kind !== "draft" || !isAvailable(resolvedTarget) || (data.fieldTarget && data.fieldTarget !== resolvedTarget) || typeof newDescription !== "string" || !newDescription.trim() || newDescription.length > (resolvedTarget === "title" ? 120 : 500) || (resolvedTarget === "title" && (data.fieldTarget !== "title" || /[\r\n]/.test(newDescription)))) throw new Error("Invalid assistant draft");
+      if (replyLanguage) replyLanguageRef.current = replyLanguage;
+      if (draftLanguage) draftLanguagesRef.current[resolvedTarget] = draftLanguage;
       setFieldTarget(resolvedTarget);
       setCurrentStep("description");
 
@@ -361,7 +380,9 @@ export default function ModalAI({
       const newBotMessage = {
         id: messages.length + 1,
         type: "bot",
-        content: resolvedTarget === "title" ? `${titleCopy.draft}\n\n${newDescription}` : resolvedTarget === "included" || resolvedTarget === "notIncluded" ? `${resolvedTarget === "included" ? titleCopy.included : titleCopy.notIncluded}:\n\n${newDescription}` : t("he_creado").replace("{{newDescription}}",newDescription),
+        language: draftLanguage || undefined,
+        // The draft itself is already in the requested language. Keep UI labels localized separately.
+        content: draftLanguage ? newDescription : resolvedTarget === "title" ? `${titleCopy.draft}\n\n${newDescription}` : resolvedTarget === "included" || resolvedTarget === "notIncluded" ? `${resolvedTarget === "included" ? titleCopy.included : titleCopy.notIncluded}:\n\n${newDescription}` : t("he_creado").replace("{{newDescription}}",newDescription),
         timestamp: getCurrentTimestamp(),
         showDescriptionButtons: true,
         draft: newDescription,
@@ -413,7 +434,7 @@ export default function ModalAI({
   };
 
   // Función para generar otra descripción
-  const generateAnother = (target: AssistantField = fieldTarget) => {
+  const generateAnother = (target: AssistantField = fieldTarget, draftLanguage?: string) => {
     if (!isAvailable(target) || generationLock.current) return;
     setFieldTarget(target);
     const requestMessage = {
@@ -424,7 +445,7 @@ export default function ModalAI({
     };
 
     setMessages((prev) => [...prev, requestMessage]);
-    generateDescription(target === "title" ? titleCopy.again : t("dame_otra"), false, target);
+    generateDescription(target === "title" ? titleCopy.again : t("dame_otra"), false, target, false, draftLanguage);
   };
 
   const selectTitle = () => {
@@ -671,6 +692,8 @@ export default function ModalAI({
                   }}
                 >
                   <p 
+                    lang={message.language || undefined}
+                    dir="auto"
                     className="text-xs whitespace-pre-line"
                     style={{
                       WebkitFontSmoothing: "antialiased",
@@ -805,7 +828,7 @@ export default function ModalAI({
                         {message.draftTarget === "title" ? titleCopy.accept : message.draftTarget === "included" || message.draftTarget === "notIncluded" ? ({es:"Usar este texto",en:"Use this text",pt:"Usar este texto",it:"Usa questo testo"}[locale as "es"|"en"|"pt"|"it"] || "Usar este texto") : t("aceptar_descripcion")}
                       </button>
                       <button
-                        onClick={()=>generateAnother(message.draftTarget)}
+                        onClick={()=>generateAnother(message.draftTarget,message.language)}
                         className="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded-full text-xs transition-colors duration-200"
                         disabled={isGenerating}
                         style={{
