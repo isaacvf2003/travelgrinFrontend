@@ -1071,6 +1071,8 @@ export default function ModalOferente({
   const [step, setStep] = useState<Step>("basic");
   const [reviewEditingBasic,setReviewEditingBasic] = useState(false);
   const [reviewEdit,setReviewEdit] = useState<ReviewSection | null>(null);
+  const [mediaUploading,setMediaUploading] = useState(false);
+  const mediaUploadLock = useRef(false);
   const [isReviewSubmitting,setIsReviewSubmitting] = useState(false);
   const reviewSubmitLock = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -2618,11 +2620,13 @@ export default function ModalOferente({
   }, [step, featuredTypeFocusKey]);
 
   const handleProviderLogoUpload = async (file: File | null) => {
-    if (!file) return;
+    if (!file || mediaUploadLock.current) return;
     if (!file.type.startsWith("image/")) {
       toast.error(mt("oferente_toast_imagen_valida"));
       return;
     }
+    mediaUploadLock.current = true;
+    setMediaUploading(true);
     try {
       const optimized = await fileToCompressedImageAsset(file);
       setProviderLogo(optimized.url);
@@ -2630,11 +2634,11 @@ export default function ModalOferente({
       setProviderLogoName(file.name.replace(/\.[^.]+$/, ".webp"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : mt("oferente_toast_comprimir_imagenes"));
-    }
+    } finally { mediaUploadLock.current = false; setMediaUploading(false); }
   };
 
   const handleServiceImagesUpload = async (files: FileList | null) => {
-    if (!files?.length) return;
+    if (!files?.length || mediaUploadLock.current) return;
     const remaining = Math.max(0, 5 - serviceImages.length);
     const fileList = Array.from(files);
     if (!remaining || fileList.length > remaining) {
@@ -2645,6 +2649,8 @@ export default function ModalOferente({
       toast.error(mt("oferente_toast_imagen_tipo"));
       return;
     }
+    mediaUploadLock.current = true;
+    setMediaUploading(true);
     try {
       const encoded = await Promise.all(fileList.map(fileToCompressedImageAsset));
       setServiceImages((prev) => [...prev, ...encoded.map((asset) => asset.url)]);
@@ -2652,12 +2658,12 @@ export default function ModalOferente({
       setServiceImageNames((prev) => [...prev, ...fileList.map((file) => file.name.replace(/\.[^.]+$/, ".webp"))]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : mt("oferente_toast_comprimir_imagenes"));
-    }
+    } finally { mediaUploadLock.current = false; setMediaUploading(false); }
   };
 
   if (!mounted) return null;
   const isPaymentBusy = paymentUi.status === "preparing" || paymentUi.status === "redirected";
-  const formLocked = isLoading || isPaymentBusy || isReviewSubmitting || paymentUi.status === "success";
+  const formLocked = isLoading || isPaymentBusy || isReviewSubmitting || mediaUploading || paymentUi.status === "success";
   const returnToReview = () => {
     if (formLocked || !validateBasic()) return;
     setReviewEditingBasic(false);
@@ -2665,7 +2671,7 @@ export default function ModalOferente({
     setStep("review");
   };
   const goReview = () => {
-    if (formLocked || !validateFeatured()) return;
+    if (formLocked || mediaUploadLock.current || !validateFeatured()) return;
     setIsOpenModalAI(false);
     setReviewEditingBasic(false);
     setReviewEdit(null);
@@ -2680,7 +2686,7 @@ export default function ModalOferente({
     window.requestAnimationFrame(() => document.getElementById("review-section-"+target)?.scrollIntoView({block:"nearest",behavior:"smooth"}));
   };
   const confirmReview = async () => {
-    if (step !== "review" || formLocked || reviewSubmitLock.current || selectedPlan === "basic_free") return;
+    if (step !== "review" || formLocked || reviewSubmitLock.current || mediaUploadLock.current || selectedPlan === "basic_free") return;
     if (!validateBasic()) {
       if (!effectiveCountry) return;
       showReviewError(emailError || !email.trim() || !profileName.trim() ? "identity" : !publicationTitle.trim() ? "title" : !proposalCategories.length || (!isOfrezco && !isIntermediario) || !destinationCountry.trim() || !languages.length ? "classification" : !description.trim() ? "description" : "contact");
@@ -3068,6 +3074,7 @@ export default function ModalOferente({
   const reviewStep = (
     <>
       <p className="text-center text-sm text-slate-600">{reviewCopy.intro}</p>
+      {mediaUploading && <p role="status" className="flex items-center justify-center gap-2 text-sm text-[#007D92]"><Loader2 className="h-4 w-4 animate-spin"/>{t("guardando")}</p>}
       <fieldset disabled={formLocked} className="min-w-0 rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm sm:px-6 disabled:opacity-70">
         <section id="review-section-identity" className="pb-5">
           <div className="flex items-start gap-3">
@@ -3151,7 +3158,7 @@ export default function ModalOferente({
           {reviewRow(mt("oferente_links_contacto"),contactLinks.filter(entry=>entry.url.trim()).map(entry=>[entry.kind,entry.label,entry.url].filter(Boolean).join(" · ")).join("\n"))}
           {reviewRow(mt("oferente_aceptar_terminos").replace(/^\*\s*/,""),acceptedTerms?reviewCopy.accepted:reviewCopy.notAccepted)}
         </dl>,<>
-          <label className="block text-xs font-medium text-slate-600">{t("web")}<input value={website} onChange={event=>setWebsite(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/></label>
+          <label className="block text-xs font-medium text-slate-600">{t("web")}<input value={website} maxLength={500} onChange={event=>setWebsite(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/></label>
           <div className="rounded-lg bg-slate-50 p-3">
         <div className="mb-3 flex items-center justify-between">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_links_contacto")}</label>
