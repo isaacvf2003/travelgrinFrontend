@@ -72,7 +72,6 @@ export default function ModalAI({
   const [userInput, setUserInput] = useState("");
   const [currentStep, setCurrentStep] = useState("initial"); // initial, qualification, description
   const [showDescriptionInput, setShowDescriptionInput] = useState(true);
-  const lastFactsRef = useRef("");
   const generationLock = useRef(false);
   const [messages, setMessages] = useState<any[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -129,7 +128,7 @@ export default function ModalAI({
     if (hasRequiredFields) {
       // Los campos están completos, continuar automáticamente
       const botResponse = {
-        id: messages.length + 1,
+        id: Date.now(),
         type: "bot",
         content: description && description.trim() 
           ? t("perfecto_todos_campos").replace(
@@ -150,7 +149,6 @@ export default function ModalAI({
 
   const restartChat = () => {
     if (generationLock.current) return;
-    lastFactsRef.current = "";
     setMessages(initialMessages());
     setFieldTarget(initialFieldTarget);
     setShowDescriptionInput(true);
@@ -260,7 +258,6 @@ export default function ModalAI({
     }
 
     generationLock.current = true;
-    lastFactsRef.current = messageToSend;
     setWaitingForFields(false);
     setIsGenerating(true);
 
@@ -433,7 +430,6 @@ export default function ModalAI({
     setWaitingForFields(false);
     setShowDescriptionInput(true);
     setUserInput("");
-    lastFactsRef.current = "";
     setCurrentStep("description");
     const entry = {id:Date.now(),type:"user",content:titleCopy.action,timestamp:getCurrentTimestamp()};
     if (publicationTitle?.trim() || contanos?.trim()) {
@@ -454,14 +450,14 @@ export default function ModalAI({
   const sendDescriptionMessage = () => {
     if (!generationLock.current && userInput.trim()) {
       const userMessage = {
-        id: messages.length + 1,
+        id: Date.now(),
         type: "user",
         content: userInput,
         timestamp: getCurrentTimestamp(),
       };
 
       setMessages((prev) => [...prev, userMessage]);
-      generateDescription(userInput,false,fieldTarget,true);
+      void generateDescription(userInput,false,fieldTarget,true);
       // Scroll inmediato después de agregar mensaje del usuario
       setTimeout(() => scrollToBottom(), 50);
     }
@@ -803,7 +799,7 @@ export default function ModalAI({
                           fontWeight: "500",
                         }}
                       >
-                        {message.draftTarget === "title" ? titleCopy.accept : t("aceptar_descripcion")}
+                        {message.draftTarget === "title" ? titleCopy.accept : message.draftTarget === "included" || message.draftTarget === "notIncluded" ? ({es:"Usar este texto",en:"Use this text",pt:"Usar este texto",it:"Usa questo testo"}[locale as "es"|"en"|"pt"|"it"] || "Usar este texto") : t("aceptar_descripcion")}
                       </button>
                       <button
                         onClick={()=>generateAnother(message.draftTarget)}
