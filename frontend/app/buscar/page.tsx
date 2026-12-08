@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { absoluteUrl, DEFAULT_OG_IMAGE, safeJsonLd } from "@/app/lib/siteUrl";
 import { publicationMediaUrls } from "@/app/lib/publicationMediaUrls";
 import { unpackPublicationList } from "@/app/lib/publicationListMedia";
@@ -171,6 +172,8 @@ type PublicationsResponse = {
   page: number;
   perPage: number;
   totalPages: number;
+  facetPublications?: Publication[];
+  autoCategory?: string;
 };
 
 async function loadPublications(sp: SearchParams, overrides: Record<string, string | undefined> = {}): Promise<PublicationsResponse> {
@@ -193,6 +196,8 @@ async function loadPublications(sp: SearchParams, overrides: Record<string, stri
     page?: number;
     perPage?: number;
     totalPages?: number;
+    facetPublications?: Publication[];
+    autoCategory?: string;
   };
 
   return {
@@ -201,6 +206,8 @@ async function loadPublications(sp: SearchParams, overrides: Record<string, stri
     page: Number(data.page ?? 1),
     perPage: Number(data.perPage ?? 12),
     totalPages: Math.max(1, Number(data.totalPages ?? 1)),
+    facetPublications: Array.isArray(data.facetPublications) ? data.facetPublications : undefined,
+    autoCategory: typeof data.autoCategory === "string" ? data.autoCategory : undefined,
   };
 }
 
@@ -546,15 +553,20 @@ export default async function BuscarPage({
   const prestacionesPage = spGet(sp, "prestacionesPage") ?? "1";
   const q = spGet(sp, "q")?.trim() ?? "";
   const [publicationsPayload, prestacionesPayload] = (hasPrestacionFilter || q)
-    ? [await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined }), null]
+    ? [await loadPublications(sp, { page: normalPage, perPage: "15", prestacionesPage: undefined, facets: "1" }), null]
     : await Promise.all([
-        loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined }),
-        loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined }),
+        loadPublications(sp, { page: normalPage, perPage: "15", excludePrimaryGroupKey: "prestacion", prestacionesPage: undefined, facets: "1" }),
+        loadPublications(sp, { page: prestacionesPage, perPage: "10", primaryGroupKey: "prestacion", prestacionesPage: undefined, facets: "1" }),
       ]);
   const visibleBlockIds = new Set(filterGroups.map((group) => group.id));
   const publicCategories = categories.filter(
     (category) => category.isPublicVisible !== false && (!category.blockId || visibleBlockIds.has(category.blockId))
   );
+  // A single unequivocal category can be applied as a real, removable URL filter.
+  if (q && publicationsPayload.autoCategory && !spGet(sp,"category") && !spGet(sp,"subcategory") && !spGet(sp,"autoCategory")) {
+    const qs = buildQuery(sp,{category:publicationsPayload.autoCategory,autoCategory:"1",page:undefined,prestacionesPage:undefined});
+    redirect("/buscar?"+qs);
+  }
   const { items, total, page, perPage, totalPages } = publicationsPayload;
   const city = spGet(sp, "city") ?? "";
   const categoryId = spGet(sp, "category") ?? "";
@@ -591,10 +603,12 @@ export default async function BuscarPage({
     : totalPages;
 
   const subcategoryId = spGet(sp, "subcategory") ?? "";
-  const scopePublicationsPayload = await loadPublications(sp, { page: "1", perPage: "120", prestacionesPage: undefined });
-  const scopePublications = scopePublicationsPayload.items.length
-    ? filterItemsByPriceRange(filterItemsByAllSelectedCategories(scopePublicationsPayload.items, categoryId, publicCategories), sp, destinationCountry, passportCountry)
-    : (hasPrestacionFilter ? visibleSortedItems : [...visibleSortedItems, ...visiblePrestacionesItems]);
+  // Use the exact result set, including all pages. Older deployments fall
+  // back to their existing result cards, never an unrelated catalog query.
+  const scopePublications = [
+    ...(publicationsPayload.facetPublications ?? visibleSortedItems),
+    ...(prestacionesPayload?.facetPublications ?? visiblePrestacionesItems),
+  ];
 
   const preservedEntries = Object.entries(sp).filter(([key]) => key !== "q");
 
@@ -669,7 +683,7 @@ export default async function BuscarPage({
 
   for (const [key, value] of Object.entries(sp)) {
     if (
-      ["q", "country", "destinationCountry", "city", "category", "subcategory", "page", "prestacionesPage", "sort", "priceCurrency", "browse"].includes(key)
+      ["q", "country", "destinationCountry", "city", "category", "subcategory", "page", "prestacionesPage", "sort", "priceCurrency", "browse", "autoCategory", "facets"].includes(key)
     )
       continue;
     const knownForKey = knownOptionLabelsByKey.get(key) ?? [];
