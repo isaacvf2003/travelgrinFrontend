@@ -559,7 +559,7 @@ function readProviderDetails(value:any, legacy=false):ProviderDetails {
   const txt=(v:unknown,max=500)=>typeof v==="string"?v.slice(0,max):"";
   const mode=value?.passportMode??value?.receivingCountriesMode;
   const venues=value?.additionalVenues??(Array.isArray(value?.venues)?value.venues.slice(1):[]);
-  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),filterSelections:arr(value?.filterSelections),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
+  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),filterSelections:arr(value?.filterSelections),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(typeof value?.providerStartYear==="number"?String(value.providerStartYear):value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
 }
 function ProviderTextField({label,value,onChange,maxLength=120,icon:Icon=MapPin}:{label:string;value:string;onChange:(v:string)=>void;maxLength?:number;icon?:typeof MapPin}){
   return <label className="group relative block w-full rounded-2xl bg-white shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)] transition-all hover:-translate-y-0.5 hover:shadow-xl focus-within:ring-2 focus-within:ring-[#00A9C6]/30">
@@ -2074,10 +2074,11 @@ export default function ModalOferente({
   const manualFilterGroups=useMemo(()=>{
     const byId=new Map(categories.map(c=>[c.id,c]));
     const reserved=["actividad","actividades","modalidad","modalidades","idioma","idiomas","tipo","tipos","prestacion","prestaciones","price","precio","category","categories","categoria","categorias","language","languages","activity","activities","modality","modalities","type","types","profile type","profile_type"];
-    return filterGroups.filter(g=>g.id&&g.type!=="range"&&![g.key,g.label,g.taxonomyType].some(v=>reserved.includes(normalize(String(v??""))))).map(g=>{
+    const separateTaxonomy=reserved.filter(v=>!["category","categories","categoria","categorias"].includes(v));
+    return filterGroups.filter(g=>g.id&&g.type!=="range"&&![g.key,g.label].some(v=>reserved.includes(normalize(String(v??""))))&&!separateTaxonomy.includes(normalize(String(g.taxonomyType??"")))).map(g=>{
       const options=uniqueOptions(categories.filter(c=>{
         const root=resolveCategoryRoot(c,byId);
-        return c.isPublicVisible!==false&&root.isPublicVisible!==false&&!root.isPrimaryCategory&&(c.blockId||root.blockId)===g.id&&!reserved.includes(taxonomyFor(c,byId));
+        return c.isPublicVisible!==false&&root.isPublicVisible!==false&&!root.isPrimaryCategory&&(c.blockId||root.blockId)===g.id&&!separateTaxonomy.includes(taxonomyFor(c,byId));
       }).map(c=>({value:c.description,label:c.descriptionI18n?.[modalLocale]||c.description})));
       return {key:String(g.id),label:g.labelI18n?.[modalLocale]||g.label||g.key||"",options};
     }).filter(g=>g.label&&g.options.length);
@@ -2349,7 +2350,7 @@ export default function ModalOferente({
       currency: isPaidPlan?primaryPrice.currency:"",
       priceByCurrency: isPaidPlan?cleanPrices:[],
       priceNegotiable: isPaidPlan&&priceNegotiable,
-      pricePeriod,
+      pricePeriod: isPaidPlan&&!priceNegotiable&&cleanPrices.length?pricePeriod:"",
       promoCode: activePromo.code || promoCode,
       planAmount: isPaidPlan ? (isPromoValid && typeof activePromo.customPrice === "number" && activePromo.customPrice >= 0 ? activePromo.customPrice : effectivePlanAmount) : 0,
       planCurrency: isPaidPlan ? currentPlanPricing.currency : "USD",
@@ -2451,6 +2452,7 @@ export default function ModalOferente({
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         const errCode = String(data?.errorCode ?? "");
+        if(errCode==="unsafe_provider_link") throw new Error(detailCopy.invalidLink);
         const errReason = String(data?.reason ?? "");
         const isPromoError =
           errCode.startsWith("promo_") ||
@@ -3091,8 +3093,8 @@ export default function ModalOferente({
       {additionalVenueEditor}
 
       <div className="space-y-6">
-        <MaterialTextarea labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        <MaterialTextarea labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        <MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        <MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
 
       <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
