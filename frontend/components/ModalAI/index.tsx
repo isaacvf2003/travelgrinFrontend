@@ -35,6 +35,7 @@ export default function ModalAI({
   country,
   fieldTarget: initialFieldTarget = "description",
   includedContext,
+  reviewMode = false,
 }: {
   onClose: () => void;
   description?: string;
@@ -58,6 +59,7 @@ export default function ModalAI({
   country?: string;
   fieldTarget?: AssistantField;
   includedContext?: string;
+  reviewMode?: boolean;
 }) {
   const { t, locale } = useTranslation();
   const [fieldTarget,setFieldTarget] = useState(initialFieldTarget);
@@ -120,8 +122,9 @@ export default function ModalAI({
   };
 
   // Keep conversations isolated to the currently open form/field, not shared browser storage.
+  const reviewGreeting = ({es:"¡Hola! ¿Qué necesitas mejorar de tu publicación antes de confirmar? Puedes pedirme que revise el título, la descripción, lo que incluye o lo que no incluye. También puedo orientarte sobre los otros campos.",en:"Hi! What would you like to improve in your publication before confirming? Ask me to review the title, description, inclusions or exclusions, or for guidance on the other fields.",pt:"Olá! O que você gostaria de melhorar na sua publicação antes de confirmar? Posso revisar o título, a descrição, o que está ou não incluído e orientar sobre os outros campos.",it:"Ciao! Cosa vuoi migliorare nella tua pubblicazione prima di confermare? Posso rivedere il titolo, la descrizione, cosa è incluso o escluso e aiutarti con gli altri campi."} as const)[locale as "es"|"en"|"pt"|"it"] || "¿Qué necesitas mejorar de tu publicación antes de confirmar?";
   const initialMessages = () => [{
-    id: 1, type: "bot", content: t("hola_ia_inicial"), timestamp: getCurrentTimestamp(), showInitialButtons: true,
+    id: 1, type: "bot", content: reviewMode ? reviewGreeting : t("hola_ia_inicial"), timestamp: getCurrentTimestamp(), showInitialButtons: !reviewMode,
   }];
   const [waitingForFields, setWaitingForFields] = useState(false);
   useEffect(() => { setMessages(initialMessages()); }, []);

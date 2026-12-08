@@ -28,15 +28,15 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
-  // Featured review navigation: exercise actual handlers without a browser or payment network.
+  // Inline review navigation: run the actual event handlers with no payment network.
   const reviewSource = fs.readFileSync(path.join(root,'components/ModalOferente/index.tsx'),'utf8');
   const reviewHandlers = reviewSource.slice(reviewSource.indexOf('  const returnToReview ='),reviewSource.indexOf('  const basicStep ='));
   const mockReview = new Function('initial', ts.transpileModule(
-    'let {step, selectedPlan, formLocked, turnstileToken, basicValid, featuredValid} = initial;' +
-    'let calls=0, botOpen=true, reviewEditingBasic=false, submitting=false;const reviewSubmitLock={current:false};' +
-    'const validateBasic=()=>basicValid,validateFeatured=()=>basicValid&&featuredValid,setStep=v=>{step=v},setReviewEditingBasic=v=>{reviewEditingBasic=v},setIsOpenModalAI=v=>{botOpen=v},setIsReviewSubmitting=v=>{submitting=v};const submit=async()=>{calls++};const toast={error:()=>{}},mt=v=>v;' +
+    'let {step,selectedPlan,formLocked,turnstileToken,basicValid,featuredValid,uploading=false,included="Included",email="test@example.test",emailError="",profileName="Provider",publicationTitle="Title",proposalCategories=["Category"],isOfrezco=true,isIntermediario=false,destinationCountry="Argentina",languages=["es"],description="Description",effectiveCountry="Argentina"}=initial;' +
+    'let calls=0,botOpen=true,reviewEditingBasic=false,submitting=false,reviewEdit=null;const reviewSubmitLock={current:false},mediaUploadLock={current:uploading};const window={requestAnimationFrame:()=>0};' +
+    'const validateBasic=()=>basicValid,validateFeatured=()=>basicValid&&featuredValid,setStep=v=>{step=v},setReviewEditingBasic=v=>{reviewEditingBasic=v},setIsOpenModalAI=v=>{botOpen=v},setIsReviewSubmitting=v=>{submitting=v},setReviewEdit=v=>{reviewEdit=typeof v==="function"?v(reviewEdit):v};const submit=async()=>{calls++};const toast={error:()=>{}},mt=v=>v;' +
     reviewHandlers +
-    'return {goReview,confirmReview,editReviewSection,returnToReview,snapshot:()=>({step,calls,botOpen,reviewEditingBasic,submitting})};',
+    'return {goReview,confirmReview,editReviewSection,returnToReview,snapshot:()=>({step,calls,botOpen,reviewEditingBasic,submitting,reviewEdit})};',
     {compilerOptions:{target:ts.ScriptTarget.ES2022}}
   ).outputText);
   const defaults={step:'featured',selectedPlan:'featured',formLocked:false,turnstileToken:'test',basicValid:true,featuredValid:true};
@@ -46,27 +46,43 @@ function load(file) {
   flow.goReview();
   assert.equal(flow.snapshot().step,'review');
   assert.equal(flow.snapshot().calls,0);
-  flow.editReviewSection('basic');
-  assert.equal(flow.snapshot().reviewEditingBasic,true);
-  flow.returnToReview();
-  assert.equal(flow.snapshot().step,'review');
+  for (const key of ['identity','title','description','included','notIncluded','classification','contact','price','venue','images']) {
+    flow.editReviewSection(key);
+    assert.equal(flow.snapshot().reviewEdit,key);
+    assert.equal(flow.snapshot().step,'review');
+    flow.editReviewSection(key);
+    assert.equal(flow.snapshot().reviewEdit,null);
+  }
   await Promise.all([flow.confirmReview(),flow.confirmReview()]);
   assert.equal(flow.snapshot().calls,1);
   assert.equal(flow.snapshot().botOpen,false);
   assert.equal(flow.snapshot().submitting,false);
-  const invalid=mockReview({...defaults,step:'review',featuredValid:false});
+  const invalid=mockReview({...defaults,step:'review',featuredValid:false,included:''});
   await invalid.confirmReview();
-  assert.equal(invalid.snapshot().step,'featured');
+  assert.equal(invalid.snapshot().step,'review');
+  assert.equal(invalid.snapshot().reviewEdit,'included');
   assert.equal(invalid.snapshot().calls,0);
+  const invalidVenue=mockReview({...defaults,step:'review',featuredValid:false});
+  await invalidVenue.confirmReview();
+  assert.equal(invalidVenue.snapshot().reviewEdit,'venue');
+  const invalidTitle=mockReview({...defaults,step:'review',basicValid:false,publicationTitle:''});
+  await invalidTitle.confirmReview();
+  assert.equal(invalidTitle.snapshot().reviewEdit,'title');
   const missingToken=mockReview({...defaults,step:'review',turnstileToken:''});
   await missingToken.confirmReview();
   assert.equal(missingToken.snapshot().calls,0);
   const locked=mockReview({...defaults,step:'review',formLocked:true});
   await locked.confirmReview();
+  locked.editReviewSection('identity');
   assert.equal(locked.snapshot().calls,0);
+  assert.equal(locked.snapshot().reviewEdit,null);
+  const uploading=mockReview({...defaults,step:'review',uploading:true});
+  await uploading.confirmReview();
+  assert.equal(uploading.snapshot().calls,0);
   assert.ok(reviewSource.includes('isPaidPlan && (step !== "review" || !validateFeatured())'));
   assert.ok(reviewSource.includes('onClick={step === "review" ? () => { void confirmReview(); } : goReview}'));
-  console.log('PASS: featured review confirmation, edit navigation, validation and duplicate click guard');
+  assert.ok(reviewSource.includes('reviewMode={step === "review"}'));
+  console.log('PASS: document review, inline editing, validation and duplicate click guard');
   // Client-feedback regression checks: isolated from the DB and external services.
   const currency = load('app/lib/currency');
   assert.equal(currency.parseAmount('150.50'), 150.5);
