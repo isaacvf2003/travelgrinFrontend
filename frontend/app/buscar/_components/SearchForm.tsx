@@ -57,9 +57,8 @@ export default function SearchForm({
   preservedEntries: SearchEntry[];
 }) {
   const { t, locale } = useTranslation();
-  const { params, applySearchParams, isNavigating } = useSearchNavigation();
+  const { params, applySearchParams, isSearching } = useSearchNavigation();
   const [inputValue, setInputValue] = useState(q || "");
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -140,7 +139,6 @@ export default function SearchForm({
 
   useEffect(() => {
     setInputValue(q || "");
-    setIsSubmitting(false);
   }, [q, params]);
 
   // Handle clicking/tapping outside to close suggestions dropdown
@@ -222,7 +220,7 @@ export default function SearchForm({
     it: "Ricerca in corso...",
   };
 
-  const placeholderText = isSubmitting || isNavigating
+  const placeholderText = isSearching
     ? (searchingLabelByLocale[locale] ?? searchingLabelByLocale.es)
     : typewriterText || typewriterPhrases[0] || (placeholderByLocale[locale] ?? placeholderByLocale.es);
 
@@ -322,7 +320,6 @@ export default function SearchForm({
 
   const performSearch = (queryText: string) => {
     const rawQ = queryText.trim();
-    setIsSubmitting(true);
     setIsFocused(false);
     applySearchParams((next) => {
       if (next.get("autoCategory")==="1") next.delete("category");
@@ -332,7 +329,7 @@ export default function SearchForm({
 
       next.delete("page");
       next.delete("prestacionesPage");
-    });
+    }, "search");
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -415,7 +412,7 @@ export default function SearchForm({
         })}
 
         <div className="relative z-10 flex items-center text-[#14A7B8]">
-          {isSubmitting || isNavigating ? (
+          {isSearching ? (
             <Loader2 className="h-5 w-5 animate-spin" />
           ) : (
             <Search className="h-5 w-5" />
