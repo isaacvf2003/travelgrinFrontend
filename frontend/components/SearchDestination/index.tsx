@@ -2,7 +2,7 @@
 
 import { useSmartSearchSuggestions, matchingCatalogCompletions } from "@/app/hooks/useSmartSearchSuggestions";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Sparkles, X } from "lucide-react";
 import ButtonSolid from "../ButtonSolid";
@@ -57,6 +57,7 @@ function normalizeTypoText(input: unknown): string {
 
 export default function SearchDestination() {
   const router = useRouter();
+  const [isSearching,startSearch] = useTransition();
   const { t, locale } = useTranslation();
   const { selectedCountry } = useCountry();
 
@@ -148,9 +149,11 @@ export default function SearchDestination() {
     if (savedDestination) setDestinationCountry(savedDestination);
   }, []);
 
-  useEffect(() => {
-    writeStoredDestination(destinationCountry);
-  }, [destinationCountry]);
+  const changeDestination = (country:string) => {
+    setDestinationCountry(country);
+    writeStoredDestination(country);
+    setDestinationError(false);
+  };
 
   // Load categories taxonomy
   useEffect(() => {
@@ -287,7 +290,8 @@ export default function SearchDestination() {
     if (hasDestinationFilter) params.set("destinationCountry", destinationCountry.trim());
     params.set("page", "1");
 
-    router.push(`/buscar?${params.toString()}`);
+    writeStoredDestination(destinationCountry);
+    startSearch(() => router.push(`/buscar?${params.toString()}`));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -428,7 +432,7 @@ export default function SearchDestination() {
           <div className="relative z-[70]">
             <DestinationSelect
               destinationCountry={destinationCountry}
-              setDestinationCountry={setDestinationCountry}
+              setDestinationCountry={changeDestination}
               label={t("lugar_de_destino")}
               customClass="mb-0 text-black pb-4"
               labelStyle="top-[23px] left-10"
@@ -444,10 +448,11 @@ export default function SearchDestination() {
 
         {/* Submit button */}
         <ButtonSolid
-          title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{t("buscar")}</span>}
+          title={<span className="inline-flex items-center justify-center gap-2"><Sparkles aria-hidden="true" className="size-4 shrink-0" />{isSearching ? ({es:"Buscando...",en:"Searching...",pt:"Buscando...",it:"Ricerca in corso..."}[locale] || "Buscando...") : t("buscar")}</span>}
           hexButton="#15A4AE"
           classStyle="z-0 cursor-pointer w-full lg:w-[9rem] bg-teal-500 hover:bg-teal-600 text-white px-4 py-3 rounded-lg font-medium transition-all duration-300 h-[4rem] shadow-lg hover:shadow-xl transform hover:-translate-y-1"
           hasSubmit={true}
+          disabled={isSearching}
           onSubmit={() => handleSearch()}
         />
       </div>

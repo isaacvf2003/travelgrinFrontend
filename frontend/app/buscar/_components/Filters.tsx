@@ -489,7 +489,7 @@ export default function Filters({
   scopePublications?: Publication[];
 }) {
   const { locale, t } = useTranslation();
-  const { params: optimisticParams, applySearchParams, isNavigating } = useSearchNavigation();
+  const { params: optimisticParams, applySearchParams, isFiltering } = useSearchNavigation();
   const [expandedCategoryGroups, setExpandedCategoryGroups] = useState<Record<string, boolean>>({});
   const [expandedFilterGroups, setExpandedFilterGroups] = useState<Record<string, boolean>>({});
   const [expandedSubcategoryRows, setExpandedSubcategoryRows] = useState<Record<string, boolean>>({});
@@ -556,7 +556,7 @@ export default function Filters({
     return () => cardEl.removeEventListener("wheel", handleWheel);
   }, []);
 
-  const isApplying = isNavigating;
+  const isApplying = isFiltering;
   const categoryLabels = useMemo(() => categories.map((category) => category.description).filter(Boolean), [categories]);
   const splitCategoryCsv = (value: string | null) => splitCsvWithKnownValues(value, categoryLabels);
 
