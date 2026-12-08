@@ -553,10 +553,10 @@ export function PublicationCard({
   }, [item.publisherName, item.primaryGroupKey, t]);
   const isPrestacion = item.primaryGroupKey === "prestacion";
   const isPartner = Boolean((item as any)?.partner ?? (item as any)?.fields?.partner);
-  const destinationCity = String(item.city ?? "").trim();
+  const destinationCity = String(item.matchedLocation?.city || item.city || "").trim();
   const prestacionDestinations = Array.isArray((item as any)?.fields?.travelDestinations) ? (item as any).fields.travelDestinations : [];
   const prestacionDestinationCountry = String(prestacionDestinations[0]?.country ?? "").trim();
-  const destinationCountryRaw = (isPrestacion ? prestacionDestinationCountry : "") || item.country?.trim() || "";
+  const destinationCountryRaw = item.matchedLocation?.country || (isPrestacion ? prestacionDestinationCountry : "") || item.country?.trim() || "";
   const destinationCountryKey = normalizeCountryKey(destinationCountryRaw);
   const destinationCountry =
     normalizeVisibleCountryText(COUNTRY_LABEL_MAP[destinationCountryKey] || "") ||
@@ -678,9 +678,10 @@ export function PublicationCard({
     const currentQuery = searchParams.toString();
     const returnTo = `${pathname}${currentQuery ? `?${currentQuery}` : ""}`;
     if (returnTo) qs.set("returnTo", returnTo);
+    if (item.matchedLocation?.key && basePath==="publicacion") qs.set("branch",item.matchedLocation.key);
     if (!qs.toString()) return `/${basePath}/${item.id}`;
     return `/${basePath}/${item.id}?${qs.toString()}`;
-  }, [item.id, item.primaryGroupKey, pathname, searchParams, targetCurrency]);
+  }, [item.id, item.primaryGroupKey, item.matchedLocation?.key, pathname, searchParams, targetCurrency]);
 
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
