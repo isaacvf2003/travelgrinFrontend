@@ -45,6 +45,7 @@ export type FilterGroup = {
 
 export type Publication = {
   id: string;
+  matchedLocation?: { key: string; country: string; city: string };
   codeNumber?: number | null;
   createdAt: string;
   updatedAt: string;

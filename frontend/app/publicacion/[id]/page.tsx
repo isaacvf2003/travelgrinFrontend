@@ -1,3 +1,4 @@
+import { publicationLocations } from "@/app/lib/publicationLocations";
 import { absoluteUrl, DEFAULT_OG_IMAGE, plainDescription, resolveSocialImage, safeJsonLd } from "@/app/lib/siteUrl";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -30,7 +31,7 @@ import TravelRecommendationAction from "./_components/TravelRecommendationAction
 
 type PageProps = {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ preview?: string; img?: string; priceCurrency?: string; returnTo?: string; country?: string; destinationCountry?: string }>;
+  searchParams?: Promise<{ preview?: string; img?: string; priceCurrency?: string; returnTo?: string; country?: string; destinationCountry?: string; branch?: string }>;
 };
 
 type DetailCategory = {
@@ -738,7 +739,7 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
     mapUrl: locationAddress,
   });
   const firstDestination = travelDestinations[0] ?? fallbackDestination;
-  const primaryDestination = normalizeLocation({
+  const defaultDestination = normalizeLocation({
     country: firstDestination.country || fallbackDestination.country,
     city: firstDestination.city || fallbackDestination.city,
     mapUrl:
@@ -749,16 +750,19 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
       travelDestinations.find((loc) => loc.mapUrl)?.mapUrl ||
       "",
   });
+  // Resolve the branch against the current stored public record. Never trust
+  // an address or an external map supplied through a query parameter.
+  const requestedBranch = typeof resolvedSearchParams.branch === "string" ? resolvedSearchParams.branch : "";
+  const matchedBranch = publicationLocations(item).find(loc=>loc.key===requestedBranch);
+  const primaryDestination = matchedBranch ? normalizeLocation(matchedBranch) : defaultDestination;
   const buscarHref = safeBuscarHref(resolvedSearchParams.returnTo);
   const buscarParams = searchParamsFromBuscarHref(buscarHref);
   const selectedDestinationCountry = String(
     resolvedSearchParams.destinationCountry ??
-      resolvedSearchParams.country ??
       buscarParams.get("destinationCountry") ??
-      buscarParams.get("country") ??
       ""
   ).trim();
-  const breadcrumbCountry = selectedDestinationCountry || String(primaryDestination.country ?? "").trim();
+  const breadcrumbCountry = String(matchedBranch?.country || selectedDestinationCountry || primaryDestination.country || "").trim();
   const breadcrumbCountryLabel = breadcrumbCountry.replace(/^[A-Za-z]{2}\s+/, "").trim() || breadcrumbCountry;
   const breadcrumbCountryCode = getDetailCountryCode(breadcrumbCountry);
   const breadcrumbSources = [
@@ -930,7 +934,7 @@ export default async function PublicacionDetalle({ params, searchParams }: PageP
         image: ldImage,
         ...(item.category ? { serviceType: item.category } : {}),
         ...(item.publisherName ? { provider: { "@type": "Organization", name: item.publisherName, ...(item.website ? { url: item.website } : {}) } } : {}),
-        ...(primaryDestination.country ? { areaServed: [primaryDestination.city, primaryDestination.country].filter(Boolean).join(", ") } : {}),
+        ...(defaultDestination.country ? { areaServed: [defaultDestination.city, defaultDestination.country].filter(Boolean).join(", ") } : {}),
         ...(Number.isFinite(numericPrice) && numericPrice > 0 ? { offers: { "@type": "Offer", price: numericPrice, priceCurrency: String(item.currency || "USD").toUpperCase(), availability: "https://schema.org/InStock", url: canonicalDetailUrl } } : {}),
       },
     ],
