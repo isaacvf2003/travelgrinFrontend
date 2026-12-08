@@ -5981,7 +5981,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       category: normalize(String(publication.category ?? "")),
       subcategory: normalize(String(publication.subcategory ?? "")),
       paid: isPaidPublication(publication),
-      destination: firstNonEmpty(publication.country, publication.headquarterCountry),
+      destination: firstNonEmpty(publication.country),
     }));
 
     const metricsForLabels = (labels: string[]) => {
@@ -6919,20 +6919,15 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPReceivingCountries(normalizedReceivingMode === "all" ? [] : receivingCountries);
     setPCountry(selected.destinationCountry || String(extra.destinationCountry ?? ""));
     const primaryExtraVenue = extraVenues[0] ?? null;
-    const primaryHqCountry = String(primaryExtraVenue?.country ?? selected.headquarterCountry ?? extra.headquarterCountry ?? selected.destinationCountry ?? "").trim();
-    const primaryHqCity = String(primaryExtraVenue?.city ?? extra.headquarterCity ?? selected.city ?? extra.city ?? "").trim();
-    const primaryHqMapUrl = String(primaryExtraVenue?.mapUrl ?? extra.headquarterMapUrl ?? extra.destinationMapUrl ?? "").trim();
-    setPHeadquarterCountry(primaryHqCountry);
-    setPHeadquarterCity(primaryHqCity);
-    setPHeadquarterMapUrl(primaryHqMapUrl);
-    setPHeadquarterExtras(
-      extraVenues.slice(1).map((venue) => ({
-        country: String(venue.country ?? ""),
-        city: String(venue.city ?? venue.address ?? ""),
-        mapUrl: String(venue.mapUrl ?? ""),
-      })),
-    );
-    setPCity(primaryHqCity || selected.city || String(extra.city ?? ""));
+    setPHeadquarterCountry(String(primaryExtraVenue?.country ?? extra.headquarterCountry ?? selected.headquarterCountry ?? "").trim());
+    setPHeadquarterCity(String(primaryExtraVenue?.city ?? extra.headquarterCity ?? "").trim());
+    setPHeadquarterMapUrl(String(primaryExtraVenue?.mapUrl ?? extra.headquarterMapUrl ?? "").trim());
+    setPHeadquarterExtras(extraVenues.slice(1).map((venue) => ({
+      country: String(venue.country ?? ""),
+      city: String(venue.city ?? ""),
+      mapUrl: String(venue.mapUrl ?? ""),
+    })));
+    setPCity(String(extra.destinationCity ?? selected.city ?? extra.city ?? "").trim());
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
     setPWebsite(website);
     const linkByKey = new Map<string, SocialLinkDetail>();
