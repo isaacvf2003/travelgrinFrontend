@@ -3063,6 +3063,7 @@ export default function ModalOferente({
           publicationTitle={publicationTitle}
           setPublicationTitle={setPublicationTitle}
           baseDescriptionSetter={setDescription}
+          serviceLanguages={languages}
           includedValue={step === "featured" ? included : undefined}
           setIncludedValue={step === "featured" ? setIncluded : undefined}
           notIncludedValue={step === "featured" ? notIncluded : undefined}
