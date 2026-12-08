@@ -5674,7 +5674,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       category: normalize(String(publication.category ?? "")),
       subcategory: normalize(String(publication.subcategory ?? "")),
       paid: isPaidPublication(publication),
-      destination: firstNonEmpty(publication.country, publication.headquarterCountry),
+      destination: firstNonEmpty(publication.country),
     }));
 
     const metricsForLabels = (labels: string[]) => {
@@ -6448,14 +6448,16 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPReceivingCountriesMode(normalizedReceivingMode as "all" | "except" | "only");
     setPReceivingCountries(normalizedReceivingMode === "all" ? [] : receivingCountries);
     setPCountry(selected.destinationCountry || String(extra.destinationCountry ?? ""));
-    setPHeadquarterCountry(selected.headquarterCountry || String(extra.headquarterCountry ?? "") || selected.destinationCountry || "");
-    setPHeadquarterMapUrl(String(extra.headquarterMapUrl ?? ""));
-    setPHeadquarterExtras(extraVenues.map((venue) => ({
+    const primaryExtraVenue = extraVenues[0] ?? null;
+    setPHeadquarterCountry(String(primaryExtraVenue?.country ?? extra.headquarterCountry ?? selected.headquarterCountry ?? "").trim());
+    setPHeadquarterCity(String(primaryExtraVenue?.city ?? extra.headquarterCity ?? "").trim());
+    setPHeadquarterMapUrl(String(primaryExtraVenue?.mapUrl ?? extra.headquarterMapUrl ?? "").trim());
+    setPHeadquarterExtras(extraVenues.slice(1).map((venue) => ({
       country: String(venue.country ?? ""),
-      city: String(venue.city ?? venue.address ?? ""),
+      city: String(venue.city ?? ""),
       mapUrl: String(venue.mapUrl ?? ""),
     })));
-    setPCity(selected.city || String(extra.city ?? ""));
+    setPCity(String(extra.destinationCity ?? selected.city ?? extra.city ?? "").trim());
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
     setPWebsite(website);
     const linkByKey = new Map<string, SocialLinkDetail>();
