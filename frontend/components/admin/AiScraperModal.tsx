@@ -324,18 +324,8 @@ export default function AiScraperModal({
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      const savedKey = window.localStorage.getItem("tgn_ai_custom_api_key");
-      if (savedKey) {
-        if (isValidCustomAiApiKey(savedKey)) {
-          setCustomApiKey(savedKey.trim());
-          setApiKeyDraft(savedKey.trim());
-        } else {
-          // Seguridad: purgar cualquier dato inválido guardado por autofill del navegador (ej. contraseña de login)
-          window.localStorage.removeItem("tgn_ai_custom_api_key");
-          setCustomApiKey("");
-          setApiKeyDraft("");
-        }
-      }
+      // Remove legacy persistent secrets; custom keys live only in React memory.
+      window.localStorage.removeItem("tgn_ai_custom_api_key");
 
       const savedTitlePrompt = window.localStorage.getItem("tgn_custom_title_prompt");
       if (savedTitlePrompt) setCustomTitlePrompt(savedTitlePrompt);
@@ -473,11 +463,11 @@ export default function AiScraperModal({
 
     setCustomApiKey(trimmed);
     setApiKeyDraft(trimmed);
-    setApiKeySavedNotice("Clave API guardada correctamente.");
+    setApiKeySavedNotice("Clave API disponible temporalmente en esta sesión de la página.");
     window.setTimeout(() => setApiKeySavedNotice(""), 3000);
     try {
       if (typeof window !== "undefined") {
-        window.localStorage.setItem("tgn_ai_custom_api_key", trimmed);
+        window.localStorage.removeItem("tgn_ai_custom_api_key");
       }
     } catch {}
   };
@@ -1814,13 +1804,13 @@ export default function AiScraperModal({
                     onClick={() => handleSaveApiKey("")}
                     className="text-rose-600 hover:underline text-[11px]"
                   >
-                    Borrar clave guardada
+                    Borrar clave temporal
                   </button>
                 )}
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
-                  type="text"
+                  type="password"
                   name="ai_custom_api_key"
                   autoComplete="new-password"
                   data-lpignore="true"
@@ -1849,7 +1839,7 @@ export default function AiScraperModal({
                   disabled={!apiKeyDraft.trim() || apiKeyDraft.trim() === customApiKey}
                   className="rounded-lg bg-[#00A9C6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0095AE] disabled:opacity-50 transition shrink-0"
                 >
-                  Guardar clave
+                  Usar clave temporal
                 </button>
               </div>
               {apiKeyError ? (
@@ -1859,7 +1849,7 @@ export default function AiScraperModal({
                 <p className="text-[11px] font-semibold text-emerald-700">{apiKeySavedNotice}</p>
               ) : null}
               <p className="text-[11px] text-sky-700">
-                Opcional: Si tu servidor Vercel no tiene <code className="font-mono bg-white px-1 rounded">GEMINI_API_KEY</code> o <code className="font-mono bg-white px-1 rounded">OPENAI_API_KEY</code> configurada, podés pegar aquí una clave válida (<code className="font-mono bg-white px-1 rounded">AIza...</code> o <code className="font-mono bg-white px-1 rounded">sk-...</code>). Solo se guarda al pegarla o confirmar con &quot;Guardar clave&quot;.
+                Opcional: Si tu servidor Vercel no tiene <code className="font-mono bg-white px-1 rounded">GEMINI_API_KEY</code> o <code className="font-mono bg-white px-1 rounded">OPENAI_API_KEY</code> configurada, podés pegar aquí una clave válida (<code className="font-mono bg-white px-1 rounded">AIza...</code> o <code className="font-mono bg-white px-1 rounded">sk-...</code>). Se mantiene solo en memoria mientras la página está abierta; no se guarda en el navegador.
               </p>
             </div>
           )}
