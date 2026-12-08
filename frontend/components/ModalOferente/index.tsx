@@ -42,9 +42,9 @@ type Props = {
   onSubmitted?: (info: { serviceId: string; plan: "basic_free" | "featured" | "monthly" }) => void;
   onPaymentResolved?: (info: { serviceId: string; plan: "featured" | "monthly"; status: "success" | "cancel" | "pending" }) => void;
 };
-type Category = { id: string; description: string; taxonomyType: string; isPrimaryCategory?: boolean; visibleInCard?: boolean; isPublicVisible?: boolean; parentId?: string | null };
+type Category = { id: string; description: string; descriptionI18n?: Record<string,string>|null; blockId?:string|null; taxonomyType: string; isPrimaryCategory?: boolean; visibleInCard?: boolean; isPublicVisible?: boolean; parentId?: string | null };
 type FilterOptionLite = { value?: string; label?: string; labelI18n?: Record<string, string> | null };
-type FilterGroupLite = { key?: string; label?: string; taxonomyType?: string | null; options?: FilterOptionLite[] };
+type FilterGroupLite = { id?:string;key?: string; label?: string; labelI18n?:Record<string,string>|null;type?:string; taxonomyType?: string | null; options?: FilterOptionLite[] };
 type SelectOption = { value: string; label: string };
 type SelectOptionGroup = { value: string; label: string; children: SelectOption[] };
 type Step = "basic" | "featured" | "review";
@@ -552,14 +552,14 @@ type PaymentUiState = {
 const CURRENCY_OPTIONS = ["ARS", "USD", "EUR", "BRL", "CLP", "COP", "MXN", "PEN", "UYU", "JPY"];
 type PriceEntry = { currency: string; amount: string };
 type VenueEntry = { country: string; city: string; mapUrl: string };
-type ProviderDetails = { destinationCity:string; activity:string[]; modality:string[]; passportMode:""|"all"|"only"|"except"; providerDescription:string; providerStartYear:string; requirements:string; availability:string; additionalVenues:VenueEntry[] };
-const blankDetails:ProviderDetails={destinationCity:"",activity:[],modality:[],passportMode:"",providerDescription:"",providerStartYear:"",requirements:"",availability:"",additionalVenues:[]};
+type ProviderDetails = { destinationCity:string; activity:string[]; modality:string[]; filterSelections:string[]; passportMode:""|"all"|"only"|"except"; providerDescription:string; providerStartYear:string; requirements:string; availability:string; additionalVenues:VenueEntry[] };
+const blankDetails:ProviderDetails={destinationCity:"",activity:[],modality:[],filterSelections:[],passportMode:"",providerDescription:"",providerStartYear:"",requirements:"",availability:"",additionalVenues:[]};
 function readProviderDetails(value:any, legacy=false):ProviderDetails {
   const arr=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==="string").slice(0,20):[];
   const txt=(v:unknown,max=500)=>typeof v==="string"?v.slice(0,max):"";
   const mode=value?.passportMode??value?.receivingCountriesMode;
   const venues=value?.additionalVenues??(Array.isArray(value?.venues)?value.venues.slice(1):[]);
-  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
+  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),filterSelections:arr(value?.filterSelections),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
 }
 function ProviderTextField({label,value,onChange,maxLength=120,icon:Icon=MapPin}:{label:string;value:string;onChange:(v:string)=>void;maxLength?:number;icon?:typeof MapPin}){
   return <label className="group relative block w-full rounded-2xl bg-white shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)] transition-all hover:-translate-y-0.5 hover:shadow-xl focus-within:ring-2 focus-within:ring-[#00A9C6]/30">
@@ -2001,9 +2001,9 @@ export default function ModalOferente({
     const byId = new Map(categories.map((c) => [c.id, c]));
     return categories
       .filter((c) => c.isPublicVisible !== false && wanted.includes(taxonomyFor(c, byId)))
-      .map((c) => ({ value: c.description, label: c.description }))
+      .map((c) => ({ value: c.description, label: c.descriptionI18n?.[modalLocale] || c.description }))
       .filter((c) => c.value);
-  }, [categories]);
+  }, [categories, modalLocale]);
 
   const categoriaOptionGroups = useMemo<SelectOptionGroup[]>(() => {
     const byId = new Map(categories.map((category) => [category.id, category]));
@@ -2022,14 +2022,14 @@ export default function ModalOferente({
         if (!rootMap.has(rootKey)) {
           rootMap.set(rootKey, {
             value: root.description,
-            label: root.description,
+            label: root.descriptionI18n?.[modalLocale] || root.description,
             children: [],
           });
         }
         if (category.parentId) {
           rootMap.get(rootKey)?.children.push({
             value: category.description,
-            label: category.description,
+            label: category.descriptionI18n?.[modalLocale] || category.description,
           });
         }
       });
@@ -2038,7 +2038,7 @@ export default function ModalOferente({
       ...group,
       children: uniqueOptions(group.children),
     }));
-  }, [categories, resolveCategoryRoot]);
+  }, [categories, resolveCategoryRoot, modalLocale]);
 
   const categoriaOptions = useMemo(
     () => uniqueOptions(
@@ -2059,16 +2059,29 @@ export default function ModalOferente({
     const fromFilters = filterGroups
       .filter((group) => [group.key, group.label, group.taxonomyType].some((value) => wanted.includes(normalize(String(value ?? "")))))
       .flatMap((group) => group.options ?? [])
-      .map((option) => ({ value: String(option.value ?? option.label ?? "").trim(), label: String(option.label ?? option.value ?? "").trim() }))
+      .map((option) => ({ value: String(option.value ?? option.label ?? "").trim(), label: String(option.labelI18n?.[modalLocale] ?? option.label ?? option.value ?? "").trim() }))
       .filter((option) => option.value);
     return uniqueOptions([...fromCategories, ...fromFilters]);
-  }, [byTaxonomy, filterGroups]);
+  }, [byTaxonomy, filterGroups, modalLocale]);
 
   const languageOptions = useMemo(() => optionsByTaxonomy(["idioma", "idiomas", "language", "languages"]), [optionsByTaxonomy]);
   const typeOptions = useMemo(() => optionsByTaxonomy(["tipo", "tipos", "type", "types", "tipo perfil", "tipoperfil", "profile type", "profile_type"]), [optionsByTaxonomy]);
 
   const activityOptions = useMemo(()=>optionsByTaxonomy(["actividad","actividades","activity","activities"]),[optionsByTaxonomy]);
   const modalityOptions = useMemo(()=>optionsByTaxonomy(["modalidad","modalidades","modality","modalities"]),[optionsByTaxonomy]);
+  // Additional public classification blocks use actual category records, not invented
+  // AI labels or internal administrative blocks. Main category remains separate.
+  const manualFilterGroups=useMemo(()=>{
+    const byId=new Map(categories.map(c=>[c.id,c]));
+    const reserved=["actividad","actividades","modalidad","modalidades","idioma","idiomas","tipo","tipos","prestacion","prestaciones","price","precio","category","categories","categoria","categorias","language","languages","activity","activities","modality","modalities","type","types","profile type","profile_type"];
+    return filterGroups.filter(g=>g.id&&g.type!=="range"&&![g.key,g.label,g.taxonomyType].some(v=>reserved.includes(normalize(String(v??""))))).map(g=>{
+      const options=uniqueOptions(categories.filter(c=>{
+        const root=resolveCategoryRoot(c,byId);
+        return c.isPublicVisible!==false&&root.isPublicVisible!==false&&!root.isPrimaryCategory&&(c.blockId||root.blockId)===g.id&&!reserved.includes(taxonomyFor(c,byId));
+      }).map(c=>({value:c.description,label:c.descriptionI18n?.[modalLocale]||c.description})));
+      return {key:String(g.id),label:g.labelI18n?.[modalLocale]||g.label||g.key||"",options};
+    }).filter(g=>g.label&&g.options.length);
+  },[categories,filterGroups,resolveCategoryRoot,modalLocale]);
   const detailCopy=({
     es:{city:"¿En qué ciudad o provincia se ofrece tu propuesta? (si aplica)",activity:"¿A qué actividad te dedicas?",modality:"¿Cómo prestas tus servicios?",passports:"¿Qué pasaportes recibes?",all:"Todos los pasaportes",only:"Solo los países seleccionados",except:"Todos excepto los seleccionados",choose:"Selecciona una opción",passportError:"Indica qué pasaportes recibes y selecciona países si corresponde.",about:"Cuéntanos un poco sobre tu empresa o perfil (opcional)",year:"Año de inicio de actividad (opcional)",requirements:"¿Qué requisitos debe cumplir el viajero? (si aplica)",availability:"¿Cuándo comienza, cuánto dura o cuándo está disponible? (si aplica)",additional:"Sedes adicionales donde se ofrece la propuesta",add:"Añadir sede",remove:"Quitar sede",invalidLink:"Revisa la página web, los enlaces y los mapas. Usa direcciones públicas válidas.",invalidYear:"Revisa el año de inicio de actividad.",invalidVenue:"Completa el país y la ciudad de cada sede adicional."},
     en:{city:"Where is your offer available? City or region (if applicable)",activity:"What is your activity?",modality:"How do you provide your services?",passports:"Which passports do you accept?",all:"All passports",only:"Only selected countries",except:"All except selected countries",choose:"Select an option",passportError:"Confirm passport eligibility and choose countries when needed.",about:"Tell us about your business or profile (optional)",year:"Year established (optional)",requirements:"What requirements must travelers meet? (if applicable)",availability:"When does it start, how long does it last or when is it available? (if applicable)",additional:"Additional locations offering this service",add:"Add location",remove:"Remove location",invalidLink:"Check the website, links and maps. Use valid public addresses.",invalidYear:"Check the year established.",invalidVenue:"Enter a country and city for each additional location."},
@@ -2303,6 +2316,7 @@ export default function ModalOferente({
       category: proposalCategories,
       activity: providerDetails.activity,
       modality: providerDetails.modality,
+      filterSelections: providerDetails.filterSelections,
       languages,
       isOfrezco,
       isIntermediario,
@@ -2762,6 +2776,7 @@ export default function ModalOferente({
     {modalityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.modality} setSelectedValues={v=>updateDetails("modality",v)} options={modalityOptions} placeholder={detailCopy.modality} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
     <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
     {passportEditor}
+    {manualFilterGroups.map(group=>{const values=new Set(group.options.map(o=>o.value));return <MultiOptionSelect key={group.key} selectedValues={providerDetails.filterSelections.filter(v=>values.has(v))} setSelectedValues={v=>updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])].slice(0,20))} options={group.options} placeholder={group.label} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={10}/>;})}
   </div>;
   const featuredContentEditor = <div className="space-y-4">
     <MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
@@ -3193,6 +3208,7 @@ export default function ModalOferente({
           {reviewRow(paperCopy.destination,[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", "))}
           {reviewRow(detailCopy.activity,providerDetails.activity.join(", "))}
           {reviewRow(detailCopy.modality,providerDetails.modality.join(", "))}
+          {manualFilterGroups.map(group=><div key={group.key}>{reviewRow(group.label,providerDetails.filterSelections.filter(v=>group.options.some(o=>o.value===v)).map(v=>group.options.find(o=>o.value===v)?.label||v).join(", "))}</div>)}
           {reviewRow(paperCopy.languages,languages.join(", "))}
           {reviewRow(mt("oferente_pasaportes_label"),providerDetails.passportMode==="all"?detailCopy.all:[providerDetails.passportMode==="except"?detailCopy.except:detailCopy.only,passportCountries.join(", ")].join(": "))}
         </dl>,<>
