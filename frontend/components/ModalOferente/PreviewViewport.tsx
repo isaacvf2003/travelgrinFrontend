@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 type Locale = "es" | "en" | "pt" | "it";
@@ -12,10 +12,11 @@ const labels = {
 } as const;
 
 /** An actual viewport lets the publication components use their normal media queries. */
-export default function PreviewViewport({ children, locale }: { children: ReactNode; locale: Locale }) {
-  const [device, setDevice] = useState<0 | 1 | 2>(0);
+export default function PreviewViewport({ children, locale, initialDevice }: { children: ReactNode; locale: Locale; initialDevice?: "desktop"|"tablet"|"mobile" }) {
+  const [device, setDevice] = useState<0 | 1 | 2>(initialDevice==="mobile"?2:initialDevice==="tablet"?1:0);
+  useEffect(()=>{if(initialDevice)setDevice(initialDevice==="mobile"?2:initialDevice==="tablet"?1:0);},[initialDevice]);
   const [body, setBody] = useState<HTMLElement | null>(null);
-  const widths = [1100, 768, 375] as const;
+  const widths = [1280, 768, 390] as const;
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label={labels[locale].join(" / ")}>
       {labels[locale].map((label, index) => <button type="button" key={label} aria-pressed={device === index} onClick={() => setDevice(index as 0 | 1 | 2)} className={`rounded-full border px-4 py-2 text-sm font-semibold ${device === index ? "border-[#0B8FA3] bg-[#EAF9FB] text-[#007D92]" : "border-slate-200 bg-white text-[#273166]"}`}>{label}</button>)}
