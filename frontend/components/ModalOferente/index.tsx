@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
@@ -1105,6 +1105,9 @@ export default function ModalOferente({
   const submittedServiceIdRef = useRef<string | null>(null);
   const [isOpenModalAI, setIsOpenModalAI] = useState(false);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dialogTitleId = useId();
+  const closeDialogLabel = ({ es: "Cerrar formulario", en: "Close form", pt: "Fechar formulário", it: "Chiudi modulo" } as const)[modalLocale];
   const draftLoadedRef = useRef(false);
   const [hasHydratedInitialData, setHasHydratedInitialData] = useState(false);
 
@@ -1264,6 +1267,17 @@ export default function ModalOferente({
   ];
 
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (!mounted) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
+    return () => {
+      if (previous?.isConnected && (document.activeElement === document.body || dialog?.contains(document.activeElement))) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [mounted]);
   useEffect(() => {
     if (!initialEmail) return;
     setEmail(initialEmail);
@@ -3423,9 +3437,31 @@ export default function ModalOferente({
       <div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked && paymentUi.status !== "success" ? undefined : onClose} />
       <div className="fixed inset-0 flex items-start justify-center p-3 pt-2 sm:p-4 sm:pt-6" style={{ zIndex: 410, pointerEvents: "none" }}>
         <div
-          className="relative flex max-h-[94dvh] w-full max-w-[48rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl"
+          ref={dialogRef}
+          role="dialog"
+          aria-modal={!isOpenModalAI}
+          aria-labelledby={dialogTitleId}
+          tabIndex={-1}
+          className="relative flex max-h-[94dvh] w-full max-w-[48rem] flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl outline-none"
           style={{ pointerEvents: "auto", zIndex: 1000000, isolation: "isolate" }}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={(event) => {
+            if (isOpenModalAI || event.defaultPrevented) return;
+            const dialog = event.currentTarget;
+            if (!dialog.contains(event.target as Node)) return;
+            if (event.key === "Escape" && !formLocked && !(event.target instanceof Element && event.target.closest('[aria-expanded="true"]'))) {
+              event.preventDefault();
+              onClose();
+              return;
+            }
+            if (event.key !== "Tab") return;
+            const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, summary, [tabindex]:not([tabindex="-1"])')).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (!first || !last) { event.preventDefault(); dialog.focus(); return; }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+          }}
         >
           <div className="flex-shrink-0 px-4 py-3 sm:px-6 border-b border-gray-100 bg-white">
             <div className="flex flex-row items-start justify-between">
@@ -3436,7 +3472,7 @@ export default function ModalOferente({
                     {mt("oferente_volver_atras")}
                   </button>
                 ) : null}
-                <button onClick={onClose} disabled={formLocked && paymentUi.status !== "success"} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" aria-label={closeDialogLabel} onClick={onClose} disabled={formLocked && paymentUi.status !== "success"} className="p-2 hover:bg-gray-100 rounded-full transition-colors duration-200 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50">
                   <svg className="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </div>
@@ -3446,7 +3482,7 @@ export default function ModalOferente({
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-4 sm:p-6 pb-24 sm:pb-24 space-y-5">
             <div className="flex items-center justify-center flex-col text-center">
-              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : t("conecta_con_viajeros")}</h2>
+              <h2 id={dialogTitleId} style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : t("conecta_con_viajeros")}</h2>
               {step !== "review" && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
             </div>
             <PaymentStatusPanel
