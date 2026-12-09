@@ -1967,10 +1967,22 @@ export default function PublicationEditor({
     setPLanguages(languages.join(", "));
     setPCategorySelections(mappedCategories);
     setPSubcategorySelections(mappedSubcategories);
+    // Resolve generic choices to the original filter group, never to the UI question title.
+    const manualValues=normalizeStringArray(extra.filterSelections as string[] | string | undefined);
+    const selectedManualIds=new Set<string>();
+    for(const value of manualValues){
+      const candidates=categories.filter(category=>normalizeComparable(category.description)===normalizeComparable(value));
+      if(candidates.length!==1)continue;
+      const category=candidates[0];
+      const groupId=resolveCategoryBlockId(category);
+      const group=filterGroups.find(group=>group.id===groupId);
+      for(const option of group?.options??[]){if([option.label,option.value].some(text=>normalizeComparable(String(text??""))===normalizeComparable(value)))selectedManualIds.add(option.id);}
+    }
+    setPFilterOptionIds([...selectedManualIds]);
     setPReceivingCountriesMode(normalizedReceivingMode as "all" | "except" | "only");
     setPReceivingCountries(normalizedReceivingMode === "all" ? [] : receivingCountries);
     setPCountry(selected.destinationCountry || String(extra.destinationCountry ?? ""));
-    setPHeadquarterCountry(selected.headquarterCountry || String(extra.headquarterCountry ?? "") || selected.destinationCountry || "");
+    setPHeadquarterCountry(selected.headquarterCountry || String(extra.headquarterCountry ?? "") || "");
     setPHeadquarterMapUrl(String(extra.headquarterMapUrl ?? ""));
     setPHeadquarterCity(String(extra.headquarterCity ?? extraVenues[0]?.city ?? ""));
     setPHeadquarterExtras(
@@ -1991,7 +2003,7 @@ export default function PublicationEditor({
       if (!linkByKey.has(key)) linkByKey.set(key, entry);
     });
     setPSocialLinksDetailed(Array.from(linkByKey.values()));
-    const primaryPrice = selected.price || String(extra.price ?? "") || String(priceByCurrency[0]?.amount ?? "");
+    const primaryPrice = extra.priceNegotiable===true ? "Precio a convenir" : selected.price || String(extra.price ?? "") || String(priceByCurrency[0]?.amount ?? "");
     const primaryCurrency = String(selected.currency || extra.currency || priceByCurrency[0]?.currency || "").trim();
     setPPrice(primaryPrice);
     if (primaryCurrency) setPCurrency(primaryCurrency);
