@@ -3451,6 +3451,14 @@ export default function ModalOferente({
     </section>
   );
   const reviewText = (key: "description" | "included" | "notIncluded",label: string,value: string,setValue:(value:string)=>void) => reviewSection(key,label,reviewValue(value),<textarea aria-label={label} value={value} onChange={event=>setValue(event.target.value)} maxLength={500} rows={4} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 resize-y" />);
+  const featuredContentEditor = (
+    <div className="space-y-4">
+      <MaterialTextarea isContanos labelAbove value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+      <ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>
+      <MaterialTextarea isContanos labelAbove value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+      <MaterialTextarea isContanos labelAbove value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+    </div>
+  );
   const reviewStep = (
     <>
       <p className="text-center text-sm text-slate-600">{reviewCopy.intro}</p>
