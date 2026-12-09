@@ -34,6 +34,7 @@ const navItems: Array<{
   { label: "Publicaciones", icon: FileText, section: "publicaciones" },
   { label: "C\u00f3mo funciona", icon: FileText, section: "como-funciona" },
   { label: "Feedback", icon: MessageSquareMore, section: "feedback" },
+  { label: "Formulario del oferente", icon: FileText, section: "configuracion" },
 ];
 
 export default function AdminControlLayoutModular({
