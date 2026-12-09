@@ -32,6 +32,7 @@ import {
   normalizeVisibleText,
   parseRefundSnapshot,
   parseTravelServiceExtra,
+  providerSubmissionDetailRows,
   paymentConfirmedForRefund,
   paymentStatusClasses,
   paymentStatusLabel,
@@ -609,6 +610,7 @@ export default function UsersSection() {
 
   // --- Detail modals derived data ---
   const detailExtra = detailTravelService ? parseTravelServiceExtra(detailTravelService) : null;
+  const submissionRows=providerSubmissionDetailRows(detailExtra);
   const isDetailDemandante = String(detailTravelService?.taxonomyType ?? "").toLowerCase() === "demandante";
   const detailSourcePublicationId = String(detailExtra?.sourcePublicationId ?? "").trim();
   const originalPubSummary = detailTravelService && detailSourcePublicationId
@@ -1241,9 +1243,7 @@ export default function UsersSection() {
                   </div>
                   <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
                     Precio:{" "}
-                    {detailExtra?.price
-                      ? `${detailExtra.currency} ${detailExtra.price} / ${detailExtra.pricePeriod === "person" ? "Persona" : "Mes"}${detailExtra?.priceNegotiable ? " (Negociable)" : ""}`
-                      : "Gratis / No especificado"}
+                    {detailExtra?.priceNegotiable===true?"A convenir":detailExtra?.price?`${String(detailExtra.currency??"")} ${String(detailExtra.price)}${detailExtra.pricePeriod?" / "+({month:"Mes",week:"Semana",day:"Día",year:"Año",once:"Pago único",person:"Persona"} as Record<string,string>)[String(detailExtra.pricePeriod)]:""}`:"Sin monto informado"}
                   </div>
                 </div>
 
@@ -1297,6 +1297,8 @@ export default function UsersSection() {
                     </div>
                   </div>
                 </div>
+
+                {!isDetailDemandante&&submissionRows.length>0&&<div className="mt-4 rounded-xl border border-cyan-100 bg-white p-3"><h3 className="mb-3 text-sm font-semibold text-[#273166]">Respuestas y detalles de la oferta</h3><dl className="grid gap-3 sm:grid-cols-2">{submissionRows.map((row,index)=><div key={index} className="min-w-0 rounded-lg bg-slate-50 p-2.5"><dt className="text-xs font-semibold text-slate-600">{row.label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{row.value}</dd></div>)}</dl></div>}
 
                 {/* Contact & Links */}
                 <div className="mt-4 grid gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 text-xs sm:grid-cols-2">
