@@ -2368,7 +2368,7 @@ export default function ModalOferente({
       providerLogo: isPaidPlan?providerLogo:"",
       providerLogoAsset: isPaidPlan?providerLogoAsset:null,
       included: [providerDetails.prestaciones.join(", "),isPaidPlan?included:""].filter(Boolean).join("\n").slice(0,500),
-      notIncluded: [providerDetails.excludedPrestaciones.join(", "),isPaidPlan?notIncluded:""].filter(Boolean).join("\n").slice(0,500),
+      notIncluded: [providerDetails.excludedPrestaciones.join(", "),notIncluded].filter(Boolean).join("\n").slice(0,500),
       socialLinks: isPaidPlan?socialLinks:[],
       socialLinksDetailed: isPaidPlan?socialLinksDetailed:[],
       price: primaryPrice.amount,
@@ -2818,13 +2818,13 @@ export default function ModalOferente({
   const genericQuestion=(group:typeof manualFilterGroups[number])=>{
     const values=new Set(group.options.map(o=>o.value));
     const selected=providerDetails.filterSelections.filter(v=>values.has(v));
-    return questionCard(group.key,group.label,group.options,selected,v=>updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])].slice(0,20)),group.maxSelections);
+    return questionCard(group.key,group.label,group.options,selected,v=>{const next=[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])];if(next.length>20){toast.error(({es:"Máximo 20 filtros generales.",en:"Maximum 20 general filters.",pt:"Máximo de 20 filtros gerais.",it:"Massimo 20 filtri generali."} as const)[modalLocale]);return;}updateDetails("filterSelections",next);},group.maxSelections);
   };
   const specialQuestion=(key:string,fallback:SelectOption[],values:string[],change:(v:string[])=>void)=>{
     const group=questionCatalog.find(q=>q.key===key);
     if(!group)return null;
     const configured=activeFormConfig.questions.some(q=>q.blockId===key);
-    const options=configured||group.options.length?group.options:fallback;
+    const options=configured?group.options:uniqueOptions([...group.options,...fallback]);
     return questionCard(key,group.label,options,values,change,group.maxSelections);
   };
   const includedQuestion=specialQuestion("field-included",[],providerDetails.prestaciones,v=>{
@@ -2859,6 +2859,7 @@ export default function ModalOferente({
     {specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}
     {includedQuestion}
     {excludedQuestion}
+    {canShowIntro&&<MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>}
     {sectionHeading(layoutCopy.filters)}
     {passportEditor}
     {manualFilterGroups.filter(g=>reviewEditingBasic||!canShowIntro||!providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(genericQuestion)}
@@ -2977,6 +2978,7 @@ export default function ModalOferente({
     <>
       {!reviewEditingBasic&&websiteImport("basic")}
       {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
+      {canShowIntro&&!reviewEditingBasic&&<article className="space-y-2 rounded-2xl border border-[#BFEAF3] bg-white p-4 shadow-sm"><p className="text-lg font-bold text-[#273166]">{publicationTitle||mt("oferente_titulo_publicacion")}</p><p className="text-xs text-[#007D92]">{[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")}</p><p className="whitespace-pre-wrap break-words text-sm text-slate-600">{description||t("contanos")}</p>{manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=>{const selected=g.options.filter(o=>providerDetails.filterSelections.includes(o.value));return selected.length?<p key={g.key} className="text-xs text-slate-600"><strong>{g.label}: </strong>{selected.map(o=>o.label).join(" · ")}</p>:null;})}</article>}
       {sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -3372,6 +3374,8 @@ export default function ModalOferente({
           {reviewRow(paperCopy.destination,[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", "))}
           {reviewRow(detailCopy.activity,providerDetails.activity.join(", "))}
           {reviewRow(detailCopy.modality,providerDetails.modality.join(", "))}
+          {reviewRow(includedLabel,providerDetails.prestaciones.join(", "))}
+          {reviewRow(notIncludedLabel,providerDetails.excludedPrestaciones.join(", "))}
           {manualFilterGroups.map(group=><div key={group.key}>{reviewRow(group.label,providerDetails.filterSelections.filter(v=>group.options.some(o=>o.value===v)).map(v=>group.options.find(o=>o.value===v)?.label||v).join(", "))}</div>)}
           {reviewRow(paperCopy.languages,languages.join(", "))}
           {reviewRow(mt("oferente_pasaportes_label"),providerDetails.passportMode==="all"?detailCopy.all:[providerDetails.passportMode==="except"?detailCopy.except:detailCopy.only,passportCountries.join(", ")].join(": "))}
