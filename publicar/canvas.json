@@ -9,6 +9,16 @@
       "title": "Publicar en Travelgrin v3.1 (08/12)",
       "is_interactive": true,
       "radius": 28
+    },
+    {
+      "file": "Desktop.dc.html",
+      "x": 920,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "Publicar en Travelgrin v3.1 – versión PC",
+      "is_interactive": true,
+      "radius": 12
     }
   ],
   "annotations": [
