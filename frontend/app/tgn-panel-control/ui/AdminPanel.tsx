@@ -6729,6 +6729,8 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       conditionalAnswers: extra.conditionalAnswers ?? {},
       conditionalDetails: extra.conditionalDetails ?? [],
       startDate: String(extra.startDate ?? ""),
+      keyCountries: extra.keyCountries ?? [],
+      travelOrientation: String(extra.travelOrientation ?? ""),
       ...prev,
       imageAssets,
       providerLogoAsset,
@@ -6880,7 +6882,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     }
     const conditionalText = (Array.isArray(extra.conditionalDetails)?extra.conditionalDetails:[]).map((entry:any)=>[String(entry?.label??entry?.category??"").trim(),String(entry?.value??"").trim()]).filter(([label,value]:string[])=>label&&value).map(([label,value]:string[])=>label+": "+value).join("\n");
     const startText=String(extra.startDate??"").trim();
-    for(const [title,body] of [["Requisitos",String(extra.requirements??"").trim()],["Disponibilidad",String(extra.availability??"").trim()],["Fecha de inicio",startText],["Datos adicionales de la oferta",conditionalText]]){
+    for(const [title,body] of [["Requisitos",String(extra.requirements??"").trim()],["Disponibilidad",String(extra.availability??"").trim()],["Fecha de inicio",startText],["Datos adicionales de la oferta",conditionalText],["Orientación para tu viaje",String(extra.travelOrientation??"").trim()]]){
       if(body&&!newExtraDescriptions.some(entry=>entry.title===title))newExtraDescriptions.push({title,body,titleI18n:{es:title},bodyI18n:{es:body},lang:"es",visibleInCard:false});
     }
     setPExtraDescriptions(newExtraDescriptions);
