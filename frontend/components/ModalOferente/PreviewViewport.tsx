@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 type Locale = "es" | "en" | "pt" | "it";
@@ -17,19 +17,32 @@ export default function PreviewViewport({ children, locale, initialDevice }: { c
   useEffect(()=>{if(initialDevice)setDevice(initialDevice==="mobile"?2:initialDevice==="tablet"?1:0);},[initialDevice]);
   const [body, setBody] = useState<HTMLElement | null>(null);
   const widths = [1280, 768, 390] as const;
+  const frameContainer = useRef<HTMLDivElement>(null);
+  const [availableWidth, setAvailableWidth] = useState(0);
+  useEffect(()=>{
+    const element=frameContainer.current;
+    if(!element)return;
+    const measure=()=>setAvailableWidth(element.clientWidth);
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[]);
+  const scale=availableWidth>0?Math.min(1,availableWidth/widths[device]):1;
+  const frameHeight=Math.min(1600,Math.max(580,520/scale));
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-2" role="group" aria-label={labels[locale].join(" / ")}>
       {labels[locale].map((label, index) => <button type="button" key={label} aria-pressed={device === index} onClick={() => setDevice(index as 0 | 1 | 2)} className={`rounded-full border px-4 py-2 text-sm font-semibold ${device === index ? "border-[#0B8FA3] bg-[#EAF9FB] text-[#007D92]" : "border-slate-200 bg-white text-[#273166]"}`}>{label}</button>)}
     </div>
-    <div className="overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-2">
-      <iframe title={labels[locale][device]} className="mx-auto block rounded-xl border-0 bg-white" style={{ width: widths[device], height: 760, maxWidth: "none" }} srcDoc="<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'></head><body></body></html>" onLoad={event => {
+    <div className="rounded-2xl border border-slate-200 bg-slate-100 p-2"><div ref={frameContainer} className="w-full min-w-0 overflow-hidden"><div className="relative mx-auto overflow-hidden rounded-xl" style={{width:widths[device]*scale,height:frameHeight*scale}}>
+      <iframe title={labels[locale][device]} className="absolute left-0 top-0 block border-0 bg-white" style={{ width: widths[device], height: frameHeight, maxWidth: "none", transform: `scale(${scale})`, transformOrigin:"top left" }} srcDoc="<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'></head><body></body></html>" onLoad={event => {
         const doc = event.currentTarget.contentDocument;
         if (!doc) return;
         document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => doc.head.appendChild(node.cloneNode(true)));
         doc.body.className = "bg-[#f6f8fa] text-slate-900";
         setBody(doc.body);
       }}/>
-    </div>
+    </div></div></div>
     {body && createPortal(children, body)}
   </div>;
 }
