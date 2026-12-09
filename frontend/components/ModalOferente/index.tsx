@@ -20,6 +20,7 @@ import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import ProviderClassificationAssistant, { type ClassificationSuggestion } from "./ProviderClassificationAssistant";
+import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGallery";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
 type Props = {
@@ -576,6 +577,10 @@ type ContactKind = "web" | "email" | "youtube" | "instagram" | "facebook" | "wha
 type ContactEntry = { kind: ContactKind; url: string; label: string };
 type ProviderFormDraft = {
   version: number;
+  sourceMode?: "web"|"manual";
+  manualContactKind?: "whatsapp"|"instagram"|"facebook"|"web";
+  manualContact?:string;
+  basicPhase?: "questions"|"confirm";
   updatedAt: number;
   step: Step;
   reviewEditingBasic?: boolean;
@@ -1100,6 +1105,9 @@ export default function ModalOferente({
   const [basicPhase,setBasicPhase]=useState<"questions"|"confirm">("questions");
   const [freeSubmissionComplete,setFreeSubmissionComplete]=useState(false);
   const [sourceMode,setSourceMode] = useState<"web"|"manual">("web");
+  const [manualContactKind,setManualContactKind]=useState<"whatsapp"|"instagram"|"facebook"|"web">("whatsapp");
+  const [manualContact,setManualContact]=useState("");
+  const [expandedQuestions,setExpandedQuestions]=useState<string[]>([]);
   const [formConfig,setFormConfig] = useState<ProviderFormConfig>(emptyFormConfig);
   const isPreview = Boolean(preview);
   const previewStage = preview?.stage;
@@ -1426,6 +1434,10 @@ export default function ModalOferente({
       const parsed = JSON.parse(stored) as Partial<ProviderFormDraft> | null;
       if (!parsed || parsed.version !== PROVIDER_DRAFT_VERSION) return;
       if(parsed.publicationTitle||parsed.website||parsed.description||parsed.step!=="basic")setShowIntro(false);
+      setSourceMode(parsed.sourceMode==="manual"?"manual":"web");
+      if(parsed.manualContactKind&&["whatsapp","instagram","facebook","web"].includes(parsed.manualContactKind))setManualContactKind(parsed.manualContactKind);
+      setManualContact(String(parsed.manualContact??""));
+      setBasicPhase(parsed.basicPhase==="confirm"?"confirm":"questions");
       setStep(parsed.step === "review" && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly") ? "review" : parsed.step === "featured" ? "featured" : "basic");
       setReviewEditingBasic(parsed.step === "basic" && parsed.reviewEditingBasic === true && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly"));
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
@@ -1483,6 +1495,7 @@ export default function ModalOferente({
     if (publicationChangeMode || requestKind === "edit_publication" || sourcePublicationId.trim()) return;
     const draft: ProviderFormDraft = {
       version: PROVIDER_DRAFT_VERSION,
+      sourceMode,manualContactKind,manualContact,basicPhase,
       updatedAt: Date.now(),
       step,
       reviewEditingBasic,
@@ -1525,6 +1538,7 @@ export default function ModalOferente({
   }, [
     acceptedTerms,
     freeSubmissionComplete,
+    sourceMode,manualContactKind,manualContact,basicPhase,
     contactLinks,
     description,
     destinationAvailabilityCountries,
@@ -2114,6 +2128,9 @@ export default function ModalOferente({
     pt:{city:"Em qual cidade ou região sua proposta está disponível? (se aplicável)",activity:"Qual é sua atividade?",modality:"Como você presta seus serviços?",passports:"Quais passaportes você aceita?",all:"Todos os passaportes",only:"Apenas os países selecionados",except:"Todos exceto os selecionados",choose:"Selecione uma opção",passportError:"Confirme os passaportes aceitos e selecione os países quando necessário.",about:"Conte um pouco sobre sua empresa ou perfil (opcional)",year:"Ano de início da atividade (opcional)",requirements:"Quais requisitos o viajante deve cumprir? (se aplicável)",availability:"Quando começa, quanto dura ou quando está disponível? (se aplicável)",additional:"Sedes adicionais do ofertante",add:"Adicionar local",remove:"Remover local",invalidLink:"Verifique o site, os links e os mapas. Use endereços públicos válidos.",invalidYear:"Verifique o ano de início.",invalidVenue:"Informe o país e a cidade de cada local adicional."},
     it:{city:"In quale città o regione è disponibile la proposta? (se applicabile)",activity:"Qual è la tua attività?",modality:"Come offri i tuoi servizi?",passports:"Quali passaporti accetti?",all:"Tutti i passaporti",only:"Solo i paesi selezionati",except:"Tutti tranne i paesi selezionati",choose:"Seleziona un’opzione",passportError:"Conferma i passaporti accettati e seleziona i paesi se necessario.",about:"Raccontaci della tua azienda o del tuo profilo (facoltativo)",year:"Anno di inizio attività (facoltativo)",requirements:"Quali requisiti deve soddisfare il viaggiatore? (se applicabile)",availability:"Quando inizia, quanto dura o quando è disponibile? (se applicabile)",additional:"Sedi aggiuntive dell’offerente",add:"Aggiungi sede",remove:"Rimuovi sede",invalidLink:"Controlla sito, link e mappe. Usa indirizzi pubblici validi.",invalidYear:"Controlla l’anno di inizio attività.",invalidVenue:"Indica il paese e la città di ogni sede aggiuntiva."}
   } as const)[modalLocale];
+  const manualFlow=canShowIntro&&sourceMode==="manual";
+  const manualContactUrl=()=>{const value=normalizeProviderLink(manualContact,manualContactKind);if(!value)return "";if(manualContactKind==="whatsapp"&&/^\+?\d+$/.test(value))return "https://wa.me/"+value.replace(/^\+/,"");try{const host=new URL(value).hostname;const valid=manualContactKind==="whatsapp"?["wa.me","api.whatsapp.com","www.whatsapp.com","whatsapp.com"].includes(host):manualContactKind==="instagram"?["instagram.com","www.instagram.com"].includes(host):manualContactKind==="facebook"?["facebook.com","www.facebook.com","m.facebook.com","fb.me"].includes(host):true;return valid?value:"";}catch{return "";}};
+  const formCopy=({es:{name:"Nombre de tu empresa, organización o perfil",contact:"Contacto público para validar tu oferta",invalid:"Completa el nombre, la descripción y un contacto público válido.",photo:"Sube una foto de la oferta (obligatoria sin web)",photos:"Foto principal de la oferta",logo:"Logo de tu organización (opcional)",change:"Cambiar",empty:"Sin confirmar",organization:"Tu organización",preview:"Vista previa de la publicación",desc:"Descripción de esta oportunidad",connect:"Conectar",site:"Página oficial o contacto público",missingPhoto:"Agrega una foto antes de enviar una publicación sin web.",note:"Esta es una vista previa; el equipo revisará la solicitud antes de publicarla."},en:{name:"Business, organization or profile name",contact:"Public contact to validate your offer",invalid:"Enter a name, description and valid public contact.",photo:"Upload an offer photo (required without a website)",photos:"Main offer photo",logo:"Organization logo (optional)",change:"Change",empty:"Not confirmed",organization:"Your organization",preview:"Publication preview",desc:"Opportunity description",connect:"Connect",site:"Official page or public contact",missingPhoto:"Add a photo before submitting an offer without a website.",note:"This is a preview; the team reviews the request before publishing."},pt:{name:"Nome da empresa, organização ou perfil",contact:"Contato público para validar sua oferta",invalid:"Preencha nome, descrição e um contato público válido.",photo:"Envie uma foto da oferta (obrigatória sem site)",photos:"Foto principal da oferta",logo:"Logo da organização (opcional)",change:"Alterar",empty:"Não confirmado",organization:"Sua organização",preview:"Prévia da publicação",desc:"Descrição da oportunidade",connect:"Conectar",site:"Página oficial ou contato público",missingPhoto:"Adicione uma foto antes de enviar uma oferta sem site.",note:"Esta é uma prévia; a equipe revisará a solicitação."},it:{name:"Nome dell’azienda, organizzazione o profilo",contact:"Contatto pubblico per verificare l’offerta",invalid:"Inserisci nome, descrizione e un contatto pubblico valido.",photo:"Carica una foto dell’offerta (obbligatoria senza sito)",photos:"Foto principale dell’offerta",logo:"Logo dell’organizzazione (facoltativo)",change:"Modifica",empty:"Non confermato",organization:"La tua organizzazione",preview:"Anteprima della pubblicazione",desc:"Descrizione dell’opportunità",connect:"Contatta",site:"Pagina ufficiale o contatto pubblico",missingPhoto:"Aggiungi una foto prima di inviare un’offerta senza sito.",note:"Questa è un’anteprima; la richiesta sarà verificata."}} as const)[modalLocale];
   const validateBasic = () => {
     if (!effectiveCountry) {
       setIsOpenModal?.(true);
@@ -2172,12 +2189,13 @@ export default function ModalOferente({
       return false;
     }
     if (!providerDetails.passportMode || (providerDetails.passportMode!=="all"&&!passportCountries.length)) {toast.error(detailCopy.passportError);return false;}
-    if (!website.trim()) {
-      toast.error(mt("oferente_toast_web"));
-      return false;
+    if (manualFlow) {
+      if(!manualContactUrl()){toast.error(formCopy.invalid);return false;}
+      if(!serviceImages.length){toast.error(formCopy.missingPhoto);return false;}
+    } else {
+      if (!website.trim()) {toast.error(mt("oferente_toast_web"));return false;}
+      if (!normalizeProviderLink(website)) {toast.error(detailCopy.invalidLink);return false;}
     }
-
-    if (!normalizeProviderLink(website)) {toast.error(detailCopy.invalidLink);return false;}
     if (!acceptedTerms) {
       setIsEmptyTerms(true);
       toast.error(mt("oferente_toast_terminos"));
@@ -2365,11 +2383,12 @@ export default function ModalOferente({
       requirements: isPaidPlan?providerDetails.requirements:"",
       availability: providerDetails.availability,
       contanos: description.slice(0, 500),
-      website: normalizeProviderLink(website)||"",
-      images: isPaidPlan?serviceImages:[],
-      imageAssets: isPaidPlan?serviceImageAssets:[],
-      providerLogo: isPaidPlan?providerLogo:"",
-      providerLogoAsset: isPaidPlan?providerLogoAsset:null,
+      sourceMode: manualFlow?"manual":"web",
+      website: manualFlow?manualContactUrl():normalizeProviderLink(website)||"",
+      images: isPaidPlan?serviceImages:serviceImages.slice(0,1),
+      imageAssets: isPaidPlan?serviceImageAssets:serviceImageAssets.slice(0,1),
+      providerLogo,
+      providerLogoAsset,
       included: [providerDetails.prestaciones.join(", "),isPaidPlan?included:""].filter(Boolean).join("\n").slice(0,500),
       notIncluded: [providerDetails.excludedPrestaciones.join(", "),notIncluded].filter(Boolean).join("\n").slice(0,500),
       socialLinks: isPaidPlan?socialLinks:[],
@@ -2731,10 +2750,10 @@ export default function ModalOferente({
     } finally { mediaUploadLock.current = false; setMediaUploading(false); }
   };
 
-  const handleServiceImagesUpload = async (files: FileList | null) => {
+  const handleServiceImagesUpload = async (files: FileList | null, limit=5) => {
     if(isPreview){toast("Vista previa: las imágenes no se suben.");return;}
     if (!files?.length || mediaUploadLock.current) return;
-    const remaining = Math.max(0, 5 - serviceImages.length);
+    const remaining = Math.max(0, limit - serviceImages.length);
     const fileList = Array.from(files);
     if (!remaining || fileList.length > remaining) {
       toast.error(mt("oferente_toast_imagen_limite").replace("{remaining}", String(remaining)));
@@ -2811,11 +2830,11 @@ export default function ModalOferente({
   const previewConfigButton=(key:string)=>preview?.onConfigure?<button type="button" onClick={()=>preview.onConfigure?.(key)} className="rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1 text-xs font-semibold text-[#007D92]">⚙ Configurar pregunta</button>:null;
   const questionCard=(key:string,label:string,options:SelectOption[],values:string[],change:(v:string[])=>void,maxSelections:number)=>(
     <section key={key} className="space-y-3 rounded-2xl border border-[#0B8FA3]/15 bg-white p-4 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.30)]">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold text-[#273166]"><Tag className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>{label}</h3>{previewConfigButton(key)}</div>
-      <div className="flex flex-wrap gap-2">{options.map(option=>{
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold text-[#273166]"><Tag className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>{label}</h3>{previewConfigButton(key)}{canShowIntro&&basicPhase==="confirm"&&!reviewEditingBasic&&key!=="field-excluded"&&<button type="button" aria-expanded={expandedQuestions.includes(key)} onClick={()=>setExpandedQuestions(prev=>prev.includes(key)?prev.filter(k=>k!==key):[...prev,key])} className="rounded-lg bg-[#EAF9FB] px-3 py-2 text-xs font-semibold text-[#007D92]">{formCopy.change}</button>}</div>
+      {canShowIntro&&basicPhase==="confirm"&&!reviewEditingBasic&&key!=="field-excluded"&&!expandedQuestions.includes(key)?<p className="text-sm text-slate-600">{options.filter(o=>values.includes(o.value)).map(o=>o.label).join(" · ")||formCopy.empty}</p>:<div className="flex flex-wrap gap-2">{options.map(option=>{
         const selected=values.includes(option.value);
         return <button key={option.value} type="button" aria-pressed={selected} disabled={formLocked} onClick={()=>{if(selected)change(values.filter(v=>v!==option.value));else if(maxSelections===1)change([option.value]);else if(values.length<maxSelections)change([...values,option.value]);}} className={`rounded-full border px-3 py-2 text-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30 ${selected?"border-[#0B8FA3] bg-[#E3F5F3] font-semibold text-[#0E5E58]":"border-slate-200 bg-white text-[#273166]"}`}>{option.label}</button>;
-      })}</div>
+      })}</div>}
       {!options.length&&<p className="text-xs text-slate-500">{mt("oferente_sin_opciones")}</p>}
     </section>);
   const genericQuestion=(group:typeof manualFilterGroups[number])=>{
@@ -2864,7 +2883,7 @@ export default function ModalOferente({
     {excludedQuestion}
     {canShowIntro&&<MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>}
     {sectionHeading(layoutCopy.filters)}
-    {passportEditor}
+    {(!canShowIntro||reviewEditingBasic)&&passportEditor}
     {manualFilterGroups.filter(g=>reviewEditingBasic||!canShowIntro||!providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(genericQuestion)}
   </div>;
   const featuredContentEditor = <div className="space-y-4">
@@ -2926,11 +2945,12 @@ export default function ModalOferente({
   const websiteImport = (importStep:"basic"|"featured") => <ProviderWebsiteImport key={importStep} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked)setWebsite(value);}}/>;
   const introCopy=({es:{title:"Publica tu oferta en pocos minutos",sub:"Empieza con tu web o cuéntanos qué ofreces. Podrás revisar y completar todos los datos antes de publicar.",web:"Tengo web",manual:"No tengo web",link:"Enlace de tu oferta",text:"Cuéntanos tu oferta con tus palabras",contact:"Enlace público de tu red social o WhatsApp",next:"Continuar"},en:{title:"Publish your offer in minutes",sub:"Start with your website or describe your offer. You can review and complete every detail before publishing.",web:"I have a website",manual:"I do not have a website",link:"Offer link",text:"Describe your offer in your own words",contact:"Public social media or WhatsApp link",next:"Continue"},pt:{title:"Publique sua oferta em poucos minutos",sub:"Comece pelo seu site ou descreva sua oferta. Revise e complete os dados antes de publicar.",web:"Tenho site",manual:"Não tenho site",link:"Link da oferta",text:"Descreva sua oferta com suas palavras",contact:"Link público de rede social ou WhatsApp",next:"Continuar"},it:{title:"Pubblica la tua offerta in pochi minuti",sub:"Inizia dal sito o descrivi la tua offerta. Puoi rivedere tutti i dati prima di pubblicare.",web:"Ho un sito",manual:"Non ho un sito",link:"Link della tua offerta",text:"Descrivi la tua offerta con parole tue",contact:"Link pubblico social o WhatsApp",next:"Continua"}} as const)[modalLocale];
   const completionCopy=({es:{portal:"¿Ya publicaste? Entra a tu portal",sent:"Tu solicitud fue enviada",review:"Tu publicación gratuita está pendiente de revisión. No se realizó ningún cobro.",finish:"Cerrar",test:"Simulación: no se ha enviado ninguna solicitud.",progress:"Datos completados"},en:{portal:"Already published? Open your portal",sent:"Your request was sent",review:"Your free publication is pending review. No payment was made.",finish:"Close",test:"Simulation: no request was submitted.",progress:"Completed details"},pt:{portal:"Já publicou? Acesse seu portal",sent:"Sua solicitação foi enviada",review:"Sua publicação gratuita está pendente de revisão. Nenhum pagamento foi realizado.",finish:"Fechar",test:"Simulação: nenhuma solicitação foi enviada.",progress:"Dados preenchidos"},it:{portal:"Hai già pubblicato? Apri il tuo portale",sent:"La tua richiesta è stata inviata",review:"La tua pubblicazione gratuita è in attesa di revisione. Non è stato effettuato alcun pagamento.",finish:"Chiudi",test:"Simulazione: nessuna richiesta è stata inviata.",progress:"Dati completati"}} as const)[modalLocale];
-  const completionChecks=[Boolean(publicationTitle.trim()),Boolean(profileName.trim()),Boolean(description.trim()),Boolean(destinationCountry.trim()),proposalCategories.length>0,languages.length>0,Boolean(providerDetails.passportMode),Boolean(normalizeProviderLink(website)),Boolean(email.trim()&&!emailError.length),Boolean(isOfrezco||isIntermediario)];
+  const completionChecks=[Boolean(publicationTitle.trim()),Boolean(profileName.trim()),Boolean(description.trim()),Boolean(destinationCountry.trim()),proposalCategories.length>0,languages.length>0,Boolean(providerDetails.passportMode),Boolean(manualFlow?manualContactUrl():normalizeProviderLink(website)),Boolean(email.trim()&&!emailError.length),Boolean(isOfrezco||isIntermediario)];
   const completedDetails=completionChecks.filter(Boolean).length;
   const portalLink=isPreview?<span className="block text-center text-xs font-semibold text-[#007D92]">{completionCopy.portal}</span>:<Link href="/panel-oferente" className="block text-center text-xs font-semibold text-[#007D92] underline-offset-4 hover:underline">{completionCopy.portal}</Link>;
   const freeSuccessStep=<section role="status" className="space-y-4 rounded-2xl border border-cyan-200 bg-white p-6 text-center shadow-sm"><span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E3F5F3] text-2xl font-bold text-[#0E7C74]">✓</span><h2 className="text-xl font-bold text-[#273166]">{isPreview?completionCopy.test:completionCopy.sent}</h2>{!isPreview&&<p className="text-sm leading-relaxed text-slate-600">{completionCopy.review}</p>}{portalLink}<button type="button" onClick={()=>{if(isPreview){setFreeSubmissionComplete(false);setShowIntro(true);}else onClose();}} className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white hover:shadow-lg">{completionCopy.finish}</button></section>;
-  const introStep=<div className="space-y-5"><div className="text-center"><h2 className="text-2xl font-bold text-[#273166]">{introCopy.title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-600">{introCopy.sub}</p></div><div className="flex flex-wrap gap-2">{(["web","manual"] as const).map(mode=><button key={mode} type="button" aria-pressed={sourceMode===mode} onClick={()=>setSourceMode(mode)} className={`flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40 ${sourceMode===mode?"border-[#0B8FA3] bg-[#EAF9FB] text-[#007D92]":"border-slate-200 bg-white text-[#273166]"}`}>{mode==="web"?<Globe2 className="h-4 w-4"/>:<FileText className="h-4 w-4"/>}{introCopy[mode]}</button>)}</div>{sourceMode==="manual"&&<MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={introCopy.text} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>}<ProviderTextField label={sourceMode==="web"?introCopy.link:introCopy.contact} value={website} onChange={setWebsite} icon={LinkIcon} maxLength={700}/>{sourceMode==="web"&&websiteImport("basic")}<button type="button" onClick={()=>{setShowIntro(false);modalBodyRef.current?.scrollTo({top:0});}} className="w-full rounded-xl bg-[#273166] px-5 py-4 font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/50">{introCopy.next}</button>{portalLink}</div>;
+  const manualContactEditor=<div className="space-y-2"><label className="block text-sm font-semibold text-[#273166]">{formCopy.contact}<select aria-label={formCopy.contact} value={manualContactKind} onChange={e=>{setManualContactKind(e.target.value as typeof manualContactKind);setManualContact("");}} className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm focus:ring-2 focus:ring-[#00A9C6]/30"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="web">{formCopy.site}</option></select></label><ProviderTextField label={manualContactKind==="whatsapp"?"+54 9 … / https://wa.me/…":introCopy.contact} value={manualContact} onChange={setManualContact} icon={LinkIcon} maxLength={700}/></div>;
+  const introStep=<div className="space-y-5"><div className="text-center"><h2 className="text-2xl font-bold text-[#273166]">{introCopy.title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-600">{introCopy.sub}</p></div><div className="flex flex-wrap gap-2">{(["web","manual"] as const).map(mode=><button key={mode} type="button" aria-pressed={sourceMode===mode} onClick={()=>setSourceMode(mode)} className={`flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40 ${sourceMode===mode?"border-[#0B8FA3] bg-[#EAF9FB] text-[#007D92]":"border-slate-200 bg-white text-[#273166]"}`}>{mode==="web"?<Globe2 className="h-4 w-4"/>:<FileText className="h-4 w-4"/>}{introCopy[mode]}</button>)}</div>{sourceMode==="manual"?<><ProviderTextField label={formCopy.name} value={profileName} onChange={setProfileName} icon={UserRound} maxLength={120}/><MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={introCopy.text} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>{manualContactEditor}</>:<ProviderTextField label={introCopy.link} value={website} onChange={setWebsite} icon={LinkIcon} maxLength={700}/>}{sourceMode==="web"&&websiteImport("basic")}<button type="button" onClick={()=>{if(!isPreview&&sourceMode==="manual"&&(!profileName.trim()||!description.trim()||!manualContactUrl())){toast.error(formCopy.invalid);return;}setShowIntro(false);modalBodyRef.current?.scrollTo({top:0});}} className="w-full rounded-xl bg-[#273166] px-5 py-4 font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/50">{introCopy.next}</button>{portalLink}</div>;
   const questionsCopy=({es:{title:"5 preguntas sobre tu oferta",category:"¿Qué viene a hacer la persona que viaja?",next:"Armar mi publicación",confirm:"Así se verá tu publicación",back:"Volver a las preguntas",filters:"Así te van a encontrar"},en:{title:"5 questions about your offer",category:"What does the traveler come to do?",next:"Build my publication",confirm:"This is how your publication will look",back:"Back to the questions",filters:"How travelers will find you"},pt:{title:"5 perguntas sobre sua oferta",category:"O que a pessoa vem fazer?",next:"Montar minha publicação",confirm:"Assim ficará sua publicação",back:"Voltar às perguntas",filters:"Como vão encontrar você"},it:{title:"5 domande sulla tua offerta",category:"Cosa viene a fare il viaggiatore?",next:"Crea la mia pubblicazione",confirm:"Ecco come apparirà la tua pubblicazione",back:"Torna alle domande",filters:"Come ti troveranno"}} as const)[modalLocale];
   const offerPriceEditor=<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -2978,15 +2998,17 @@ export default function ModalOferente({
         </div>
         <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
       </div></section>
-    {manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=><div key={g.key} className="space-y-2">{genericQuestion(g)}{g.key==="field-cost"&&offerPriceEditor}{g.key==="field-start"&&<ProviderTextField label={detailCopy.availability} value={providerDetails.availability} onChange={v=>updateDetails("availability",v)} maxLength={500} icon={FileText}/>}</div>)}
+    {manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=><div key={g.key} className="space-y-2">{g.key==="field-foreigners"?<>{passportEditor}{(g.options.length>0||preview?.onConfigure)&&genericQuestion(g)}</>:genericQuestion(g)}{g.key==="field-cost"&&offerPriceEditor}{g.key==="field-start"&&<ProviderTextField label={detailCopy.availability} value={providerDetails.availability} onChange={v=>updateDetails("availability",v)} maxLength={500} icon={FileText}/>}</div>)}
     <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")}/>
     <button type="button" className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white transition hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40" onClick={()=>{setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}}>{questionsCopy.next}</button>
   </div>;
+  const basicMediaEditor=<div className="space-y-3 rounded-2xl border border-[#BFEAF3] bg-white p-4"><label className="block text-sm font-semibold text-[#273166]">{manualFlow?formCopy.photo:formCopy.photos}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleServiceImagesUpload(e.target.files,1);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{serviceImages.length>0&&<button type="button" onClick={()=>{setServiceImages([]);setServiceImageAssets([]);setServiceImageNames([]);}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}<label className="block text-sm font-semibold text-[#273166]">{formCopy.logo}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleProviderLogoUpload(e.target.files?.[0]??null);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{providerLogo&&<button type="button" onClick={()=>{setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}</div>;
+  const publicationPreview=<section className="space-y-3"><p className="text-xs text-slate-500">{formCopy.note}</p><div className="rounded-3xl border border-gray-200 bg-white p-3">{serviceImages.length?<PublicationGallery images={serviceImages} title={publicationTitle||profileName}/>:<div className="grid aspect-[16/7] place-items-center rounded-2xl bg-[#E3F5F3] p-4 text-center text-sm font-medium text-[#007D92]"><ImagePlus className="h-7 w-7"/>{manualFlow?formCopy.photo:formCopy.photos}</div>}</div><div className="rounded-3xl border border-gray-200 bg-white p-4"><div className="mb-3 flex items-center gap-2">{providerLogo&&<img src={providerLogo} alt={profileName} referrerPolicy="no-referrer" className="h-10 w-10 rounded-full border object-contain"/>}<span className="text-sm font-semibold text-slate-800">{profileName||formCopy.name}</span></div><h3 className="text-xl font-bold leading-tight text-[#008CA3]">{publicationTitle||mt("oferente_titulo_publicacion")}</h3><div className="mt-2 flex flex-wrap gap-1.5">{[...languages,...[providerDetails.destinationCity,destinationCountry].filter(Boolean),...providerDetails.filterSelections.slice(0,6)].map((v,i)=><span key={i} className="rounded-full border border-cyan-100 bg-cyan-50 px-2 py-1 text-xs text-[#007D92]">{v}</span>)}</div><p className="mt-3 text-sm font-bold text-[#008CA3]">{priceNegotiable?({es:"A convenir",en:"On request",pt:"A combinar",it:"Su richiesta"} as const)[modalLocale]:priceEntries.filter(p=>p.amount.trim()).map(p=>p.currency+" "+p.amount).join(" · ")}</p></div><div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="mb-2 font-bold text-[#008CA3]">{formCopy.desc}</h3><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{description||formCopy.empty}</p>{[["",providerDetails.requirements],[includedLabel,[...providerDetails.prestaciones,included].filter(Boolean).join(", ")],[notIncludedLabel,[...providerDetails.excludedPrestaciones,notIncluded].filter(Boolean).join(", ")]].filter(([,value])=>value).map(([label,value],i)=><p key={i} className="mt-3 text-sm text-slate-700"><strong>{label&&label+": "}</strong>{value}</p>)}</div><div className="rounded-2xl bg-gradient-to-r from-[#0FA8AE] to-[#19549D] p-3 text-white"><h3 className="font-bold">{formCopy.connect}</h3><div className="mt-2 rounded-xl bg-white p-2 text-center text-sm font-semibold text-[#19549D]">{formCopy.site}</div></div></section>;
   const basicStep = (
     <>
-      {!reviewEditingBasic&&websiteImport("basic")}
+      {!reviewEditingBasic&&!manualFlow&&websiteImport("basic")}
       {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
-      {canShowIntro&&!reviewEditingBasic&&<article className="space-y-2 rounded-2xl border border-[#BFEAF3] bg-white p-4 shadow-sm"><p className="text-lg font-bold text-[#273166]">{publicationTitle||mt("oferente_titulo_publicacion")}</p><p className="text-xs text-[#007D92]">{[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")}</p><p className="whitespace-pre-wrap break-words text-sm text-slate-600">{description||t("contanos")}</p>{manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=>{const selected=g.options.filter(o=>providerDetails.filterSelections.includes(o.value));return selected.length?<p key={g.key} className="text-xs text-slate-600"><strong>{g.label}: </strong>{selected.map(o=>o.label).join(" · ")}</p>:null;})}</article>}
+      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}{basicMediaEditor}</>}
       {sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -3063,7 +3085,7 @@ export default function ModalOferente({
       {sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
         <MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-        <MaterialTextarea value={website} setValue={setWebsite} placeholder={"* " + t("web")} isWeb textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        {manualFlow?manualContactEditor:<MaterialTextarea value={website} setValue={setWebsite} placeholder={"* " + t("web")} isWeb textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
       </div>
 
       <div>
@@ -3193,7 +3215,7 @@ export default function ModalOferente({
         {mt("oferente_destacado_intro")}
       </div>
 
-      {websiteImport("featured")}
+      {!manualFlow&&websiteImport("featured")}
       {featureCard(layoutCopy.media,<>
 {sectionHeading(layoutCopy.media)}
       <div className="grid grid-cols-1 gap-4">
