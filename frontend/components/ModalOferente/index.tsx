@@ -19,7 +19,7 @@ import TurnstileWidget from "@/components/TurnstileWidget";
 import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
-import ProviderClassificationAssistant, { type ClassificationSuggestion } from "./ProviderClassificationAssistant";
+import ProviderClassificationAssistant, { type ClassificationSuggestion, type PublicationDraft } from "./ProviderClassificationAssistant";
 import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGallery";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
@@ -581,6 +581,7 @@ type ProviderFormDraft = {
   manualContactKind?: "whatsapp"|"instagram"|"facebook"|"web";
   manualContact?:string;
   basicPhase?: "questions"|"confirm";
+  analysisSource?:string;
   updatedAt: number;
   step: Step;
   reviewEditingBasic?: boolean;
@@ -1108,6 +1109,7 @@ export default function ModalOferente({
   const [manualContactKind,setManualContactKind]=useState<"whatsapp"|"instagram"|"facebook"|"web">("whatsapp");
   const [manualContact,setManualContact]=useState("");
   const [expandedQuestions,setExpandedQuestions]=useState<string[]>([]);
+  const [analysisSource,setAnalysisSource]=useState("");
   const [formConfig,setFormConfig] = useState<ProviderFormConfig>(emptyFormConfig);
   const isPreview = Boolean(preview);
   const previewStage = preview?.stage;
@@ -1438,6 +1440,7 @@ export default function ModalOferente({
       if(parsed.manualContactKind&&["whatsapp","instagram","facebook","web"].includes(parsed.manualContactKind))setManualContactKind(parsed.manualContactKind);
       setManualContact(String(parsed.manualContact??""));
       setBasicPhase(parsed.basicPhase==="confirm"?"confirm":"questions");
+      setAnalysisSource(String(parsed.analysisSource??""));
       setStep(parsed.step === "review" && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly") ? "review" : parsed.step === "featured" ? "featured" : "basic");
       setReviewEditingBasic(parsed.step === "basic" && parsed.reviewEditingBasic === true && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly"));
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
@@ -1495,7 +1498,7 @@ export default function ModalOferente({
     if (publicationChangeMode || requestKind === "edit_publication" || sourcePublicationId.trim()) return;
     const draft: ProviderFormDraft = {
       version: PROVIDER_DRAFT_VERSION,
-      sourceMode,manualContactKind,manualContact,basicPhase,
+      sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,
       updatedAt: Date.now(),
       step,
       reviewEditingBasic,
@@ -1538,7 +1541,7 @@ export default function ModalOferente({
   }, [
     acceptedTerms,
     freeSubmissionComplete,
-    sourceMode,manualContactKind,manualContact,basicPhase,
+    sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,
     contactLinks,
     description,
     destinationAvailabilityCountries,
@@ -2201,6 +2204,8 @@ export default function ModalOferente({
       toast.error(mt("oferente_toast_terminos"));
       return false;
     }
+    if (canShowIntro&&([primaryVenue,...providerDetails.additionalVenues].some(v=>v.mapUrl.trim()&&!normalizeProviderLink(v.mapUrl,"map"))||contactLinks.some(v=>v.url.trim()&&!normalizeProviderLink(v.url,v.kind)))) {toast.error(detailCopy.invalidLink);return false;}
+    if (canShowIntro&&(providerDetails.additionalVenues.some(v=>!v.country.trim()||!v.city.trim())||(!primaryVenue.country.trim()&&Boolean(primaryVenue.city.trim()||primaryVenue.mapUrl.trim())))) {toast.error(detailCopy.invalidVenue);return false;}
     setIsEmptyTerms(false);
     return true;
   };
@@ -2372,15 +2377,15 @@ export default function ModalOferente({
       city: providerDetails.destinationCity.trim(),
       destinationCity: providerDetails.destinationCity.trim(),
       destinationMapUrl: isPaidPlan && normalize(primaryVenue.country)===normalize(destinationCountry)&&normalize(primaryVenue.city)===normalize(providerDetails.destinationCity)?normalizeProviderLink(cleanVenue.mapUrl,"map")||"":"",
-      headquarterCountry: isPaidPlan ? cleanVenue.country : "",
-      headquarterCity: isPaidPlan ? cleanVenue.city : "",
-      headquarterMapUrl: isPaidPlan ? normalizeProviderLink(cleanVenue.mapUrl,"map")||"" : "",
-      venues: isPaidPlan ? venueEntries : [],
+      headquarterCountry: cleanVenue.country,
+      headquarterCity: cleanVenue.city,
+      headquarterMapUrl: normalizeProviderLink(cleanVenue.mapUrl,"map")||"",
+      venues: isPaidPlan ? venueEntries : venueEntries.slice(0,1),
       receivingCountriesMode: providerDetails.passportMode || "all",
       receivingCountries: providerDetails.passportMode==="all"?[]:passportCountries,
-      providerDescription: isPaidPlan?providerDetails.providerDescription:"",
+      providerDescription: providerDetails.providerDescription,
       providerStartYear: isPaidPlan?providerDetails.providerStartYear:"",
-      requirements: isPaidPlan?providerDetails.requirements:"",
+      requirements: providerDetails.requirements,
       availability: providerDetails.availability,
       contanos: description.slice(0, 500),
       sourceMode: manualFlow?"manual":"web",
@@ -2389,7 +2394,7 @@ export default function ModalOferente({
       imageAssets: isPaidPlan?serviceImageAssets:serviceImageAssets.slice(0,1),
       providerLogo,
       providerLogoAsset,
-      included: [providerDetails.prestaciones.join(", "),isPaidPlan?included:""].filter(Boolean).join("\n").slice(0,500),
+      included: [providerDetails.prestaciones.join(", "),included].filter(Boolean).join("\n").slice(0,500),
       notIncluded: [providerDetails.excludedPrestaciones.join(", "),notIncluded].filter(Boolean).join("\n").slice(0,500),
       socialLinks: isPaidPlan?socialLinks:[],
       socialLinksDetailed: isPaidPlan?socialLinksDetailed:[],
@@ -2874,8 +2879,16 @@ export default function ModalOferente({
       }
     }
   };
+  const applyPublicationDraft=(draft:PublicationDraft)=>{
+    if(isPreview||formLocked)return;
+    if(draft.title)setPublicationTitle(prev=>prev.trim()?prev:draft.title!);
+    if(draft.description)setDescription(prev=>!prev.trim()||prev===analysisSource?draft.description!:prev);
+    if(draft.included)setIncluded(prev=>prev.trim()?prev:draft.included!);
+    if(draft.notIncluded)setNotIncluded(prev=>prev.trim()?prev:draft.notIncluded!);
+    setProviderDetails(prev=>({...prev,requirements:prev.requirements||draft.requirements||"",availability:prev.availability||draft.availability||"",providerDescription:prev.providerDescription||draft.providerDescription||""}));
+  };
   const basicClassification = <div className="relative z-[2] space-y-4">
-    <ProviderClassificationAssistant locale={modalLocale} description={description} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion}/>
+    <ProviderClassificationAssistant locale={modalLocale} description={analysisSource||description} name={profileName} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} auto={canShowIntro&&basicPhase==="confirm"&&Boolean(analysisSource)&&!reviewEditingBasic} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion} onDraft={applyPublicationDraft}/>
     {specialQuestion("field-type",typeOptions,providerType?[providerType]:[],v=>setProviderType(v.at(-1)??""))}
     {specialQuestion("field-activity",activityOptions,providerDetails.activity,v=>updateDetails("activity",v))}
     {specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}
@@ -3000,10 +3013,48 @@ export default function ModalOferente({
       </div></section>
     {manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=><div key={g.key} className="space-y-2">{g.key==="field-foreigners"?<>{passportEditor}{(g.options.length>0||preview?.onConfigure)&&genericQuestion(g)}</>:genericQuestion(g)}{g.key==="field-cost"&&offerPriceEditor}{g.key==="field-start"&&<ProviderTextField label={detailCopy.availability} value={providerDetails.availability} onChange={v=>updateDetails("availability",v)} maxLength={500} icon={FileText}/>}</div>)}
     <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")}/>
-    <button type="button" className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white transition hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40" onClick={()=>{setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}}>{questionsCopy.next}</button>
+    <button type="button" className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white transition hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40" onClick={()=>{if(!isPreview&&(!providerDetails.passportMode||(providerDetails.passportMode!=="all"&&!passportCountries.length))){toast.error(detailCopy.passportError);return;}setAnalysisSource(description);setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}}>{questionsCopy.next}</button>
   </div>;
   const basicMediaEditor=<div className="space-y-3 rounded-2xl border border-[#BFEAF3] bg-white p-4"><label className="block text-sm font-semibold text-[#273166]">{manualFlow?formCopy.photo:formCopy.photos}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleServiceImagesUpload(e.target.files,1);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{serviceImages.length>0&&<button type="button" onClick={()=>{setServiceImages([]);setServiceImageAssets([]);setServiceImageNames([]);}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}<label className="block text-sm font-semibold text-[#273166]">{formCopy.logo}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleProviderLogoUpload(e.target.files?.[0]??null);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{providerLogo&&<button type="button" onClick={()=>{setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}</div>;
   const publicationPreview=<section className="space-y-3"><p className="text-xs text-slate-500">{formCopy.note}</p><div className="rounded-3xl border border-gray-200 bg-white p-3">{serviceImages.length?<PublicationGallery images={serviceImages} title={publicationTitle||profileName}/>:<div className="grid aspect-[16/7] place-items-center rounded-2xl bg-[#E3F5F3] p-4 text-center text-sm font-medium text-[#007D92]"><ImagePlus className="h-7 w-7"/>{manualFlow?formCopy.photo:formCopy.photos}</div>}</div><div className="rounded-3xl border border-gray-200 bg-white p-4"><div className="mb-3 flex items-center gap-2">{providerLogo&&<img src={providerLogo} alt={profileName} referrerPolicy="no-referrer" className="h-10 w-10 rounded-full border object-contain"/>}<span className="text-sm font-semibold text-slate-800">{profileName||formCopy.name}</span></div><h3 className="text-xl font-bold leading-tight text-[#008CA3]">{publicationTitle||mt("oferente_titulo_publicacion")}</h3><div className="mt-2 flex flex-wrap gap-1.5">{[...languages,...[providerDetails.destinationCity,destinationCountry].filter(Boolean),...providerDetails.filterSelections.slice(0,6)].map((v,i)=><span key={i} className="rounded-full border border-cyan-100 bg-cyan-50 px-2 py-1 text-xs text-[#007D92]">{v}</span>)}</div><p className="mt-3 text-sm font-bold text-[#008CA3]">{priceNegotiable?({es:"A convenir",en:"On request",pt:"A combinar",it:"Su richiesta"} as const)[modalLocale]:priceEntries.filter(p=>p.amount.trim()).map(p=>p.currency+" "+p.amount).join(" · ")}</p></div><div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="mb-2 font-bold text-[#008CA3]">{formCopy.desc}</h3><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{description||formCopy.empty}</p>{[["",providerDetails.requirements],[includedLabel,[...providerDetails.prestaciones,included].filter(Boolean).join(", ")],[notIncludedLabel,[...providerDetails.excludedPrestaciones,notIncluded].filter(Boolean).join(", ")]].filter(([,value])=>value).map(([label,value],i)=><p key={i} className="mt-3 text-sm text-slate-700"><strong>{label&&label+": "}</strong>{value}</p>)}</div><div className="rounded-2xl bg-gradient-to-r from-[#0FA8AE] to-[#19549D] p-3 text-white"><h3 className="font-bold">{formCopy.connect}</h3><div className="mt-2 rounded-xl bg-white p-2 text-center text-sm font-semibold text-[#19549D]">{formCopy.site}</div></div></section>;
+  const primaryVenueEditor=<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
+        <p className="mb-3 text-xs leading-relaxed text-slate-600">{layoutCopy.hqHelp}</p>
+        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
+          <div style={{ position: "relative", zIndex: 9999995 }}>
+            <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_pais_sede")}</label>
+            <DestinationSelect
+              destinationCountry={primaryVenue.country}
+              setDestinationCountry={(country) => {
+                const nextCountry = String(country ?? "").trim();
+                setPrimaryVenue((prev) => normalize(prev.country) === normalize(nextCountry) ? prev : { country: nextCountry, city: "", mapUrl: "" });
+              }}
+              label={mt("oferente_pais_sede")}
+              customClass="mb-0"
+              isInModal
+              textBuscarPais={t("buscar_pais")}
+              noHayPaises={t("no_hay_paises")}
+            />
+          </div>
+          <div className="rounded-2xl bg-white p-3 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)]">
+            <input value={primaryVenue.city} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, city: event.target.value }))} list="provider-venue-city-suggestions" autoComplete="address-level2" title={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} />
+            {venueCitySuggestions.length ? (
+              <datalist id="provider-venue-city-suggestions">
+                {venueCitySuggestions.map((city) => (
+                  <option key={city} value={city} />
+                ))}
+              </datalist>
+            ) : null}
+          </div>
+          <div className="rounded-2xl bg-white p-3 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)]">
+            <div className="relative">
+              <MapPin className="pointer-events-none absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-[#0B8FA3]" />
+              <input value={primaryVenue.mapUrl} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, mapUrl: event.target.value }))} title={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-12 pr-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} />
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">{mt("oferente_sede_helper")}</p>
+      </div>;
   const basicStep = (
     <>
       {!reviewEditingBasic&&!manualFlow&&websiteImport("basic")}
@@ -3082,6 +3133,7 @@ export default function ModalOferente({
       {sectionHeading(layoutCopy.identity)}
       {canShowIntro&&sectionHeading(questionsCopy.filters)}
       {basicClassification}
+      {canShowIntro&&!reviewEditingBasic&&<details className="rounded-2xl border border-[#BFEAF3] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">{formCopy.organization} · {mt("oferente_sede")}</summary><div className="mt-3 space-y-3">{primaryVenueEditor}<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderTextField label={detailCopy.requirements} value={providerDetails.requirements} onChange={v=>updateDetails("requirements",v)} maxLength={500} icon={FileText}/><MaterialTextarea isContanos value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></div></details>}
       {sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
         <MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
@@ -3246,46 +3298,8 @@ export default function ModalOferente({
       </div>
       </>,true)}
 
-      {featureCard(mt("oferente_sede"),<>
-<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-        <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
-        <p className="mb-3 text-xs leading-relaxed text-slate-600">{layoutCopy.hqHelp}</p>
-        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
-          <div style={{ position: "relative", zIndex: 9999995 }}>
-            <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_pais_sede")}</label>
-            <DestinationSelect
-              destinationCountry={primaryVenue.country}
-              setDestinationCountry={(country) => {
-                const nextCountry = String(country ?? "").trim();
-                setPrimaryVenue((prev) => normalize(prev.country) === normalize(nextCountry) ? prev : { country: nextCountry, city: "", mapUrl: "" });
-              }}
-              label={mt("oferente_pais_sede")}
-              customClass="mb-0"
-              isInModal
-              textBuscarPais={t("buscar_pais")}
-              noHayPaises={t("no_hay_paises")}
-            />
-          </div>
-          <div className="rounded-2xl bg-white p-3 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)]">
-            <input value={primaryVenue.city} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, city: event.target.value }))} list="provider-venue-city-suggestions" autoComplete="address-level2" title={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_ciudad_sede")} (${mt("oferente_opcional")})`} />
-            {venueCitySuggestions.length ? (
-              <datalist id="provider-venue-city-suggestions">
-                {venueCitySuggestions.map((city) => (
-                  <option key={city} value={city} />
-                ))}
-              </datalist>
-            ) : null}
-          </div>
-          <div className="rounded-2xl bg-white p-3 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)]">
-            <div className="relative">
-              <MapPin className="pointer-events-none absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-[#0B8FA3]" />
-              <input value={primaryVenue.mapUrl} onChange={(event) => setPrimaryVenue((prev) => ({ ...prev, mapUrl: event.target.value }))} title={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-12 pr-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 dark:bg-white dark:text-slate-900" style={{ colorScheme: "light" }} placeholder={`${mt("oferente_url_maps")} (${mt("oferente_opcional")})`} />
-            </div>
-          </div>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">{mt("oferente_sede_helper")}</p>
-      </div>
-      </>,true)}
+      {featureCard(mt("oferente_sede"),primaryVenueEditor,true)}
+
 
       {featureCard(mt("oferente_imagenes_servicio"),<>
 <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
