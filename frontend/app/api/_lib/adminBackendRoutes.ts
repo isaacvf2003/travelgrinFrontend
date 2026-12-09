@@ -16,6 +16,7 @@ export const adminBackendRoutes = [
   "publications",
   "publications/:id",
   "scraper-settings",
+  "provider-form-settings",
   "travel-service-payments",
   "travel-service-payments/refund",
 ];

@@ -13,6 +13,7 @@ type Props = {
   step: "basic"|"featured";
   website: string;
   disabled: boolean;
+  preview?: boolean;
   existing: Partial<Record<ImportKey,string>>;
   onApply: (key:ImportKey,value:string) => void;
   onLocation: (kind:"destination"|"headquarter",country:string,city:string) => Promise<boolean>;
@@ -29,7 +30,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,existing,onApply,onLocation,onSource}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource}:Props) {
   const c = COPY[locale];
   const [open,setOpen] = useState(false);
   const [url,setUrl] = useState(website || "");
@@ -49,7 +50,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,exis
   const allowed = step === "basic" ? BASIC_KEYS : FEATURED_KEYS;
 
   async function analyze() {
-    if (disabled || !normalizedUrl || !token || inFlight.current) return;
+    if (preview || disabled || !normalizedUrl || !token || inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(""); setFields([]); setSource(""); setSearched(false); setApplied([]);
     const controller = new AbortController();
@@ -98,8 +99,8 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,exis
           <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
         </span>
       </label>
-      <TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>
-      <button type="button" disabled={disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
+      {!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>}
+      <button type="button" disabled={preview||disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
