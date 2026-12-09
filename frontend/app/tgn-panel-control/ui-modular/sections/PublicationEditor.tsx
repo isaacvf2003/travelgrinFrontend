@@ -50,6 +50,7 @@ import {
   normalizeTaxonomyTypeAlias,
   parseProviderLinks,
   parseTravelServiceExtra,
+  providerSubmissionDetailRows,
   providerDisplayName,
   providerRequestKindDisplayLabel,
   providerRootEmail,
@@ -1899,6 +1900,8 @@ export default function PublicationEditor({
       priceNegotiable: extra.priceNegotiable===true,
       isOfrezco: extra.isOfrezco===true,
       isIntermediario: extra.isIntermediario===true,
+      providerDescription: String(extra.providerDescription??""),
+      destinationMapUrl: String(extra.destinationMapUrl??""),
       sourceServiceId: selected.id,
       requestKind: String(extra.requestKind ?? "").trim() || null,
       previousPlan: String(extra.previousPlan ?? "").trim() || null,
@@ -3499,6 +3502,7 @@ export default function PublicationEditor({
                       </div>
                     </div>
 
+                    {Boolean(pFieldsBase.sourceServiceId)&&providerSubmissionDetailRows(pFieldsBase).length>0&&<details className="rounded-xl border border-cyan-100 bg-cyan-50/30 p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">Respuestas importadas del oferente</summary><dl className="mt-3 grid gap-2 sm:grid-cols-2">{providerSubmissionDetailRows(pFieldsBase).map((row,index)=><div key={index} className="min-w-0 rounded-lg bg-white p-2"><dt className="text-xs font-semibold text-slate-600">{row.label}</dt><dd className="mt-1 break-words whitespace-pre-wrap text-sm text-slate-900">{row.value}</dd></div>)}</dl></details>}
                     <div className="grid gap-2 md:grid-cols-2">
                       <div className="grid gap-2">
                         <label className="text-sm font-medium text-slate-700">Nombre del oferente</label>
