@@ -2916,26 +2916,34 @@ export default function ModalOferente({
     if(accepted&&option&&!existing.includes(option.value))setAiConfirmedOptions(prev=>({...prev,[suggestion.question]:[...new Set([...(prev[suggestion.question]??[]),option.value])]}));
     return accepted;
   };
-  const applyAutomaticSuggestions=(rows:ClassificationSuggestion[]):string[]=>{
+  const applyAutomaticSuggestions=(rows:ClassificationSuggestion[],fromWebsite=false):string[]=>{
     if(isPreview||formLocked||!canShowIntro)return [];
     const next={...providerDetails,filterSelections:[...providerDetails.filterSelections],activity:[...providerDetails.activity],modality:[...providerDetails.modality],prestaciones:[...providerDetails.prestaciones]};
     let nextLanguages=[...languages],nextType=providerType;
+    const nextCategories=[...proposalCategories];
+    next.excludedPrestaciones=[...providerDetails.excludedPrestaciones];
     const applied:string[]=[];
     const marks:Record<string,string[]>={};
-    const choices=(key:string):string[]=>key==="field-type"?[nextType].filter(Boolean):key==="field-activity"?next.activity:key==="field-modality"?next.modality:key==="field-language"?nextLanguages:key==="field-included"?next.prestaciones:next.filterSelections.filter(v=>questionCatalog.find(q=>q.key===key)?.options.some(o=>o.value===v));
-    const locked=new Set(providerQuestions.filter(q=>q.phase==="review"&&choices(q.id).length).map(q=>q.id));
+    const choices=(key:string):string[]=>key==="field-type"?[nextType].filter(Boolean):key==="field-activity"?next.activity:key==="field-modality"?next.modality:key==="field-language"?nextLanguages:key==="field-included"?next.prestaciones:key==="field-excluded"?next.excludedPrestaciones:next.filterSelections.filter(v=>questionCatalog.find(q=>q.key===key)?.options.some(o=>o.value===v));
+    const locked=new Set(providerQuestions.filter(q=>(fromWebsite||q.phase==="review")&&choices(q.id).length).map(q=>q.id));
     for(const row of rows){
+      if(fromWebsite&&row.question==="field-primary"){
+        const category=categories.find(c=>c.id===row.id);
+        if(!proposalCategories.length&&category&&categoriaOptions.some(o=>o.value===category.description)&&!nextCategories.includes(category.description)&&nextCategories.length<MAX_PROVIDER_CATEGORIES){nextCategories.push(category.description);applied.push(row.question+":"+row.id);}
+        continue;
+      }
       const q=questionCatalog.find(q=>q.key===row.question),o=q?.options.find(o=>o.id===row.id);
-      if(!q||!o||!providerQuestions.some(f=>f.id===q.key&&f.phase==="review")||q.key==="field-excluded"||locked.has(q.key)||choices(q.key).includes(o.value)||choices(q.key).length>=q.maxSelections)continue;
+      if(!q||!o||!providerQuestions.some(f=>f.id===q.key&&(fromWebsite||f.phase==="review"))||(!fromWebsite&&q.key==="field-excluded")||locked.has(q.key)||choices(q.key).includes(o.value)||choices(q.key).length>=q.maxSelections)continue;
       if(q.key==="field-type")nextType=o.value;
       else if(q.key==="field-activity")next.activity.push(o.value);
       else if(q.key==="field-modality")next.modality.push(o.value);
       else if(q.key==="field-language")nextLanguages.push(o.value);
       else if(q.key==="field-included"){if(next.excludedPrestaciones.includes(o.value))continue;next.prestaciones.push(o.value);}
+      else if(q.key==="field-excluded"){if(next.prestaciones.includes(o.value))continue;next.excludedPrestaciones.push(o.value);}
       else {if(next.filterSelections.length>=20)continue;next.filterSelections.push(o.value);}
       applied.push(q.key+":"+o.id);marks[q.key]=[...(marks[q.key]??[]),o.value];
     }
-    if(applied.length){setProviderDetails(prev=>({...prev,filterSelections:next.filterSelections,activity:next.activity,modality:next.modality,prestaciones:next.prestaciones}));setLanguages(nextLanguages);setProviderType(nextType);setAiConfirmedOptions(prev=>({...prev,...marks}));}
+    if(applied.length){setProviderDetails(prev=>({...prev,filterSelections:next.filterSelections,activity:next.activity,modality:next.modality,prestaciones:next.prestaciones,excludedPrestaciones:next.excludedPrestaciones}));setLanguages(nextLanguages);setProviderType(nextType);if(fromWebsite)setProposalCategories(nextCategories);setAiConfirmedOptions(prev=>({...prev,...marks}));}
     return applied;
   };
   const applyPublicationDraft=(draft:PublicationDraft)=>{
@@ -3006,7 +3014,7 @@ export default function ModalOferente({
     }
     return true;
   };
-  const websiteImport = (importStep:"basic"|"featured"|"all") => <ProviderWebsiteImport key={importStep} onBusyChange={importStep==="all"?setWebsiteImportBusy:undefined} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked)setWebsite(value);}}/>;
+  const websiteImport = (importStep:"basic"|"featured"|"all") => <ProviderWebsiteImport key={importStep} onBusyChange={importStep==="all"?setWebsiteImportBusy:undefined} onSuggestions={importStep==="all"?rows=>{applyAutomaticSuggestions(rows,true);}:undefined} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked)setWebsite(value);}}/>;
   const introCopy=({es:{title:"Publica tu oferta en pocos minutos",sub:"Empieza con tu web o cuéntanos qué ofreces. Podrás revisar y completar todos los datos antes de publicar.",web:"Tengo web",manual:"No tengo web",link:"Enlace de tu oferta",text:"Cuéntanos tu oferta con tus palabras",contact:"Enlace público de tu red social o WhatsApp",next:"Continuar"},en:{title:"Publish your offer in minutes",sub:"Start with your website or describe your offer. You can review and complete every detail before publishing.",web:"I have a website",manual:"I do not have a website",link:"Offer link",text:"Describe your offer in your own words",contact:"Public social media or WhatsApp link",next:"Continue"},pt:{title:"Publique sua oferta em poucos minutos",sub:"Comece pelo seu site ou descreva sua oferta. Revise e complete os dados antes de publicar.",web:"Tenho site",manual:"Não tenho site",link:"Link da oferta",text:"Descreva sua oferta com suas palavras",contact:"Link público de rede social ou WhatsApp",next:"Continuar"},it:{title:"Pubblica la tua offerta in pochi minuti",sub:"Inizia dal sito o descrivi la tua offerta. Puoi rivedere tutti i dati prima di pubblicare.",web:"Ho un sito",manual:"Non ho un sito",link:"Link della tua offerta",text:"Descrivi la tua offerta con parole tue",contact:"Link pubblico social o WhatsApp",next:"Continua"}} as const)[modalLocale];
   const completionCopy=({es:{portal:"¿Ya publicaste? Entra a tu portal",sent:"Tu solicitud fue enviada",review:"Tu publicación gratuita está pendiente de revisión. No se realizó ningún cobro.",finish:"Cerrar",test:"Simulación: no se ha enviado ninguna solicitud.",progress:"Datos completados"},en:{portal:"Already published? Open your portal",sent:"Your request was sent",review:"Your free publication is pending review. No payment was made.",finish:"Close",test:"Simulation: no request was submitted.",progress:"Completed details"},pt:{portal:"Já publicou? Acesse seu portal",sent:"Sua solicitação foi enviada",review:"Sua publicação gratuita está pendente de revisão. Nenhum pagamento foi realizado.",finish:"Fechar",test:"Simulação: nenhuma solicitação foi enviada.",progress:"Dados preenchidos"},it:{portal:"Hai già pubblicato? Apri il tuo portale",sent:"La tua richiesta è stata inviata",review:"La tua pubblicazione gratuita è in attesa di revisione. Non è stato effettuato alcun pagamento.",finish:"Chiudi",test:"Simulazione: nessuna richiesta è stata inviata.",progress:"Dati completati"}} as const)[modalLocale];
   
