@@ -19,6 +19,7 @@ import TurnstileWidget from "@/components/TurnstileWidget";
 import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
+import ProviderClassificationAssistant, { type ClassificationSuggestion } from "./ProviderClassificationAssistant";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
 type Props = {
@@ -2093,7 +2094,7 @@ export default function ModalOferente({
   const questionCatalog=useMemo(()=>configuredQuestions(categories,filterGroups,activeFormConfig,modalLocale),[categories,filterGroups,activeFormConfig,modalLocale]);
   const manualFilterGroups=useMemo<Array<{key:string;label:string;options:SelectOption[];maxSelections:number}>>(()=>{
     const configuredIds=new Set(activeFormConfig.questions.map(q=>q.blockId));
-    const fixedGeneric=questionCatalog.filter(q=>providerQuestions.some(f=>f.id===q.key&&f.taxonomy==="categoria")&&(q.options.length||configuredIds.has(q.key)));
+    const fixedGeneric=questionCatalog.filter(q=>providerQuestions.some(f=>f.id===q.key&&f.taxonomy==="categoria"));
     const assigned=new Set(fixedGeneric.flatMap(q=>q.options.map(o=>o.value)));
     const legacy=legacyManualFilterGroups.flatMap(g=>{
       const custom=questionCatalog.find(q=>q.key===g.key);
@@ -2830,7 +2831,29 @@ export default function ModalOferente({
     setProviderDetails(prev=>({...prev,prestaciones:v,excludedPrestaciones:prev.excludedPrestaciones.filter(x=>!v.includes(x))}));
   });
   const excludedQuestion=specialQuestion("field-excluded",[],providerDetails.excludedPrestaciones,v=>updateDetails("excludedPrestaciones",v.filter(x=>!providerDetails.prestaciones.includes(x))));
+  const applyClassificationSuggestion=(suggestion:ClassificationSuggestion)=>{
+    if(formLocked||isPreview)return false;
+    const q=questionCatalog.find(q=>q.key===suggestion.question);
+    const o=q?.options.find(o=>o.id===suggestion.id);
+    if(!q||!o)return false;
+    const append=(values:string[])=>values.includes(o.value)?values:values.length<q.maxSelections?[...values,o.value]:null;
+    switch(q.key){
+      case "field-type":if(providerType&&providerType!==o.value)return false;setProviderType(o.value);return true;
+      case "field-activity":{const v=append(providerDetails.activity);if(!v)return false;updateDetails("activity",v);return true;}
+      case "field-modality":{const v=append(providerDetails.modality);if(!v)return false;updateDetails("modality",v);return true;}
+      case "field-language":{const v=append(languages);if(!v)return false;setLanguages(v);return true;}
+      case "field-included":{const v=append(providerDetails.prestaciones);if(!v)return false;setProviderDetails(prev=>({...prev,prestaciones:v,excludedPrestaciones:prev.excludedPrestaciones.filter(x=>!v.includes(x))}));return true;}
+      default:{
+        const group=manualFilterGroups.find(g=>g.key===q.key&&g.options.some(x=>x.value===o.value));
+        if(!group)return false;
+        const v=append(providerDetails.filterSelections.filter(x=>group.options.some(a=>a.value===x)));
+        if(!v||(!providerDetails.filterSelections.includes(o.value)&&providerDetails.filterSelections.length>=20))return false;
+        updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections,o.value])]);return true;
+      }
+    }
+  };
   const basicClassification = <div className="relative z-[2] space-y-4">
+    <ProviderClassificationAssistant locale={modalLocale} description={description} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion}/>
     {specialQuestion("field-type",typeOptions,providerType?[providerType]:[],v=>setProviderType(v.at(-1)??""))}
     {specialQuestion("field-activity",activityOptions,providerDetails.activity,v=>updateDetails("activity",v))}
     {specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}
