@@ -6726,6 +6726,9 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setPIsPaid(isPaidDetected);
     setPProviderLogo(providerLogo);
     setPFieldsBase((prev) => ({
+      conditionalAnswers: extra.conditionalAnswers ?? {},
+      conditionalDetails: extra.conditionalDetails ?? [],
+      startDate: String(extra.startDate ?? ""),
       ...prev,
       imageAssets,
       providerLogoAsset,
@@ -6875,6 +6878,11 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
         }
       });
     }
+    const conditionalText = (Array.isArray(extra.conditionalDetails)?extra.conditionalDetails:[]).map((entry:any)=>[String(entry?.label??entry?.category??"").trim(),String(entry?.value??"").trim()]).filter(([label,value]:string[])=>label&&value).map(([label,value]:string[])=>label+": "+value).join("\n");
+    const startText=String(extra.startDate??"").trim();
+    for(const [title,body] of [["Requisitos",String(extra.requirements??"").trim()],["Disponibilidad",String(extra.availability??"").trim()],["Fecha de inicio",startText],["Datos adicionales de la oferta",conditionalText]]){
+      if(body&&!newExtraDescriptions.some(entry=>entry.title===title))newExtraDescriptions.push({id:crypto.randomUUID(),title,body,titleI18n:{es:title},bodyI18n:{es:body},visibleInCard:false} as ExtraDescription);
+    }
     setPExtraDescriptions(newExtraDescriptions);
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
     setPProviderInfoI18n({ es: providerProfileText });
@@ -6932,6 +6940,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       city: String(venue.city ?? ""),
       mapUrl: String(venue.mapUrl ?? ""),
     })));
+    setPLocationAddress(String(extra.destinationMapUrl ?? "").trim());
     setPCity(String(extra.destinationCity ?? selected.city ?? extra.city ?? "").trim());
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
     setPWebsite(website);
