@@ -31,6 +31,12 @@ const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","r
 
 export default function ProviderWebsiteImport({locale,step,website,disabled,existing,onApply,onLocation,onSource}:Props) {
   const c = COPY[locale];
+  const feedback = ({
+    es: { invalidUrl: "Ingresá un enlace web válido.", results: "Datos encontrados:" },
+    en: { invalidUrl: "Enter a valid web link.", results: "Facts found:" },
+    pt: { invalidUrl: "Insira um link válido.", results: "Dados encontrados:" },
+    it: { invalidUrl: "Inserisci un link valido.", results: "Dati trovati:" },
+  } as const)[locale];
   const [open,setOpen] = useState(false);
   const [url,setUrl] = useState(website || "");
   const [token,setToken] = useState("");
@@ -47,6 +53,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,exis
   useEffect(()=>()=>abort.current?.abort(),[]);
   const normalizedUrl = normalizeProviderLink(url);
   const allowed = step === "basic" ? BASIC_KEYS : FEATURED_KEYS;
+  const invalidUrl = Boolean(url.trim() && !normalizedUrl);
 
   async function analyze() {
     if (disabled || !normalizedUrl || !token || inFlight.current) return;
@@ -64,7 +71,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,exis
         setError(response.status===503 || response.status===404 ? c.unavailable : c.error);
         return;
       }
-      const suggestions:Field[] = Array.isArray(data.fields) ? data.fields.filter((field:any)=>field && allowed.includes(field.key) && typeof field.value==="string" && typeof field.evidence==="string") : [];
+      const suggestions:Field[] = Array.isArray(data.fields) ? data.fields.filter((field:any)=>field && allowed.includes(field.key) && typeof field.value==="string" && field.value.trim().length>0 && typeof field.evidence==="string" && field.evidence.trim().length>0) : [];
       setFields(suggestions);
       setSource(normalizeProviderLink(data.source) || "");
       setSearched(true);
@@ -95,13 +102,14 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,exis
       <label className="block text-xs font-medium text-[#273166]">{c.url}
         <span className="relative mt-1 block">
           <Globe2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]"/>
-          <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
+          <input value={url} aria-invalid={invalidUrl} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
         </span>
       </label>
+      {invalidUrl&&<p role="status" className="text-xs text-rose-700">{feedback.invalidUrl}</p>}
       <TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>
       <button type="button" disabled={disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
-      {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
+      <p role="status" aria-live="polite" className={searched&&fields.length===0?"text-sm text-slate-600":"sr-only"}>{busy?c.running:searched?(fields.length===0?c.empty:`${feedback.results} ${fields.length}`):""}</p>
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
       {fields.length>0&&<p className="text-xs leading-relaxed text-slate-600">{c.confirm}</p>}
       {singleFields.map(field=><article key={field.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
