@@ -62,6 +62,7 @@ import {
   readPublicationAnalytics,
   readValidStoredAiApiKey,
   receivingModeLabel,
+  providerSubmissionDetailRows,
   statusLabel,
 } from "../shared/helpers";
 import {
@@ -1149,6 +1150,7 @@ export default function PublicationInspectEditModal({
           providerLogoAsset: optimizedLogoAsset,
           imageAssets: optimizedImageAssets,
           pricePeriod: pricePeriod || null,
+          priceNegotiable: /^(precio a convenir|a convenir|negociable|negotiable)$/i.test(price.trim()),
           priceByCurrency: extraPrices
             .map((e) => ({ currency: String(e.currency ?? "").trim().toUpperCase(), amount: String(e.amount ?? "").trim() }))
             .filter((e) => e.currency && e.amount),
@@ -2111,6 +2113,7 @@ export default function PublicationInspectEditModal({
                       </div>
                     ) : null}
 
+                    {!isPrestacion&&providerSubmissionDetailRows(fieldsBase).length>0&&<details className="rounded-xl border border-cyan-100 bg-white p-3 sm:col-span-2 lg:col-span-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">Datos adicionales del oferente</summary><dl className="mt-3 grid gap-2 sm:grid-cols-2">{providerSubmissionDetailRows(fieldsBase).map((row,index)=><div key={index} className="min-w-0 rounded-lg bg-slate-50 p-2"><dt className="text-xs font-semibold text-slate-600">{row.label}</dt><dd className="mt-1 break-words whitespace-pre-wrap text-sm text-slate-900">{row.value}</dd></div>)}</dl></details>}
                     {/* Destino / Ciudad */}
                     <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
                       <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Destino / Ciudad</div>
