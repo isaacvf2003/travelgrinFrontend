@@ -2930,12 +2930,6 @@ export default function ModalOferente({
     {specialQuestion("field-type",typeOptions,providerType?[providerType]:[],v=>setProviderType(v.at(-1)??""))}
     {specialQuestion("field-activity",activityOptions,providerDetails.activity,v=>updateDetails("activity",v))}
   </div>;
-  const featuredContentEditor = <div className="space-y-4">
-    <MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
-    <ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>
-    <MaterialTextarea isContanos value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
-    <MaterialTextarea isContanos value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
-  </div>;
   const additionalVenueEditor = <div className="space-y-3">
     <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#273166]">{detailCopy.additional}</h3><button type="button" disabled={providerDetails.additionalVenues.length>=7} onClick={()=>updateDetails("additionalVenues",[...providerDetails.additionalVenues,{country:"",city:"",mapUrl:""}])} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">+ {detailCopy.add}</button></div>
     {providerDetails.additionalVenues.map((venue,index)=>{
@@ -3319,48 +3313,12 @@ export default function ModalOferente({
       </div>
   );
 
-  const featureCard=(label:string,children:React.ReactNode,initialOpen=false)=><details open={initialOpen||undefined} className="group rounded-2xl border border-[#BFEAF3] bg-white/80 p-4 shadow-sm"><summary className="cursor-pointer list-none font-semibold text-[#273166] focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30"><span className="flex items-center gap-3"><span className="grid h-8 w-8 place-items-center rounded-lg bg-cyan-50 text-[#007D92]">+</span><span className="flex-1">{label}</span><span className="text-[#007D92] transition group-open:rotate-180">⌄</span></span></summary><div className="mt-4 space-y-4">{children}</div></details>;
-  const featuredStep = (
-    <>
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-900">
-        {mt("oferente_destacado_intro")}
-      </div>
-
-      {!manualFlow&&websiteImport("featured")}
-      {featureCard(layoutCopy.media,<>
-{sectionHeading(layoutCopy.media)}
-      <div className="grid grid-cols-1 gap-4">
-        <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_logo_label")}</label>
-          <div className="mt-3 flex items-center gap-3">
-            <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl border border-[#BFEAF3] bg-[#F4FCFD]">
-              {providerLogo ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={providerLogo} alt={mt("oferente_logo_label")} className="h-full w-full object-cover" />
-                </>
-              ) : <Upload className="h-7 w-7 text-[#0B8FA3]" />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <input id="provider-logo-upload" type="file" accept="image/*" onChange={(event) => handleProviderLogoUpload(event.target.files?.[0] ?? null)} className="sr-only" />
-              <label htmlFor="provider-logo-upload" className="inline-flex cursor-pointer items-center rounded-xl bg-[#EAF9FB] px-4 py-2 text-sm font-bold text-[#007D92] transition hover:bg-[#D8F3F0]">
-                {mt("oferente_seleccionar_imagen")}
-              </label>
-              <p className="mt-2 truncate text-xs text-slate-500">{providerLogoName || mt("oferente_ninguna_imagen")}</p>
-            </div>
-          </div>
-        </div>
-        {sectionHeading(layoutCopy.details)}
-        <div data-featured-type="1" key={featuredTypeFocusKey} style={{ position: "relative", zIndex: 9999995 }}>
-          {featuredContentEditor}
-        </div>
-      </div>
-      </>,true)}
-
-      {featureCard(mt("oferente_sede"),primaryVenueEditor,true)}
-
-
-      {featureCard(mt("oferente_imagenes_servicio"),<>
+  const featureCopy=({es:{heading:"Haz que tu publicación destaque",help:"No se borra nada. Abre cada mejora para revisar o completar tus datos.",photos:"Más fotos (hasta 5)",photosHelp:"Las mejores imágenes de tu oferta",included:"Qué incluye y qué no, en detalle",includedHelp:"Menos consultas repetidas",requirements:"Qué debe tener la persona",requirementsHelp:"Edad, nivel, apto médico, documentos",dates:"Fechas, cupos y horarios",datesHelp:"Próximas salidas o turnos",contact:"Contacto directo",contactHelp:"WhatsApp, correo y redes",countries:"Personas de países clave",countriesHelp:"Pasaportes que puedes recibir",organization:"Tu organización y sus sedes",organizationHelp:"Logo, ubicación y datos de tu perfil",view:"Ver",next:"Continuar al pago"},en:{heading:"Make your publication stand out",help:"Nothing is deleted. Open each improvement to review or add details.",photos:"More photos (up to 5)",photosHelp:"The best images of your offer",included:"Included and not included, in detail",includedHelp:"Fewer repeated questions",requirements:"What the traveler needs",requirementsHelp:"Age, level, health and documents",dates:"Dates, capacity and times",datesHelp:"Upcoming departures or appointments",contact:"Direct contact",contactHelp:"WhatsApp, email and social media",countries:"Travelers from key countries",countriesHelp:"Accepted passports",organization:"Your organization and locations",organizationHelp:"Logo, location and profile",view:"View",next:"Continue to payment"},pt:{heading:"Destaque sua publicação",help:"Nada será apagado. Abra cada melhoria para revisar ou completar os dados.",photos:"Mais fotos (até 5)",photosHelp:"As melhores imagens da oferta",included:"O que inclui e o que não inclui",includedHelp:"Menos perguntas repetidas",requirements:"O que a pessoa precisa",requirementsHelp:"Idade, nível, saúde e documentos",dates:"Datas, vagas e horários",datesHelp:"Próximas saídas ou horários",contact:"Contato direto",contactHelp:"WhatsApp, e-mail e redes",countries:"Pessoas de países-chave",countriesHelp:"Passaportes aceitos",organization:"Sua organização e sedes",organizationHelp:"Logo, localização e perfil",view:"Ver",next:"Continuar para o pagamento"},it:{heading:"Metti in evidenza la tua pubblicazione",help:"Non perdi nulla. Apri ogni miglioramento per rivedere o completare i dati.",photos:"Altre foto (fino a 5)",photosHelp:"Le migliori immagini dell’offerta",included:"Cosa è incluso e cosa no",includedHelp:"Meno domande ripetute",requirements:"Cosa serve al viaggiatore",requirementsHelp:"Età, livello, salute e documenti",dates:"Date, posti e orari",datesHelp:"Prossime partenze o appuntamenti",contact:"Contatto diretto",contactHelp:"WhatsApp, email e social",countries:"Persone dei paesi chiave",countriesHelp:"Passaporti accettati",organization:"Organizzazione e sedi",organizationHelp:"Logo, posizione e profilo",view:"Vedi",next:"Continua al pagamento"}} as const)[modalLocale];
+  const featureCard=(label:string,help:string,children:React.ReactNode,complete:boolean)=><details className={`group rounded-2xl border shadow-sm ${complete?"border-[#0B8FA3] bg-[#E3F5F3]":"border-slate-200 bg-white"}`}><summary className="cursor-pointer list-none p-3 text-sm text-[#273166] focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30"><span className="flex items-center gap-3"><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg font-bold ${complete?"bg-[#0B8FA3] text-white":"bg-slate-100 text-slate-500"}`}>{complete?"✓":"+"}</span><span className="min-w-0 flex-1"><strong className="block">{label}</strong><small className="block text-xs text-slate-600">{help}</small></span><span className="shrink-0 text-xs font-semibold text-[#007D92]">{featureCopy.view}</span></span></summary><div className="space-y-3 border-t border-cyan-100 p-3">{children}</div></details>;
+  const featuredStep=<>
+    {qualityCard}
+    {!canShowIntro&&!manualFlow&&websiteImport("featured")}
+    {featureCard(featureCopy.photos,featureCopy.photosHelp,<>
 <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="flex items-center justify-between gap-3">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_imagenes_servicio")}</label>
@@ -3386,21 +3344,17 @@ export default function ModalOferente({
         )}
         {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
       </div>
-      </>,true)}
-
-      {featureCard(detailCopy.additional,<>
-{additionalVenueEditor}
-      </>,false)}
-
-      {featureCard(includedLabel+" / "+notIncludedLabel,<>
+</>,serviceImages.length>1)}
+    {featureCard(featureCopy.included,featureCopy.includedHelp,<>
 {sectionHeading(layoutCopy.details)}
       <div className="space-y-4">
         <MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
-      </>,true)}
-
-      {featureCard(mt("oferente_links_contacto"),<>
+</>,Boolean(included.trim()||notIncluded.trim()||providerDetails.prestaciones.length||providerDetails.excludedPrestaciones.length))}
+    {featureCard(featureCopy.requirements,featureCopy.requirementsHelp,<MaterialTextarea isContanos value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>,Boolean(providerDetails.requirements.trim()))}
+    {featureCard(featureCopy.dates,featureCopy.datesHelp,<><label className="block text-sm font-medium">{priceChoiceCopy.date}<input type="date" value={providerDetails.startDate} onChange={e=>updateDetails("startDate",e.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 p-3"/></label><MaterialTextarea isContanos value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></>,Boolean(providerDetails.availability.trim()||providerDetails.startDate))}
+    {featureCard(featureCopy.contact,featureCopy.contactHelp,<>
 <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 flex items-center justify-between">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_links_contacto")}</label>
@@ -3421,13 +3375,34 @@ export default function ModalOferente({
           ))}
         </div>
       </div>
-      </>,true)}
+</>,contactLinks.some(v=>Boolean(v.url.trim()&&normalizeProviderLink(v.url,v.kind))))}
+    {featureCard(featureCopy.countries,featureCopy.countriesHelp,passportEditor,Boolean(passportCountries.length))}
+    {featureCard(featureCopy.organization,featureCopy.organizationHelp,<div className="space-y-3">
 
-      {canShowIntro?<details className="rounded-xl border border-cyan-100 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit} · {mt("oferente_precio_moneda")}</summary>{offerPriceEditor}</details>:offerPriceEditor}
-
-      {paidPlanCard}
-    </>
-  );
+      
+        <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_logo_label")}</label>
+          <div className="mt-3 flex items-center gap-3">
+            <label htmlFor="provider-logo-upload" className="grid h-20 w-20 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-2xl border border-[#BFEAF3] bg-[#F4FCFD]">
+              {providerLogo ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={providerLogo} alt={mt("oferente_logo_label")} className="h-full w-full object-cover" />
+                </>
+              ) : <Upload className="h-7 w-7 text-[#0B8FA3]" />}
+            </label>
+            <div className="min-w-0 flex-1">
+              <input id="provider-logo-upload" type="file" accept="image/*" onChange={(event) => handleProviderLogoUpload(event.target.files?.[0] ?? null)} className="sr-only" />
+              <label htmlFor="provider-logo-upload" className="inline-flex cursor-pointer items-center rounded-xl bg-[#EAF9FB] px-4 py-2 text-sm font-bold text-[#007D92] transition hover:bg-[#D8F3F0]">
+                {mt("oferente_seleccionar_imagen")}
+              </label>
+              <p className="mt-2 truncate text-xs text-slate-500">{providerLogoName || mt("oferente_ninguna_imagen")}</p>
+            </div>
+          </div>
+        </div>
+<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>{primaryVenueEditor}{additionalVenueEditor}</div>,Boolean(providerLogo&&primaryVenue.country))}
+    {canShowIntro?<><button type="button" disabled={formLocked} onClick={goReview} className="w-full rounded-xl bg-[#273166] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{featureCopy.next} · {featuredPriceBreakdown.finalLabel}</button><button type="button" onClick={()=>{setStep("basic");setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}} className="w-full text-sm text-[#007D92]">{questionsCopy.back}</button></>:paidPlanCard}
+  </>;
 
 
   const reviewValue = (value: string) => <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">{value.trim() || <span className="text-slate-400">{reviewCopy.notSet}</span>}</p>;
@@ -3702,8 +3677,8 @@ export default function ModalOferente({
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-4 sm:p-6 pb-24 sm:pb-24 space-y-5">
             {!showIntro&&!freeSubmissionComplete&&<div className="flex items-center justify-center flex-col text-center">
-              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : step==="basic"&&canShowIntro&&!reviewEditingBasic?(basicPhase==="questions"?questionsCopy.title:questionsCopy.confirm):t("conecta_con_viajeros")}</h2>
-              {step !== "review" && !(step==="basic"&&canShowIntro&&!reviewEditingBasic) && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
+              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step==="featured"&&canShowIntro?featureCopy.heading:step === "review" ? reviewCopy.heading : step==="basic"&&canShowIntro&&!reviewEditingBasic?(basicPhase==="questions"?questionsCopy.title:questionsCopy.confirm):t("conecta_con_viajeros")}</h2>
+              {step==="featured"&&canShowIntro&&<p className="mt-2 text-sm text-slate-600">{featureCopy.help}</p>}{step !== "review" && !(step==="featured"&&canShowIntro) && !(step==="basic"&&canShowIntro&&!reviewEditingBasic) && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
             </div>}
             <PaymentStatusPanel
               state={paymentUi}
