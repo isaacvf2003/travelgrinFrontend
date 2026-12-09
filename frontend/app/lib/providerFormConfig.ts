@@ -113,7 +113,7 @@ export function configuredQuestions(categories:CatalogCategory[],blocks:CatalogB
     const excluded=new Set(setting?.excludedCategoryIds??[]);
     const taxonomy=questionTaxonomy(b.id);
     const options=catalog.options.filter(c=>c.effectiveTaxonomy===taxonomy&&((c.formPublicVisible&&sources.has(c.sourceBlockId))||selected.has(c.id))&&!excluded.has(c.id)).map(c=>({id:c.id,value:c.description,label:localized(c.descriptionI18n,locale,c.description)}));
-    return [{key:b.id,label:setting?.titles[locale]||b.label,options,maxSelections:taxonomy==="tipos"?1:setting?.maxSelections??b.max}];
+    return [{key:b.id,label:setting?.titles[locale]||b.label,options,maxSelections:taxonomy==="tipos"||b.id==="field-cost"?1:setting?.maxSelections??b.max}];
   });
 }
 function localized(value:unknown,locale:string,fallback:string) {

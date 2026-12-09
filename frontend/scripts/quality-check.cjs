@@ -54,7 +54,21 @@ function load(file) {
   formBlocks[0].label='Renamed block'; formCategories[1].description='Renamed room';
   assert.equal(selectedOptions(),'child');
   assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[]},'es').find(q=>q.key==='field-included').options.map(o=>o.id).join(','),'parent,child');
+  assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[{blockId:'field-cost',titles:{},extraBlockIds:[],extraCategoryIds:[],excludedCategoryIds:[],maxSelections:3}]},'es').find(q=>q.key==='field-cost').maxSelections,1);
   console.log('PASS: inherited service taxonomy and stable configured category selection');
+  // Exercise the administrative importer using the real mapping block and isolated data.
+  const adminSource=fs.readFileSync(path.join(root,'app/tgn-panel-control/ui/AdminPanel.tsx'),'utf8');
+  const mappingStart=adminSource.indexOf('    const rawCategories = Array.from(new Set([',adminSource.indexOf('  const applyOferenteToPublication ='));
+  const mappingEnd=adminSource.indexOf('    const profileTypes =',mappingStart);
+  assert.ok(mappingStart>0 && mappingEnd>mappingStart);
+  const mappingJs=ts.transpileModule(adminSource.slice(mappingStart,mappingEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+  const mapImported=new Function('extra','selected','categories','resolveCategoryTaxonomyType',`const normalizeStringArray=v=>Array.isArray(v)?v:typeof v==='string'&&v?[v]:[]; const normalizeComparable=v=>String(v).toLowerCase(); ${mappingJs}; return {mappedCategories,mappedSubcategories,categoryModalities};`);
+  const mapped=mapImported({category:['Trip'],filterSelections:['Early','Remote']},{},[{id:'c',description:'Trip',taxonomyType:'categoria'},{id:'r',description:'When',taxonomyType:'categoria'},{id:'child',parentId:'r',description:'Early',taxonomyType:'filtro'},{id:'m',description:'Remote',taxonomyType:'modalidad'}],c=>c.taxonomyType);
+  assert.deepEqual(mapped.mappedCategories,['Trip','When']);
+  assert.deepEqual(mapped.mappedSubcategories,['Early']);
+  assert.deepEqual(mapped.categoryModalities,['Remote']);
+  console.log('PASS: provider classifications reach their administrative taxonomy fields');
+
 
   // Inline review navigation: run the actual event handlers with no payment network.
   const reviewSource = fs.readFileSync(path.join(root,'components/ModalOferente/index.tsx'),'utf8');

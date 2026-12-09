@@ -6600,7 +6600,12 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     setApprovedProviderExpandedEmail(null);
     const extra = parseTravelServiceExtra(selected);
 
-    const rawCategories = normalizeStringArray((extra.category as string[] | string | undefined) ?? selected.category);
+    // General answers from the provider are category-taxonomy selections too.
+    // Keep the main categories and these filters together when reconstructing the editor.
+    const rawCategories = Array.from(new Set([
+      ...normalizeStringArray((extra.category as string[] | string | undefined) ?? selected.category),
+      ...normalizeStringArray(extra.filterSelections as string[] | string | undefined),
+    ]));
     const byId = new Map(categories.map((category) => [category.id, category]));
     const resolveRoot = (category: Category) => {
       let current: Category | undefined = category;
@@ -6623,8 +6628,8 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
       }));
     });
     const selectedCategoryMetas = rawCategories.map((value) => categoryAliasToMeta.get(normalizeComparable(value)) ?? { value, root: value, taxonomy: "categoria", parentId: null });
-    const mappedCategories = Array.from(new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria").map((item) => item.root).filter(Boolean)));
-    const mappedSubcategories = Array.from(new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria" && item.parentId).map((item) => item.value).filter(Boolean)));
+    const mappedCategories = Array.from(new Set(selectedCategoryMetas.filter((item) => item.taxonomy === "categoria" || item.taxonomy === "filtro").map((item) => item.root).filter(Boolean)));
+    const mappedSubcategories = Array.from(new Set(selectedCategoryMetas.filter((item) => (item.taxonomy === "categoria" || item.taxonomy === "filtro") && item.parentId).map((item) => item.value).filter(Boolean)));
     const categoryActivities = selectedCategoryMetas.filter((item) => item.taxonomy === "actividad").map((item) => item.root || item.value).filter(Boolean);
     const categoryModalities = selectedCategoryMetas.filter((item) => item.taxonomy === "modalidad").map((item) => item.root || item.value).filter(Boolean);
     const categoryTypes = selectedCategoryMetas.filter((item) => ["tipo", "tipos"].includes(item.taxonomy || "")).map((item) => item.root || item.value).filter(Boolean);

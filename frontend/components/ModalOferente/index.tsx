@@ -18,7 +18,7 @@ import CountryMultiSelect from "../CountryMultiSelect";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
-import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
+import { canonicalTaxonomy, configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import ProviderClassificationAssistant, { type ClassificationSuggestion, type PublicationDraft } from "./ProviderClassificationAssistant";
 import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGallery";
 import PublicationSidebarCard from "@/app/publicacion/[id]/_components/PublicationSidebarCard";
@@ -2003,15 +2003,17 @@ export default function ModalOferente({
 
   const taxonomyFor = (category: Category, byId: Map<string, Category>): string => {
     let current: Category | undefined = category;
-    let depth = 0;
-    while (current && depth < 10) {
+    let blockId = "";
+    const visited = new Set<string>();
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id);
+      if (!blockId && current.blockId) blockId = current.blockId;
       const own = normalize(current.taxonomyType);
-      if (own && !["inherit", "predeterminado", "default"].includes(own)) return own;
-      if (!current.parentId) break;
-      current = byId.get(current.parentId);
-      depth += 1;
+      if (own && !["inherit", "predeterminado", "default"].includes(own)) return canonicalTaxonomy(own) ?? own;
+      current = current.parentId ? byId.get(current.parentId) : undefined;
     }
-    return normalize(category.taxonomyType);
+    const block = filterGroups.find(group => group.id === blockId);
+    return canonicalTaxonomy(block?.taxonomyType) ?? "categoria";
   };
 
   const resolveCategoryRoot = useCallback((category: Category, byId: Map<string, Category>) => {
@@ -2033,7 +2035,7 @@ export default function ModalOferente({
       .filter((c) => c.isPublicVisible !== false && wanted.includes(taxonomyFor(c, byId)))
       .map((c) => ({ value: c.description, label: c.descriptionI18n?.[modalLocale] || c.description }))
       .filter((c) => c.value);
-  }, [categories, modalLocale]);
+  }, [categories, filterGroups, modalLocale]);
 
   const categoriaOptionGroups = useMemo<SelectOptionGroup[]>(() => {
     const byId = new Map(categories.map((category) => [category.id, category]));
@@ -2068,7 +2070,7 @@ export default function ModalOferente({
       ...group,
       children: uniqueOptions(group.children),
     }));
-  }, [categories, resolveCategoryRoot, modalLocale]);
+  }, [categories, filterGroups, resolveCategoryRoot, modalLocale]);
 
   const categoriaOptions = useMemo(
     () => uniqueOptions(
