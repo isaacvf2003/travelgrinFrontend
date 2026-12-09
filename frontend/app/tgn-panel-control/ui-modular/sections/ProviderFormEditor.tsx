@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import ModalOferente from "@/components/ModalOferente";
 import { emptyFormConfig, genericCatalog, sanitizeFormConfig, providerQuestions, questionTaxonomy, defaultSourceIds, type CatalogCategory, type CatalogBlock, type FormQuestionConfig, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import { Monitor, Smartphone, Settings2, Save, RefreshCw } from "lucide-react";
-type Stage="intro"|"basic"|"featured"|"review";
-const stages:{id:Stage;label:string}[]=[{id:"intro",label:"Inicio"},{id:"basic",label:"Datos y plan"},{id:"featured",label:"Destacado"},{id:"review",label:"Revisión"}];
+type Stage="intro"|"basic"|"confirm"|"featured"|"review";
+const stages:{id:Stage;label:string}[]=[{id:"intro",label:"Inicio"},{id:"basic",label:"5 preguntas"},{id:"confirm",label:"Vista previa y plan"},{id:"featured",label:"Destacado"},{id:"review",label:"Revisión"}];
 const langs=["es","en","pt","it"] as const;
 const blank=(blockId:string):FormQuestionConfig=>({blockId,titles:{},extraBlockIds:[],extraCategoryIds:[],excludedCategoryIds:[],maxSelections:providerQuestions.find(q=>q.id===blockId)?.max??10,useDefaultSources:true});
 const toggle=(items:string[],id:string)=>items.includes(id)?items.filter(x=>x!==id):[...items,id];
@@ -58,7 +58,7 @@ export default function ProviderFormEditor(){
     }catch(e){setMessage(e instanceof Error?e.message:"No se pudo guardar.")}
     finally{setSaving(false)}
   };
-  const choose=(id:string)=>{setActive(id);setSearch("");if(stage==="intro"||stage==="featured")setStage("basic");};
+  const choose=(id:string)=>{setActive(id);setSearch("");const target=providerQuestions.find(q=>q.id===id);setStage(target?.phase==="basic"?"basic":"confirm");};
   const ownIds=new Set(eligibleOptions.filter(c=>defaultIds.includes(c.sourceBlockId)||question.extraBlockIds.includes(c.sourceBlockId)).map(c=>c.id));
   const filtered=eligibleOptions.filter(c=>(c.description+" "+blockName(c.sourceBlockId)).toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="space-y-4">
