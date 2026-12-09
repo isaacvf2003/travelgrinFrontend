@@ -1,33 +1,73 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
-import { Sparkles,ChevronDown } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import TurnstileWidget from "@/components/TurnstileWidget";
 export type ClassificationSuggestion={question:string;id:string;value:string;label:string;evidence:string};
 export type PublicationDraft=Partial<Record<"title"|"description"|"requirements"|"availability"|"included"|"notIncluded"|"providerDescription",string>>;
 type Locale="es"|"en"|"pt"|"it";
 const copy={
-es:{title:"Sugerir filtros con IA",help:"Analiza la descripción de tu oferta y confirma únicamente las opciones correctas. No se publica nada automáticamente.",run:"Analizar descripción",busy:"Analizando…",empty:"No hay sugerencias respaldadas.",error:"No se pudo analizar. Puedes continuar manualmente.",apply:"Incorporar",done:"Incorporado",limit:"Revisa las opciones y el límite de esta pregunta.",preview:"Modo de prueba, sin llamadas reales."},
-en:{title:"Suggest filters with AI",help:"Analyze your offer description and confirm only correct options. Nothing is published automatically.",run:"Analyze description",busy:"Analyzing…",empty:"No supported suggestions.",error:"Analysis unavailable. Continue manually.",apply:"Apply",done:"Applied",limit:"Check the question options and selection limit.",preview:"Test mode, no real requests."},
-pt:{title:"Sugerir filtros com IA",help:"Analise a descrição da oferta e confirme apenas opções corretas. Nada é publicado automaticamente.",run:"Analisar descrição",busy:"Analisando…",empty:"Nenhuma sugestão comprovada.",error:"Não foi possível analisar. Continue manualmente.",apply:"Aplicar",done:"Aplicado",limit:"Confira as opções e o limite da pergunta.",preview:"Modo de teste, sem chamadas reais."},
-it:{title:"Suggerisci filtri con IA",help:"Analizza la descrizione e conferma solo le opzioni corrette. Nulla viene pubblicato automaticamente.",run:"Analizza descrizione",busy:"Analisi…",empty:"Nessun suggerimento supportato.",error:"Analisi non disponibile. Continua manualmente.",apply:"Applica",done:"Applicato",limit:"Controlla le opzioni e il limite della domanda.",preview:"Modalità prova, nessuna chiamata reale."}
+es:{title:"Filtros sugeridos por IA",help:"La IA propuso estos filtros. Toca «Cambiar» si algo no va.",waiting:"Verificando seguridad para preparar tu publicación…",busy:"Preparando título, descripción y filtros…",retry:"Reintentar con IA",run:"Analizar oferta",empty:"Revisa los campos que faltan. Puedes completarlos manualmente.",error:"No pudimos preparar la publicación con IA. Puedes reintentar o completar los datos.",limit:"Se alcanzó el límite de análisis. Intenta más tarde o continúa manualmente.",challenge:"No se pudo validar la seguridad. Reintenta cuando termine la verificación.",input:"Añade una descripción de tu oferta y completa las preguntas anteriores.",preview:"Vista de prueba: no se consume IA.",apply:"Incorporar",done:"Incorporado",draft:"Usar borrador"},
+en:{title:"AI-suggested filters",help:"AI suggested these filters. Select Change if anything is incorrect.",waiting:"Checking security before preparing your publication…",busy:"Preparing title, description and filters…",retry:"Retry AI",run:"Analyze offer",empty:"Review any missing fields. You can fill them manually.",error:"We couldn't prepare your publication with AI. Retry or fill in the details manually.",limit:"Analysis limit reached. Try later or continue manually.",challenge:"Security verification failed. Retry after verification.",input:"Add an offer description and complete the previous questions.",preview:"Test preview: no AI usage.",apply:"Apply",done:"Applied",draft:"Use draft"},
+pt:{title:"Filtros sugeridos pela IA",help:"A IA sugeriu estes filtros. Toque em Alterar se algo estiver incorreto.",waiting:"Verificando segurança antes de preparar a publicação…",busy:"Preparando título, descrição e filtros…",retry:"Tentar novamente",run:"Analisar oferta",empty:"Revise os campos que faltam. Você pode preenchê-los manualmente.",error:"Não foi possível preparar a publicação com IA. Tente novamente ou preencha manualmente.",limit:"Limite de análise atingido. Tente mais tarde ou continue manualmente.",challenge:"Falha na verificação de segurança. Tente novamente após a verificação.",input:"Adicione uma descrição e complete as perguntas anteriores.",preview:"Modo de teste: sem consumo de IA.",apply:"Aplicar",done:"Aplicado",draft:"Usar rascunho"},
+it:{title:"Filtri suggeriti dall’IA",help:"L’IA ha suggerito questi filtri. Tocca Modifica se qualcosa non va.",waiting:"Verifica di sicurezza prima di preparare la pubblicazione…",busy:"Preparazione di titolo, descrizione e filtri…",retry:"Riprova con IA",run:"Analizza offerta",empty:"Controlla i campi mancanti. Puoi completarli manualmente.",error:"Impossibile preparare la pubblicazione con IA. Riprova o compila manualmente.",limit:"Limite di analisi raggiunto. Riprova più tardi o continua manualmente.",challenge:"Verifica di sicurezza non riuscita. Riprova dopo la verifica.",input:"Aggiungi una descrizione e completa le domande precedenti.",preview:"Modalità prova: nessun consumo IA.",apply:"Applica",done:"Applicato",draft:"Usa bozza"}
 };
-export default function ProviderClassificationAssistant({locale,description,name="",destination="",answers="",auto=false,preview,disabled,onApply,onDraft,onSuggestions}:{locale:Locale;description:string;name?:string;destination?:string;answers?:string;auto?:boolean;preview:boolean;disabled:boolean;onApply:(value:ClassificationSuggestion)=>boolean;onDraft?:(draft:PublicationDraft)=>void;onSuggestions?:(rows:ClassificationSuggestion[])=>string[]}){
- const t=copy[locale];const [open,setOpen]=useState(auto);const [token,setToken]=useState("");const [reset,setReset]=useState(0);const [busy,setBusy]=useState(false);const [suggestions,setSuggestions]=useState<ClassificationSuggestion[]>([]);const [applied,setApplied]=useState<string[]>([]);const [feedback,setFeedback]=useState("");const request=useRef<AbortController|null>(null);const autoAttempted=useRef(false);const [draft,setDraft]=useState<PublicationDraft|null>(null);
- useEffect(()=>()=>request.current?.abort(),[]);
- useEffect(()=>{request.current?.abort();request.current=null;setBusy(false);setSuggestions([]);setApplied([]);setDraft(null);setFeedback("");setToken("");setReset(n=>n+1);autoAttempted.current=false;},[description]);
+export default function ProviderClassificationAssistant({locale,description,name="",destination="",answers="",auto=false,preview,disabled,completed=false,onComplete,onApply,onDraft,onSuggestions}:{locale:Locale;description:string;name?:string;destination?:string;answers?:string;auto?:boolean;preview:boolean;disabled:boolean;completed?:boolean;onComplete?:()=>void;onApply:(value:ClassificationSuggestion)=>boolean;onDraft?:(draft:PublicationDraft)=>void;onSuggestions?:(rows:ClassificationSuggestion[])=>string[]}){
+ const t=copy[locale];
+ const [token,setToken]=useState("");
+ const [reset,setReset]=useState(0);
+ const [busy,setBusy]=useState(false);
+ const [success,setSuccess]=useState(false);
+ const [feedback,setFeedback]=useState<"error"|"limit"|"challenge"|"empty"|null>(null);
+ const [suggestions,setSuggestions]=useState<ClassificationSuggestion[]>([]);
+ const [applied,setApplied]=useState<string[]>([]);
+ const [draft,setDraft]=useState<PublicationDraft|null>(null);
+ const request=useRef<AbortController|null>(null);
+ const attempted=useRef(false);
+ const latest=useRef({onApply,onDraft,onSuggestions,onComplete});
+ latest.current={onApply,onDraft,onSuggestions,onComplete};
+ const enough=Boolean(description.trim()&&(description.trim().length>=20||answers.trim().length>=20));
+ const done=completed||success;
+ useEffect(()=>{return()=>{request.current?.abort();request.current=null;};},[]);
+ useEffect(()=>{request.current?.abort();request.current=null;attempted.current=false;setBusy(false);setSuccess(false);setFeedback(null);setSuggestions([]);setApplied([]);setDraft(null);setToken("");setReset(n=>n+1);},[description,name,destination,locale]);
  const analyze=async()=>{
-  if(preview||disabled||busy||request.current||!token||description.trim().length<20)return;
-  const controller=new AbortController();request.current=controller;setBusy(true);setFeedback("");setSuggestions([]);setApplied([]);
+  if(preview||disabled||busy||request.current||!token||!enough||done)return;
+  attempted.current=true;
+  const controller=new AbortController();request.current=controller;
+  const timer=setTimeout(()=>controller.abort(),55000);
+  setBusy(true);setFeedback(null);
   try{
-   const res=await fetch("/api/oferente-classify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({locale,description,name,destination,answers,turnstileToken:token}),signal:controller.signal});const data=await res.json();
-   if(!res.ok||!data.ok||!Array.isArray(data.suggestions))throw Error();
-   const rows=data.suggestions.filter((s:any)=>s&&["question","id","value","label","evidence"].every(k=>typeof s[k]==="string")).slice(0,60);
-   if(!controller.signal.aborted){setSuggestions(rows);if(auto&&onSuggestions)setApplied(onSuggestions(rows));const result:PublicationDraft={};for(const key of ["title","description","requirements","availability","included","notIncluded","providerDescription"] as const){const value=data.draft?.[key];if(typeof value==="string"&&value.trim())result[key]=value.slice(0,key==="title"?120:500);}if(Object.keys(result).length){setDraft(result);if(auto)onDraft?.(result);}else if(!rows.length)setFeedback(t.empty);}
-  }catch{if(!controller.signal.aborted)setFeedback(t.error)}
-  finally{if(request.current===controller){request.current=null;setBusy(false);setToken("");setReset(n=>n+1)}}
+   const res=await fetch("/api/oferente-classify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({locale,description,name,destination,answers,turnstileToken:token}),signal:controller.signal});
+   const data=await res.json().catch(()=>null);
+   if(!res.ok||!data?.ok||!Array.isArray(data.suggestions)){
+    if(request.current===controller)setFeedback(res.status===429?"limit":data?.code==="CHALLENGE"||data?.code==="CHALLENGE_UNAVAILABLE"?"challenge":"error");
+    return;
+   }
+   const rows:ClassificationSuggestion[]=data.suggestions.filter((s:any)=>s&&["question","id","value","label","evidence"].every(k=>typeof s[k]==="string")).slice(0,60);
+   const result:PublicationDraft={};
+   for(const key of ["title","description","requirements","availability","included","notIncluded","providerDescription"] as const){const value=data.draft?.[key];if(typeof value==="string"&&value.trim())result[key]=value.slice(0,key==="title"?120:500);}
+   if(controller.signal.aborted||request.current!==controller)return;
+   setSuggestions(rows);
+   if(Object.keys(result).length)setDraft(result);
+   if(auto){
+    if(latest.current.onSuggestions)setApplied(latest.current.onSuggestions(rows));
+    if(Object.keys(result).length)latest.current.onDraft?.(result);
+    if(rows.length||Object.keys(result).length){setSuccess(true);latest.current.onComplete?.();}
+   }
+   if(!rows.length&&!Object.keys(result).length)setFeedback("empty");
+  }catch{if(request.current===controller)setFeedback("error");}
+  finally{clearTimeout(timer);if(request.current===controller){request.current=null;setBusy(false);setToken("");setReset(n=>n+1);}}
  };
- useEffect(()=>{if(auto)setOpen(true);},[auto]);
- useEffect(()=>{if(auto&&open&&!preview&&!disabled&&!busy&&token&&description.trim().length>=20&&!autoAttempted.current){autoAttempted.current=true;void analyze();}},[auto,open,preview,disabled,busy,token,description]);
- const draftCopy=({es:{title:"Borrador de tu publicación",apply:"Usar borrador",help:"Revisa y edita los datos propuestos antes de enviar."},en:{title:"Your publication draft",apply:"Use draft",help:"Review and edit the proposed information before submitting."},pt:{title:"Rascunho da publicação",apply:"Usar rascunho",help:"Revise e edite os dados propostos antes de enviar."},it:{title:"Bozza della pubblicazione",apply:"Usa bozza",help:"Rivedi e modifica i dati proposti prima di inviare."}} as const)[locale];
- return <section className="rounded-2xl border border-[#BFEAF3] bg-white shadow-sm"><button type="button" aria-expanded={open} onClick={()=>setOpen(v=>!v)} className="flex w-full items-center gap-3 p-4 text-left text-sm font-semibold text-[#273166]"><Sparkles className="h-5 w-5 text-[#0B8FA3]"/><span className="flex-1">{t.title}</span><ChevronDown className={`h-4 w-4 transition ${open?"rotate-180":""}`}/></button>{open&&<div className="space-y-3 border-t border-cyan-100 p-4"><p className="text-xs text-slate-600">{preview?t.preview:t.help}</p>{!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact"/>}<button type="button" disabled={preview||disabled||busy||!token||description.trim().length<20} onClick={()=>void analyze()} className="w-full rounded-xl bg-[#273166] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy?t.busy:t.run}</button>{feedback&&<p role="status" className="text-sm text-slate-600">{feedback}</p>}{draft&&<article className="space-y-2 rounded-xl border border-cyan-100 bg-cyan-50 p-3"><h4 className="text-sm font-bold text-[#273166]">{draftCopy.title}</h4><p className="text-xs text-slate-600">{draftCopy.help}</p><p className="text-sm font-semibold">{draft.title}</p><p className="whitespace-pre-wrap break-words text-sm">{draft.description}</p><button type="button" disabled={disabled} onClick={()=>onDraft?.(draft)} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#007D92]">{draftCopy.apply}</button></article>}{suggestions.map(s=>{const id=s.question+":"+s.id;return <article key={id} className="space-y-2 rounded-xl border p-3"><p className="text-sm font-semibold text-[#273166]">{s.label}</p><p className="break-words text-xs text-slate-600">{s.evidence}</p><button type="button" disabled={disabled||applied.includes(id)} onClick={()=>{if(onApply(s)){setApplied(prev=>[...prev,id]);setFeedback("");}else setFeedback(t.limit);}} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{applied.includes(id)?t.done:t.apply}</button></article>})}</div>}</section>;
+ useEffect(()=>{if(auto&&!preview&&!disabled&&!busy&&token&&enough&&!done&&!attempted.current)void analyze();},[auto,preview,disabled,busy,token,enough,done]);
+ return <section className="space-y-2 text-sm text-[#273166]">
+  <div className="flex items-center gap-2 font-semibold"><Sparkles className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>{t.title}</div>
+  {preview?<p className="text-xs text-slate-600">{t.preview}</p>:done&&auto?<p className="text-xs text-slate-600">{t.help}</p>:<>
+   {!enough?<p role="status" className="text-xs text-slate-600">{t.input}</p>:<>
+    <p role="status" className="text-xs text-slate-600">{busy?t.busy:feedback?t[feedback]:auto?t.waiting:t.help}</p>
+    <div className={token?"hidden":""} aria-hidden={Boolean(token)}><TurnstileWidget onTokenChange={setToken} resetKey={reset} size="normal"/></div>
+    {(!auto||feedback)&&<button type="button" disabled={disabled||busy||!token} onClick={()=>void analyze()} className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{busy?t.busy:feedback?t.retry:t.run}</button>}
+   </>}
+   {!auto&&draft&&<button type="button" disabled={disabled} onClick={()=>onDraft?.(draft)} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92]">{t.draft}</button>}
+   {!auto&&suggestions.map(s=>{const id=s.question+":"+s.id;return <div key={id} className="flex items-center justify-between gap-2 rounded-lg border p-2"><span>{s.label}</span><button type="button" disabled={disabled||applied.includes(id)} onClick={()=>{if(latest.current.onApply(s))setApplied(prev=>[...prev,id]);}} className="text-xs font-semibold text-[#007D92]">{applied.includes(id)?t.done:t.apply}</button></div>})}
+  </>}
+ </section>;
 }
