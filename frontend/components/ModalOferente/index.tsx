@@ -3177,6 +3177,7 @@ export default function ModalOferente({
       </div>
   );
 
+  const featureCard=(label:string,children:React.ReactNode,initialOpen=false)=><details open={initialOpen||undefined} className="group rounded-2xl border border-[#BFEAF3] bg-white/80 p-4 shadow-sm"><summary className="cursor-pointer list-none font-semibold text-[#273166] focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30"><span className="flex items-center gap-3"><span className="grid h-8 w-8 place-items-center rounded-lg bg-cyan-50 text-[#007D92]">+</span><span className="flex-1">{label}</span><span className="text-[#007D92] transition group-open:rotate-180">⌄</span></span></summary><div className="mt-4 space-y-4">{children}</div></details>;
   const featuredStep = (
     <>
       <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-900">
@@ -3184,7 +3185,8 @@ export default function ModalOferente({
       </div>
 
       {websiteImport("featured")}
-      {sectionHeading(layoutCopy.media)}
+      {featureCard(layoutCopy.media,<>
+{sectionHeading(layoutCopy.media)}
       <div className="grid grid-cols-1 gap-4">
         <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_logo_label")}</label>
@@ -3211,8 +3213,10 @@ export default function ModalOferente({
           {featuredContentEditor}
         </div>
       </div>
+      </>,true)}
 
-      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+      {featureCard(mt("oferente_sede"),<>
+<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
         <p className="mb-3 text-xs leading-relaxed text-slate-600">{layoutCopy.hqHelp}</p>
         <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
@@ -3250,8 +3254,10 @@ export default function ModalOferente({
         </div>
         <p className="mt-3 text-xs text-slate-500">{mt("oferente_sede_helper")}</p>
       </div>
+      </>,true)}
 
-      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+      {featureCard(mt("oferente_imagenes_servicio"),<>
+<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="flex items-center justify-between gap-3">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_imagenes_servicio")}</label>
           <span className="text-xs text-slate-500">{serviceImages.length}/5</span>
@@ -3276,16 +3282,22 @@ export default function ModalOferente({
         )}
         {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
       </div>
+      </>,true)}
 
-      {additionalVenueEditor}
+      {featureCard(detailCopy.additional,<>
+{additionalVenueEditor}
+      </>,false)}
 
-      {sectionHeading(layoutCopy.details)}
+      {featureCard(includedLabel+" / "+notIncludedLabel,<>
+{sectionHeading(layoutCopy.details)}
       <div className="space-y-4">
         <MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       </div>
+      </>,true)}
 
-      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+      {featureCard(mt("oferente_links_contacto"),<>
+<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 flex items-center justify-between">
           <label className="text-sm font-semibold text-[#273166]">{mt("oferente_links_contacto")}</label>
           <button type="button" onClick={() => setContactLinks((prev) => [...prev, { kind: "web", url: "", label: "" }])} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">{mt("oferente_anadir_link")}</button>
@@ -3305,6 +3317,7 @@ export default function ModalOferente({
           ))}
         </div>
       </div>
+      </>,true)}
 
       {offerPriceEditor}
 
