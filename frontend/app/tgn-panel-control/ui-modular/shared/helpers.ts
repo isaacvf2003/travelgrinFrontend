@@ -1,6 +1,7 @@
 "use client";
 
 import { cleanAndRepairText } from "@/app/lib/encodingUtils";
+import { providerQuestions } from "@/app/lib/providerFormConfig";
 import { type I18nRecord } from "@/app/lib/i18nContent";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 import {
@@ -1064,4 +1065,51 @@ export function detailStatusBadgeClass(value: string) {
     return "border-amber-200 bg-amber-50 text-amber-800";
   }
   return "border-sky-200 bg-sky-50 text-sky-700";
+}
+
+
+// Read-only view of validated provider answers; keep the original submission distinct
+// from editable publication text and do not expose arbitrary request metadata.
+export function providerSubmissionDetailRows(extra: Record<string, unknown> | null | undefined): {label:string;value:string}[] {
+  const data=extra??{};
+  const rows:{label:string;value:string}[]=[];
+  const add=(label:string,value:unknown)=>{
+    const text=typeof value==="string"?value.trim():Array.isArray(value)?normalizeStringArray(value).join(" · "):"";
+    if(text)rows.push({label,value:text});
+  };
+  add("Filtros seleccionados",data.filterSelections);
+  add("Prestaciones incluidas",data.prestaciones);
+  add("Prestaciones excluidas",data.excludedPrestaciones);
+  add("Fecha de inicio",data.startDate);
+  add("Requisitos",data.requirements);
+  add("Disponibilidad y duración",data.availability);
+  add("Sobre la organización",data.providerDescription);
+  add("Año de inicio de actividad",data.providerStartYear);
+  add("Países clave",data.keyCountries);
+  add("Orientación para el viaje",data.travelOrientation);
+  add("Mapa del destino",data.destinationMapUrl);
+  add("Mapa de la sede principal",data.headquarterMapUrl);
+  if(Array.isArray(data.venues)){
+    data.venues.forEach((raw,index)=>{
+      if(!raw||typeof raw!=="object")return;
+      const venue=raw as Record<string,unknown>;
+      add(index===0?"Sede principal":"Sede adicional "+index,[venue.city,venue.country,venue.mapUrl].filter(v=>typeof v==="string"&&v.trim()).join(" · "));
+    });
+  }
+  if(Array.isArray(data.socialLinksDetailed)){
+    for(const raw of data.socialLinksDetailed){
+      if(!raw||typeof raw!=="object")continue;
+      const link=raw as Record<string,unknown>;
+      add("Contacto · "+String(link.label||link.kind||"Web"),link.url);
+    }
+  }
+  if(Array.isArray(data.conditionalDetails)){
+    for(const raw of data.conditionalDetails){
+      if(!raw||typeof raw!=="object")continue;
+      const answer=raw as Record<string,unknown>;
+      const question=providerQuestions.find(q=>q.id===answer.question)?.titles.es||"Respuesta adicional";
+      add([question,answer.category,answer.label].filter(v=>typeof v==="string"&&v.trim()).join(" · "),answer.value);
+    }
+  }
+  return rows;
 }
