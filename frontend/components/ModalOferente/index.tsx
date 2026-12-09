@@ -18,12 +18,12 @@ import CountryMultiSelect from "../CountryMultiSelect";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
-import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
+import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
 type Props = {
   onClose: () => void;
-  preview?: { stage: "intro" | "basic" | "featured" | "review"; config: ProviderFormConfig; mobile?: boolean; onConfigure?: (blockId:string)=>void };
+  preview?: { stage: "intro" | "basic" | "confirm" | "featured" | "review"; config: ProviderFormConfig; mobile?: boolean; onConfigure?: (blockId:string)=>void };
   initialEmail?: string;
   lockEmail?: boolean;
   showMonthlyPlanOption?: boolean;
@@ -555,14 +555,14 @@ type PaymentUiState = {
 const CURRENCY_OPTIONS = ["ARS", "USD", "EUR", "BRL", "CLP", "COP", "MXN", "PEN", "UYU", "JPY"];
 type PriceEntry = { currency: string; amount: string };
 type VenueEntry = { country: string; city: string; mapUrl: string };
-type ProviderDetails = { destinationCity:string; activity:string[]; modality:string[]; filterSelections:string[]; passportMode:""|"all"|"only"|"except"; providerDescription:string; providerStartYear:string; requirements:string; availability:string; additionalVenues:VenueEntry[] };
-const blankDetails:ProviderDetails={destinationCity:"",activity:[],modality:[],filterSelections:[],passportMode:"",providerDescription:"",providerStartYear:"",requirements:"",availability:"",additionalVenues:[]};
+type ProviderDetails = { destinationCity:string; activity:string[]; modality:string[]; filterSelections:string[]; prestaciones:string[]; excludedPrestaciones:string[]; passportMode:""|"all"|"only"|"except"; providerDescription:string; providerStartYear:string; requirements:string; availability:string; additionalVenues:VenueEntry[] };
+const blankDetails:ProviderDetails={destinationCity:"",activity:[],modality:[],filterSelections:[],prestaciones:[],excludedPrestaciones:[],passportMode:"",providerDescription:"",providerStartYear:"",requirements:"",availability:"",additionalVenues:[]};
 function readProviderDetails(value:any, legacy=false):ProviderDetails {
   const arr=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==="string").slice(0,20):[];
   const txt=(v:unknown,max=500)=>typeof v==="string"?v.slice(0,max):"";
   const mode=value?.passportMode??value?.receivingCountriesMode;
   const venues=value?.additionalVenues??(Array.isArray(value?.venues)?value.venues.slice(1):[]);
-  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),filterSelections:arr(value?.filterSelections),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(typeof value?.providerStartYear==="number"?String(value.providerStartYear):value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
+  return {destinationCity:txt(value?.destinationCity??value?.city,120),activity:arr(value?.activity),modality:arr(value?.modality),filterSelections:arr(value?.filterSelections),prestaciones:arr(value?.prestaciones),excludedPrestaciones:arr(value?.excludedPrestaciones),passportMode:mode==="only"||mode==="except"||mode==="all"?mode:legacy?"all":"",providerDescription:txt(value?.providerDescription),providerStartYear:txt(typeof value?.providerStartYear==="number"?String(value.providerStartYear):value?.providerStartYear,4),requirements:txt(value?.requirements),availability:txt(value?.availability),additionalVenues:Array.isArray(venues)?venues.slice(0,7).map(v=>({country:txt(v?.country,120),city:txt(v?.city,120),mapUrl:txt(v?.mapUrl,700)})):[]};
 }
 function ProviderTextField({label,value,onChange,maxLength=120,icon:Icon=MapPin}:{label:string;value:string;onChange:(v:string)=>void;maxLength?:number;icon?:typeof MapPin}){
   return <label className="group relative block w-full rounded-2xl bg-white shadow-[0_12px_36px_-18px_rgba(8,217,189,0.55),0_6px_18px_-9px_rgba(4,181,189,0.35)] transition-all hover:-translate-y-0.5 hover:shadow-xl focus-within:ring-2 focus-within:ring-[#00A9C6]/30">
@@ -1096,6 +1096,7 @@ export default function ModalOferente({
   const [step, setStep] = useState<Step>("basic");
   const canShowIntro=requestKind==="new_publication"&&!initialData&&!resumeMode&&!publicationChangeMode&&!sourcePublicationId&&!sourceServiceId;
   const [showIntro,setShowIntro] = useState(canShowIntro);
+  const [basicPhase,setBasicPhase]=useState<"questions"|"confirm">("questions");
   const [sourceMode,setSourceMode] = useState<"web"|"manual">("web");
   const [formConfig,setFormConfig] = useState<ProviderFormConfig>(emptyFormConfig);
   const isPreview = Boolean(preview);
@@ -1103,7 +1104,8 @@ export default function ModalOferente({
   useEffect(()=>{
     if(!previewStage)return;
     setShowIntro(previewStage==="intro");
-    setStep(previewStage==="intro"?"basic":previewStage);
+    setStep(previewStage==="intro"||previewStage==="confirm"?"basic":previewStage);
+    setBasicPhase(previewStage==="confirm"?"confirm":"questions");
     setSelectedPlan(previewStage==="featured"||previewStage==="review"?"featured":"basic_free");
     setReviewEdit(null);
   },[previewStage]);
@@ -2088,11 +2090,20 @@ export default function ModalOferente({
     }).filter(g=>g.label&&g.options.length);
   },[categories,filterGroups,resolveCategoryRoot,modalLocale]);
   const activeFormConfig=preview?.config??formConfig;
+  const questionCatalog=useMemo(()=>configuredQuestions(categories,filterGroups,activeFormConfig,modalLocale),[categories,filterGroups,activeFormConfig,modalLocale]);
   const manualFilterGroups=useMemo<Array<{key:string;label:string;options:SelectOption[];maxSelections:number}>>(()=>{
-    const configured=configuredQuestions(categories,filterGroups,activeFormConfig,modalLocale);
     const configuredIds=new Set(activeFormConfig.questions.map(q=>q.blockId));
-    return [...legacyManualFilterGroups.flatMap<{key:string;label:string;options:SelectOption[];maxSelections:number}>(g=>configuredIds.has(g.key)?configured.filter(q=>q.key===g.key):[{...g,maxSelections:10}]),...configured.filter(q=>configuredIds.has(q.key)&&!legacyManualFilterGroups.some(g=>g.key===q.key))];
-  },[categories,filterGroups,activeFormConfig,modalLocale,legacyManualFilterGroups]);
+    const fixedGeneric=questionCatalog.filter(q=>providerQuestions.some(f=>f.id===q.key&&f.taxonomy==="categoria")&&(q.options.length||configuredIds.has(q.key)));
+    const assigned=new Set(fixedGeneric.flatMap(q=>q.options.map(o=>o.value)));
+    const legacy=legacyManualFilterGroups.flatMap(g=>{
+      const custom=questionCatalog.find(q=>q.key===g.key);
+      if(configuredIds.has(g.key)&&!custom)return [];
+      const base=configuredIds.has(g.key)&&custom?custom:{...g,maxSelections:10};
+      return [{...base,options:base.options.filter(o=>!assigned.has(o.value))}];
+    }).filter(g=>g.options.length);
+    const customExtra=questionCatalog.filter(q=>!q.key.startsWith("field-")&&configuredIds.has(q.key)&&!legacy.some(g=>g.key===q.key)).map(q=>({...q,options:q.options.filter(o=>!assigned.has(o.value))})).filter(q=>q.options.length);
+    return [...fixedGeneric,...legacy,...customExtra];
+  },[questionCatalog,activeFormConfig,legacyManualFilterGroups]);
   const detailCopy=({
     es:{city:"¿En qué ciudad o provincia se ofrece tu propuesta? (si aplica)",activity:"¿A qué actividad te dedicas?",modality:"¿Cómo prestas tus servicios?",passports:"¿Qué pasaportes recibes?",all:"Todos los pasaportes",only:"Solo los países seleccionados",except:"Todos excepto los seleccionados",choose:"Selecciona una opción",passportError:"Indica qué pasaportes recibes y selecciona países si corresponde.",about:"Cuéntanos un poco sobre tu empresa o perfil (opcional)",year:"Año de inicio de actividad (opcional)",requirements:"¿Qué requisitos debe cumplir el viajero? (si aplica)",availability:"¿Cuándo comienza, cuánto dura o cuándo está disponible? (si aplica)",additional:"Sedes adicionales del oferente",add:"Añadir sede",remove:"Quitar sede",invalidLink:"Revisa la página web, los enlaces y los mapas. Usa direcciones públicas válidas.",invalidYear:"Revisa el año de inicio de actividad.",invalidVenue:"Completa el país y la ciudad de cada sede adicional."},
     en:{city:"Where is your offer available? City or region (if applicable)",activity:"What is your activity?",modality:"How do you provide your services?",passports:"Which passports do you accept?",all:"All passports",only:"Only selected countries",except:"All except selected countries",choose:"Select an option",passportError:"Confirm passport eligibility and choose countries when needed.",about:"Tell us about your business or profile (optional)",year:"Year established (optional)",requirements:"What requirements must travelers meet? (if applicable)",availability:"When does it start, how long does it last or when is it available? (if applicable)",additional:"Additional provider locations",add:"Add location",remove:"Remove location",invalidLink:"Check the website, links and maps. Use valid public addresses.",invalidYear:"Check the year established.",invalidVenue:"Enter a country and city for each additional location."},
@@ -2329,6 +2340,8 @@ export default function ModalOferente({
       activity: providerDetails.activity,
       modality: providerDetails.modality,
       filterSelections: providerDetails.filterSelections,
+      prestaciones: providerDetails.prestaciones,
+      excludedPrestaciones: providerDetails.excludedPrestaciones,
       languages,
       isOfrezco,
       isIntermediario,
@@ -2346,22 +2359,22 @@ export default function ModalOferente({
       providerDescription: isPaidPlan?providerDetails.providerDescription:"",
       providerStartYear: isPaidPlan?providerDetails.providerStartYear:"",
       requirements: isPaidPlan?providerDetails.requirements:"",
-      availability: isPaidPlan?providerDetails.availability:"",
+      availability: providerDetails.availability,
       contanos: description.slice(0, 500),
       website: normalizeProviderLink(website)||"",
       images: isPaidPlan?serviceImages:[],
       imageAssets: isPaidPlan?serviceImageAssets:[],
       providerLogo: isPaidPlan?providerLogo:"",
       providerLogoAsset: isPaidPlan?providerLogoAsset:null,
-      included: isPaidPlan?included:"",
-      notIncluded: isPaidPlan?notIncluded:"",
+      included: [providerDetails.prestaciones.join(", "),isPaidPlan?included:""].filter(Boolean).join("\n").slice(0,500),
+      notIncluded: [providerDetails.excludedPrestaciones.join(", "),isPaidPlan?notIncluded:""].filter(Boolean).join("\n").slice(0,500),
       socialLinks: isPaidPlan?socialLinks:[],
       socialLinksDetailed: isPaidPlan?socialLinksDetailed:[],
-      price: isPaidPlan?primaryPrice.amount:"",
-      currency: isPaidPlan?primaryPrice.currency:"",
-      priceByCurrency: isPaidPlan?cleanPrices:[],
-      priceNegotiable: isPaidPlan&&priceNegotiable,
-      pricePeriod: isPaidPlan&&!priceNegotiable&&cleanPrices.length?pricePeriod:"",
+      price: primaryPrice.amount,
+      currency: primaryPrice.currency,
+      priceByCurrency: cleanPrices,
+      priceNegotiable,
+      pricePeriod: !priceNegotiable&&cleanPrices.length?pricePeriod:"",
       promoCode: activePromo.code || promoCode,
       planAmount: isPaidPlan ? (isPromoValid && typeof activePromo.customPrice === "number" && activePromo.customPrice >= 0 ? activePromo.customPrice : effectivePlanAmount) : 0,
       planCurrency: isPaidPlan ? currentPlanPricing.currency : "USD",
@@ -2791,13 +2804,41 @@ export default function ModalOferente({
   </div>;
   const layoutCopy = ({es:{offer:"Tu propuesta",identity:"Tu perfil y actividad",destination:"Destino de la propuesta",destinationHelp:"Lugar al que viaja el usuario o donde se realiza la actividad, no necesariamente tu sede.",filters:"¿A quién va dirigida?",contact:"Descripción y contacto",hqHelp:"Indicá dónde está ubicada tu organización, aunque ofrezcas servicios en otro país.",media:"Presentación del oferente",details:"Detalles del servicio",commercial:"Contacto y precio del servicio",plan:"Elegí cómo publicar",basic:"Información básica",featured:"Ampliar publicación",review:"Revisión"},en:{offer:"Your offer",identity:"Your profile and activity",destination:"Offer destination",destinationHelp:"Where the traveler goes or the activity takes place, not necessarily your headquarters.",filters:"Who is it for?",contact:"Description and contact",hqHelp:"Enter your organization’s location, even if you offer services in another country.",media:"Provider presentation",details:"Service details",commercial:"Contact and service price",plan:"Choose your plan",basic:"Basic information",featured:"Expand publication",review:"Review"},pt:{offer:"Sua proposta",identity:"Seu perfil e atividade",destination:"Destino da proposta",destinationHelp:"Local da viagem ou atividade, não necessariamente sua sede.",filters:"Para quem é?",contact:"Descrição e contato",hqHelp:"Informe onde fica sua organização, mesmo que ofereça serviços em outro país.",media:"Apresentação do ofertante",details:"Detalhes do serviço",commercial:"Contato e preço do serviço",plan:"Escolha como publicar",basic:"Informações básicas",featured:"Ampliar publicação",review:"Revisão"},it:{offer:"La tua proposta",identity:"Profilo e attività",destination:"Destinazione della proposta",destinationHelp:"Luogo del viaggio o dell’attività, non necessariamente la tua sede.",filters:"A chi si rivolge?",contact:"Descrizione e contatti",hqHelp:"Indica dove si trova la tua organizzazione, anche se offri servizi in un altro paese.",media:"Presentazione dell’offerente",details:"Dettagli del servizio",commercial:"Contatti e prezzo del servizio",plan:"Scegli come pubblicare",basic:"Informazioni di base",featured:"Amplia pubblicazione",review:"Revisione"}} as const)[modalLocale];
   const sectionHeading = (label:string, helper?:string) => <div className="min-w-0 border-b border-[#0B8FA3]/15 pb-2"><h3 className="text-base font-bold text-[#273166]">{label}</h3>{helper&&<p className="mt-1 text-xs leading-relaxed text-slate-600">{helper}</p>}</div>;
+  const previewConfigButton=(key:string)=>preview?.onConfigure?<button type="button" onClick={()=>preview.onConfigure?.(key)} className="rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1 text-xs font-semibold text-[#007D92]">⚙ Configurar pregunta</button>:null;
+  const questionCard=(key:string,label:string,options:SelectOption[],values:string[],change:(v:string[])=>void,maxSelections:number)=>(
+    <section key={key} className="space-y-3 rounded-2xl border border-[#0B8FA3]/15 bg-white p-4 shadow-[0_12px_36px_-18px_rgba(8,217,189,0.30)]">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold text-[#273166]"><Tag className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>{label}</h3>{previewConfigButton(key)}</div>
+      <div className="flex flex-wrap gap-2">{options.map(option=>{
+        const selected=values.includes(option.value);
+        return <button key={option.value} type="button" aria-pressed={selected} disabled={formLocked} onClick={()=>{if(selected)change(values.filter(v=>v!==option.value));else if(maxSelections===1)change([option.value]);else if(values.length<maxSelections)change([...values,option.value]);}} className={`rounded-full border px-3 py-2 text-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30 ${selected?"border-[#0B8FA3] bg-[#E3F5F3] font-semibold text-[#0E5E58]":"border-slate-200 bg-white text-[#273166]"}`}>{option.label}</button>;
+      })}</div>
+      {!options.length&&<p className="text-xs text-slate-500">{mt("oferente_sin_opciones")}</p>}
+    </section>);
+  const genericQuestion=(group:typeof manualFilterGroups[number])=>{
+    const values=new Set(group.options.map(o=>o.value));
+    const selected=providerDetails.filterSelections.filter(v=>values.has(v));
+    return questionCard(group.key,group.label,group.options,selected,v=>updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])].slice(0,20)),group.maxSelections);
+  };
+  const specialQuestion=(key:string,fallback:SelectOption[],values:string[],change:(v:string[])=>void)=>{
+    const group=questionCatalog.find(q=>q.key===key);
+    if(!group)return null;
+    const configured=activeFormConfig.questions.some(q=>q.blockId===key);
+    const options=configured||group.options.length?group.options:fallback;
+    return questionCard(key,group.label,options,values,change,group.maxSelections);
+  };
+  const includedQuestion=specialQuestion("field-included",[],providerDetails.prestaciones,v=>{
+    setProviderDetails(prev=>({...prev,prestaciones:v,excludedPrestaciones:prev.excludedPrestaciones.filter(x=>!v.includes(x))}));
+  });
+  const excludedQuestion=specialQuestion("field-excluded",[],providerDetails.excludedPrestaciones,v=>updateDetails("excludedPrestaciones",v.filter(x=>!providerDetails.prestaciones.includes(x))));
   const basicClassification = <div className="relative z-[2] space-y-4">
-    <SingleOptionSelect selectedValue={providerType} setSelectedValue={setProviderType} options={typeOptions} placeholder={mt("oferente_tipo_perfil")} emptyText={mt("oferente_sin_opciones")}/>
-    {activityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.activity} setSelectedValues={v=>updateDetails("activity",v)} options={activityOptions} placeholder={detailCopy.activity} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
-    {modalityOptions.length>0&&<MultiOptionSelect selectedValues={providerDetails.modality} setSelectedValues={v=>updateDetails("modality",v)} options={modalityOptions} placeholder={detailCopy.modality} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={12}/>}
+    {specialQuestion("field-type",typeOptions,providerType?[providerType]:[],v=>setProviderType(v.at(-1)??""))}
+    {specialQuestion("field-activity",activityOptions,providerDetails.activity,v=>updateDetails("activity",v))}
+    {specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}
+    {includedQuestion}
+    {excludedQuestion}
     {sectionHeading(layoutCopy.filters)}
     {passportEditor}
-    {manualFilterGroups.map(group=>{const values=new Set(group.options.map(o=>o.value));return <div key={group.key} className="space-y-1">{preview?.onConfigure&&<button type="button" onClick={()=>preview.onConfigure?.(group.key)} className="block rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1 text-xs font-semibold text-[#007D92]">⚙ Configurar pregunta</button>}<MultiOptionSelect selectedValues={providerDetails.filterSelections.filter(v=>values.has(v))} setSelectedValues={v=>updateDetails("filterSelections",[...new Set([...providerDetails.filterSelections.filter(x=>!values.has(x)),...v])].slice(0,20))} options={group.options} placeholder={group.label} icon="tag" emptyText={mt("oferente_sin_opciones")} maxSelections={group.maxSelections}/></div>;})}
+    {manualFilterGroups.filter(g=>reviewEditingBasic||!canShowIntro||!providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(genericQuestion)}
   </div>;
   const featuredContentEditor = <div className="space-y-4">
     <MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>
@@ -2858,9 +2899,61 @@ export default function ModalOferente({
   const websiteImport = (importStep:"basic"|"featured") => <ProviderWebsiteImport key={importStep} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked)setWebsite(value);}}/>;
   const introCopy=({es:{title:"Publica tu oferta en pocos minutos",sub:"Empieza con tu web o cuéntanos qué ofreces. Podrás revisar y completar todos los datos antes de publicar.",web:"Tengo web",manual:"No tengo web",link:"Enlace de tu oferta",text:"Cuéntanos tu oferta con tus palabras",contact:"Enlace público de tu red social o WhatsApp",next:"Continuar"},en:{title:"Publish your offer in minutes",sub:"Start with your website or describe your offer. You can review and complete every detail before publishing.",web:"I have a website",manual:"I do not have a website",link:"Offer link",text:"Describe your offer in your own words",contact:"Public social media or WhatsApp link",next:"Continue"},pt:{title:"Publique sua oferta em poucos minutos",sub:"Comece pelo seu site ou descreva sua oferta. Revise e complete os dados antes de publicar.",web:"Tenho site",manual:"Não tenho site",link:"Link da oferta",text:"Descreva sua oferta com suas palavras",contact:"Link público de rede social ou WhatsApp",next:"Continuar"},it:{title:"Pubblica la tua offerta in pochi minuti",sub:"Inizia dal sito o descrivi la tua offerta. Puoi rivedere tutti i dati prima di pubblicare.",web:"Ho un sito",manual:"Non ho un sito",link:"Link della tua offerta",text:"Descrivi la tua offerta con parole tue",contact:"Link pubblico social o WhatsApp",next:"Continua"}} as const)[modalLocale];
   const introStep=<div className="space-y-5"><div className="text-center"><h2 className="text-2xl font-bold text-[#273166]">{introCopy.title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-600">{introCopy.sub}</p></div><div className="flex flex-wrap gap-2">{(["web","manual"] as const).map(mode=><button key={mode} type="button" aria-pressed={sourceMode===mode} onClick={()=>setSourceMode(mode)} className={`flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40 ${sourceMode===mode?"border-[#0B8FA3] bg-[#EAF9FB] text-[#007D92]":"border-slate-200 bg-white text-[#273166]"}`}>{mode==="web"?<Globe2 className="h-4 w-4"/>:<FileText className="h-4 w-4"/>}{introCopy[mode]}</button>)}</div>{sourceMode==="manual"&&<MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={introCopy.text} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/>}<ProviderTextField label={sourceMode==="web"?introCopy.link:introCopy.contact} value={website} onChange={setWebsite} icon={LinkIcon} maxLength={700}/>{sourceMode==="web"&&websiteImport("basic")}<button type="button" onClick={()=>{setShowIntro(false);modalBodyRef.current?.scrollTo({top:0});}} className="w-full rounded-xl bg-[#273166] px-5 py-4 font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/50">{introCopy.next}</button></div>;
+  const questionsCopy=({es:{title:"5 preguntas sobre tu oferta",category:"¿Qué viene a hacer la persona que viaja?",next:"Armar mi publicación",confirm:"Así se verá tu publicación",back:"Volver a las preguntas",filters:"Así te van a encontrar"},en:{title:"5 questions about your offer",category:"What does the traveler come to do?",next:"Build my publication",confirm:"This is how your publication will look",back:"Back to the questions",filters:"How travelers will find you"},pt:{title:"5 perguntas sobre sua oferta",category:"O que a pessoa vem fazer?",next:"Montar minha publicação",confirm:"Assim ficará sua publicação",back:"Voltar às perguntas",filters:"Como vão encontrar você"},it:{title:"5 domande sulla tua offerta",category:"Cosa viene a fare il viaggiatore?",next:"Crea la mia pubblicazione",confirm:"Ecco come apparirà la tua pubblicazione",back:"Torna alle domande",filters:"Come ti troveranno"}} as const)[modalLocale];
+  const offerPriceEditor=<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_precio_moneda")}</label>
+          <button type="button" onClick={() => setPriceEntries((prev) => [...prev, { currency: "", amount: "" }])} disabled={priceNegotiable} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{mt("oferente_agregar_moneda")}</button>
+        </div>
+        <div className="space-y-2">
+          {priceEntries.map((entry, index) => (
+            <div key={`price-entry-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-[100px_minmax(0,1fr)_auto]">
+              <select value={entry.currency} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, currency: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100">
+                <option value="">{mt("oferente_moneda")}</option>
+                {CURRENCY_OPTIONS.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
+              </select>
+              <input value={entry.amount} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, amount: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100" placeholder={mt("oferente_monto")} />
+              <button type="button" onClick={() => setPriceEntries((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev)} disabled={priceNegotiable || priceEntries.length <= 1} className="rounded-xl border border-slate-200 px-3 text-xs text-slate-600 disabled:opacity-40">{mt("oferente_quitar")}</button>
+            </div>
+          ))}
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={priceNegotiable} onChange={(event) => setPriceNegotiable(event.target.checked)} className="h-4 w-4 accent-[#00A9C6]" /> {mt("oferente_a_convenir")}</label>
+        <div className="mt-3">
+          <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_periodo_precio")}</label>
+          <select value={pricePeriod} onChange={(event) => setPricePeriod(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30">
+            <option value="month">{mt("oferente_periodo_mes")}</option><option value="week">{mt("oferente_periodo_semana")}</option><option value="day">{mt("oferente_periodo_dia")}</option><option value="year">{mt("oferente_periodo_anio")}</option><option value="once">{mt("oferente_periodo_unico")}</option>
+          </select>
+        </div>
+      </div>;
+  const questionsStep=<div className="space-y-4">
+    <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm"><h3 className="font-semibold text-[#273166]">1. {questionsCopy.category}</h3><div style={{ position: "relative", zIndex: 9999998 }}>
+          <MultiOptionSelect
+            selectedValues={proposalCategories}
+            setSelectedValues={setProposalCategories}
+            options={categoriaOptions}
+            optionGroups={categoriaOptionGroups}
+            placeholder={mt("oferente_categoria_placeholder")}
+            icon="tag"
+            isEmpty={isEmptyProposalCategory}
+            emptyText={mt("oferente_sin_opciones")}
+            maxSelections={MAX_PROVIDER_CATEGORIES}
+            onLimitReached={() => toast.error(mt("oferente_toast_categoria_limite"))}
+          />
+        </div>{sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
+          <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={changeDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
+        </div>
+        <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
+      </div></section>
+    {manualFilterGroups.filter(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")).map(g=><div key={g.key} className="space-y-2">{genericQuestion(g)}{g.key==="field-cost"&&offerPriceEditor}{g.key==="field-start"&&<ProviderTextField label={detailCopy.availability} value={providerDetails.availability} onChange={v=>updateDetails("availability",v)} maxLength={500} icon={FileText}/>}</div>)}
+    <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")}/>
+    <button type="button" className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white transition hover:shadow-lg focus-visible:ring-2 focus-visible:ring-[#00A9C6]/40" onClick={()=>{setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}}>{questionsCopy.next}</button>
+  </div>;
   const basicStep = (
     <>
       {!reviewEditingBasic&&websiteImport("basic")}
+      {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
       {sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -2927,11 +3020,12 @@ export default function ModalOferente({
         </div>
         <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
         <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
-          <MultiOptionSelect selectedValues={languages} setSelectedValues={setLanguages} options={languageOptions} placeholder={mt("oferente_idiomas_placeholder")} emptyText={mt("oferente_sin_opciones")} />
+          {specialQuestion("field-language",languageOptions,languages,setLanguages)}
         </div>
       </div>
 
       {sectionHeading(layoutCopy.identity)}
+      {canShowIntro&&sectionHeading(questionsCopy.filters)}
       {basicClassification}
       {sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
@@ -3187,31 +3281,7 @@ export default function ModalOferente({
         </div>
       </div>
 
-      <div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <label className="text-sm font-semibold text-[#273166]">{mt("oferente_precio_moneda")}</label>
-          <button type="button" onClick={() => setPriceEntries((prev) => [...prev, { currency: "", amount: "" }])} disabled={priceNegotiable} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{mt("oferente_agregar_moneda")}</button>
-        </div>
-        <div className="space-y-2">
-          {priceEntries.map((entry, index) => (
-            <div key={`price-entry-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-[100px_minmax(0,1fr)_auto]">
-              <select value={entry.currency} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, currency: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-2 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100">
-                <option value="">{mt("oferente_moneda")}</option>
-                {CURRENCY_OPTIONS.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
-              </select>
-              <input value={entry.amount} onChange={(event) => setPriceEntries((prev) => prev.map((item, idx) => idx === index ? { ...item, amount: event.target.value } : item))} disabled={priceNegotiable} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30 disabled:bg-slate-100" placeholder={mt("oferente_monto")} />
-              <button type="button" onClick={() => setPriceEntries((prev) => prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev)} disabled={priceNegotiable || priceEntries.length <= 1} className="rounded-xl border border-slate-200 px-3 text-xs text-slate-600 disabled:opacity-40">{mt("oferente_quitar")}</button>
-            </div>
-          ))}
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={priceNegotiable} onChange={(event) => setPriceNegotiable(event.target.checked)} className="h-4 w-4 accent-[#00A9C6]" /> {mt("oferente_a_convenir")}</label>
-        <div className="mt-3">
-          <label className="mb-1 block text-sm font-medium text-slate-700">{mt("oferente_periodo_precio")}</label>
-          <select value={pricePeriod} onChange={(event) => setPricePeriod(event.target.value)} className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-[#00A9C6]/30">
-            <option value="month">{mt("oferente_periodo_mes")}</option><option value="week">{mt("oferente_periodo_semana")}</option><option value="day">{mt("oferente_periodo_dia")}</option><option value="year">{mt("oferente_periodo_anio")}</option><option value="once">{mt("oferente_periodo_unico")}</option>
-          </select>
-        </div>
-      </div>
+      {offerPriceEditor}
 
       {paidPlanCard}
     </>
@@ -3314,7 +3384,7 @@ export default function ModalOferente({
         </div>
         <ProviderTextField label={detailCopy.city} value={providerDetails.destinationCity} onChange={v=>updateDetails("destinationCity",v)}/>
         <div className="sm:col-span-2" style={{ position: "relative", zIndex: 9999996 }}>
-          <MultiOptionSelect selectedValues={languages} setSelectedValues={setLanguages} options={languageOptions} placeholder={mt("oferente_idiomas_placeholder")} emptyText={mt("oferente_sin_opciones")} />
+          {specialQuestion("field-language",languageOptions,languages,setLanguages)}
         </div>
       </div>
         </>)}
@@ -3472,7 +3542,7 @@ export default function ModalOferente({
               <Image src="/logo-degrade.png" width={200} height={200} className="object-contain w-[9rem] h-[3rem]" alt="logo degrade" />
               <div className="flex items-center gap-2">
                 {(step !== "basic" || reviewEditingBasic || (!showIntro&&canShowIntro)) ? (
-                  <button type="button" onClick={() => { setIsOpenModalAI(false); if (reviewEditingBasic) {setReviewEditingBasic(false);setStep("review");} else if(step === "review") setStep("featured"); else if(step==="featured")setStep("basic"); else if(canShowIntro)setShowIntro(true); }} disabled={formLocked} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="button" onClick={() => { setIsOpenModalAI(false); if (reviewEditingBasic) {setReviewEditingBasic(false);setStep("review");} else if(step === "review") setStep("featured"); else if(step==="featured")setStep("basic"); else if(canShowIntro){if(basicPhase==="confirm")setBasicPhase("questions");else setShowIntro(true);} }} disabled={formLocked} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
                     {mt("oferente_volver_atras")}
                   </button>
                 ) : null}
@@ -3486,8 +3556,8 @@ export default function ModalOferente({
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-4 sm:p-6 pb-24 sm:pb-24 space-y-5">
             {!showIntro&&<div className="flex items-center justify-center flex-col text-center">
-              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : t("conecta_con_viajeros")}</h2>
-              {step !== "review" && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
+              <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step === "review" ? reviewCopy.heading : step==="basic"&&canShowIntro&&!reviewEditingBasic?(basicPhase==="questions"?questionsCopy.title:questionsCopy.confirm):t("conecta_con_viajeros")}</h2>
+              {step !== "review" && !(step==="basic"&&canShowIntro&&!reviewEditingBasic) && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
             </div>}
             <PaymentStatusPanel
               state={paymentUi}
@@ -3506,7 +3576,7 @@ export default function ModalOferente({
                 ) : null}
               </div>
             ) : null}
-            {showIntro ? introStep : step === "basic" ? basicStep : step === "featured" ? featuredStep : reviewStep}
+            {showIntro ? introStep : step === "basic" ? (canShowIntro&&basicPhase==="questions"&&!reviewEditingBasic?questionsStep:basicStep) : step === "featured" ? featuredStep : reviewStep}
             {!isPreview&&!showIntro&&<TurnstileWidget
               resetKey={turnstileResetKey}
               onTokenChange={setTurnstileToken}
