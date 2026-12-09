@@ -51,7 +51,7 @@ export default function ProviderFormEditor(){
     if(!ready||saving||!dirty)return;
     setSaving(true);setMessage("");
     try{
-      const response=await fetch("/api/admin/provider-form-settings",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({settings:{questions:config.questions.map(q=>q.useDefaultSources!==false&&questionTaxonomy(q.blockId)==="categoria"&&q.blockId.startsWith("field-")?{...q,useDefaultSources:false,extraBlockIds:[...new Set([...defaultSourceIds(q.blockId,catalog.blocks),...q.extraBlockIds])]}:q)},revision})});
+      const response=await fetch("/api/admin/provider-form-settings",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({settings:{questions:[...config.questions,...providerQuestions.filter(q=>q.taxonomy==="categoria"&&!config.questions.some(s=>s.blockId===q.id)&&defaultSourceIds(q.id,catalog.blocks).length>0).map(q=>blank(q.id))].map(q=>q.useDefaultSources!==false&&questionTaxonomy(q.blockId)==="categoria"&&q.blockId.startsWith("field-")?{...q,useDefaultSources:false,extraBlockIds:[...new Set([...defaultSourceIds(q.blockId,catalog.blocks),...q.extraBlockIds])]}:q)},revision})});
       const data=await response.json();
       if(!response.ok||!data.ok)throw new Error(data.error||"No se pudo guardar.");
       setConfig(sanitizeFormConfig(data.settings));setRevision(data.revision);setDirty(false);setMessage("Configuración guardada.");
@@ -59,7 +59,7 @@ export default function ProviderFormEditor(){
     finally{setSaving(false)}
   };
   const choose=(id:string)=>{setActive(id);setSearch("");const target=providerQuestions.find(q=>q.id===id);setStage(target?.phase==="basic"?"basic":"confirm");};
-  const ownIds=new Set(eligibleOptions.filter(c=>defaultIds.includes(c.sourceBlockId)||question.extraBlockIds.includes(c.sourceBlockId)).map(c=>c.id));
+  const ownIds=new Set(eligibleOptions.filter(c=>c.formPublicVisible&&(defaultIds.includes(c.sourceBlockId)||question.extraBlockIds.includes(c.sourceBlockId))).map(c=>c.id));
   const filtered=eligibleOptions.filter(c=>(c.description+" "+blockName(c.sourceBlockId)).toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="space-y-4">
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -81,10 +81,10 @@ export default function ProviderFormEditor(){
           <div className="max-h-36 space-y-2 overflow-auto rounded-lg border p-2">{eligibleBlocks.filter(b=>b.id&&b.id!==active).map(b=><label key={b.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={defaultIds.includes(b.id!)||question.extraBlockIds.includes(b.id!)} disabled={defaultIds.includes(b.id!)} onChange={()=>patch({extraBlockIds:toggle(question.extraBlockIds,b.id!)})}/>{b.label||b.key}</label>)}</div>
           <h4 className="text-sm font-semibold">Opciones individuales</h4>
           <input aria-label="Buscar categoría" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar categoría o bloque" className="rounded-lg border p-2 text-sm"/>
-          <div className="max-h-64 space-y-2 overflow-auto rounded-lg border p-2">{filtered.map(c=>{const inherited=ownIds.has(c.id);const selected=(inherited||question.extraCategoryIds.includes(c.id))&&!question.excludedCategoryIds.includes(c.id);return <label key={c.id} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={selected} onChange={()=>{if(inherited)patch({excludedCategoryIds:toggle(question.excludedCategoryIds,c.id)});else patch({extraCategoryIds:toggle(question.extraCategoryIds,c.id),excludedCategoryIds:question.excludedCategoryIds.filter(id=>id!==c.id)});}}/><span>{c.description}<small className="block text-slate-500">{blockName(c.sourceBlockId)}</small></span></label>})}</div>
+          <div className="max-h-64 space-y-2 overflow-auto rounded-lg border p-2">{filtered.map(c=>{const inherited=ownIds.has(c.id);const selected=(inherited||question.extraCategoryIds.includes(c.id))&&!question.excludedCategoryIds.includes(c.id);return <label key={c.id} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={selected} onChange={()=>{if(inherited)patch({excludedCategoryIds:toggle(question.excludedCategoryIds,c.id)});else patch({extraCategoryIds:toggle(question.extraCategoryIds,c.id),excludedCategoryIds:question.excludedCategoryIds.filter(id=>id!==c.id)});}}/><span>{c.description}<small className="block text-slate-500">{blockName(c.sourceBlockId)}{!c.formPublicVisible?" · Invisible en el catálogo público (asignación explícita)":""}</small></span></label>})}</div>
           <button type="button" onClick={()=>{setConfig(prev=>({questions:prev.questions.filter(q=>q.blockId!==active)}));setDirty(true);}} className="text-sm font-semibold text-[#007D92]">Restablecer opciones del bloque</button>
         </fieldset>}
-        <p className="text-xs leading-relaxed text-slate-500">Las categorías principales conservan su selector automático. Cada pregunta admite únicamente opciones compatibles con su taxonomía; no se modifica el bloque original. Las opciones administrativas o ambiguas se excluyen.</p>
+        <p className="text-xs leading-relaxed text-slate-500">Las categorías principales conservan su selector automático. Cada pregunta admite únicamente opciones compatibles con su taxonomía; no se modifica el bloque original. Las opciones administrativas o ambiguas se excluyen; las invisibles de bloques públicos solo se incorporan si se seleccionan expresamente.</p>
       </aside>}
     </div>}
   </section>;
