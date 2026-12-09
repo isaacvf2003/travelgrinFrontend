@@ -6441,7 +6441,7 @@ export default function AdminPanel({ section, publicationsView = "overview" }: A
     const conditionalText = (Array.isArray(extra.conditionalDetails)?extra.conditionalDetails:[]).map((entry:any)=>[String(entry?.label??entry?.category??"").trim(),String(entry?.value??"").trim()]).filter(([label,value]:string[])=>label&&value).map(([label,value]:string[])=>label+": "+value).join("\n");
     const startText=String(extra.startDate??"").trim();
     for(const [title,body] of [["Requisitos",String(extra.requirements??"").trim()],["Disponibilidad",String(extra.availability??"").trim()],["Fecha de inicio",startText],["Datos adicionales de la oferta",conditionalText]]){
-      if(body&&!newExtraDescriptions.some(entry=>entry.title===title))newExtraDescriptions.push({id:crypto.randomUUID(),title,body,titleI18n:{es:title},bodyI18n:{es:body},visibleInCard:false} as ExtraDescription);
+      if(body&&!newExtraDescriptions.some(entry=>entry.title===title))newExtraDescriptions.push({title,body,titleI18n:{es:title},bodyI18n:{es:body},lang:"es",visibleInCard:false});
     }
     setPExtraDescriptions(newExtraDescriptions);
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
