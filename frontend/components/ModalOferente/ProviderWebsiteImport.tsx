@@ -10,7 +10,7 @@ type Field = {key:ImportKey;value:string;evidence:string};
 type Locale = "es"|"en"|"pt"|"it";
 type Props = {
   locale: Locale;
-  step: "basic"|"featured";
+  step: "basic"|"featured"|"all";
   website: string;
   disabled: boolean;
   preview?: boolean;
@@ -18,6 +18,7 @@ type Props = {
   onApply: (key:ImportKey,value:string) => void;
   onLocation: (kind:"destination"|"headquarter",country:string,city:string) => Promise<boolean>;
   onSource: (value:string) => void;
+  onBusyChange?: (busy:boolean) => void;
 };
 
 const COPY = {
@@ -30,9 +31,9 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange}:Props) {
   const c = COPY[locale];
-  const [open,setOpen] = useState(false);
+  const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
   const [token,setToken] = useState("");
   const [reset,setReset] = useState(0);
@@ -45,14 +46,14 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
   const [applied,setApplied] = useState<string[]>([]);
   const abort = useRef<AbortController|null>(null);
   const inFlight = useRef(false);
-  useEffect(()=>()=>abort.current?.abort(),[]);
+  useEffect(()=>()=>{abort.current?.abort();onBusyChange?.(false);},[onBusyChange]);
   const normalizedUrl = normalizeProviderLink(url);
-  const allowed = step === "basic" ? BASIC_KEYS : FEATURED_KEYS;
+  const allowed = step === "all" ? [...BASIC_KEYS,...FEATURED_KEYS] : step === "basic" ? BASIC_KEYS : FEATURED_KEYS;
 
   async function analyze() {
     if (preview || disabled || !normalizedUrl || !token || inFlight.current) return;
     inFlight.current = true;
-    setBusy(true); setError(""); setFields([]); setSource(""); setSearched(false); setApplied([]);
+    setBusy(true); onBusyChange?.(true); setError(""); setFields([]); setSource(""); setSearched(false); setApplied([]);
     const controller = new AbortController();
     abort.current = controller;
     try {
@@ -66,23 +67,46 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         return;
       }
       const suggestions:Field[] = Array.isArray(data.fields) ? data.fields.filter((field:any)=>field && allowed.includes(field.key) && typeof field.value==="string" && typeof field.evidence==="string") : [];
+      if(controller.signal.aborted)return;
       setFields(suggestions);
-      setSource(normalizeProviderLink(data.source) || "");
+      const sourceUrl=normalizeProviderLink(data.source)||"";
+      setSource(sourceUrl);
+      if(step==="all"){
+        const used:string[]=[];
+        const locationKeys:ImportKey[]=["destinationCountry","destinationCity","headquarterCountry","headquarterCity"];
+        for(const field of suggestions){
+          if(locationKeys.includes(field.key)||existing[field.key]?.trim())continue;
+          onApply(field.key,field.value);
+          used.push(field.key);
+        }
+        if(sourceUrl){onSource(sourceUrl);setUrl(sourceUrl);used.push("source");}
+        for(const kind of ["destination","headquarter"] as const){
+          const countryKey:ImportKey=kind==="destination"?"destinationCountry":"headquarterCountry";
+          const cityKey:ImportKey=kind==="destination"?"destinationCity":"headquarterCity";
+          const country=suggestions.find(field=>field.key===countryKey);
+          const city=suggestions.find(field=>field.key===cityKey);
+          if(country&&!controller.signal.aborted){
+            try{if(await onLocation(kind,country.value,city?.value||""))used.push(kind);else setError(c.locationError);}catch{setError(c.locationError);}
+          }
+        }
+        if(controller.signal.aborted)return;
+        setApplied(used);
+      }
       setSearched(true);
     } catch {
       if (!controller.signal.aborted) setError(c.error);
     } finally {
-      if (!controller.signal.aborted) { setBusy(false); setToken(""); setReset(n=>n+1); }
+      if (!controller.signal.aborted) { setBusy(false); onBusyChange?.(false); setToken(""); setReset(n=>n+1); }
       inFlight.current = false;
     }
   }
 
-  const group = step === "basic" ? "destination" : "headquarter";
-  const countryKey:ImportKey = step === "basic" ? "destinationCountry" : "headquarterCountry";
-  const cityKey:ImportKey = step === "basic" ? "destinationCity" : "headquarterCity";
+  const group = step !== "featured" ? "destination" : "headquarter";
+  const countryKey:ImportKey = step !== "featured" ? "destinationCountry" : "headquarterCountry";
+  const cityKey:ImportKey = step !== "featured" ? "destinationCity" : "headquarterCity";
   const country = fields.find(field=>field.key===countryKey);
   const city = fields.find(field=>field.key===cityKey);
-  const singleFields = fields.filter(field=>field.key!==countryKey && field.key!==cityKey);
+  const singleFields = fields.filter(field=>field.key!==countryKey && field.key!==cityKey && (step!=="all"||!["headquarterCountry","headquarterCity"].includes(field.key)));
   const buttonText = (key:string,hasExisting:boolean)=>applied.includes(key)?c.applied:hasExisting?c.replace:c.apply;
 
   return <section className="rounded-2xl border border-[#BFEAF3] bg-white shadow-sm">
@@ -92,11 +116,11 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
       <ChevronDown className={"h-5 w-5 shrink-0 text-[#0B8FA3] transition-transform "+(open?"rotate-180":"")}/>
     </button>
     {open&&<div className="space-y-3 border-t border-[#BFEAF3] p-4">
-      <p className="text-xs leading-relaxed text-slate-600">{c.intro}</p>
+      <p className="text-xs leading-relaxed text-slate-600">{step==="all"?({es:"Introduce la URL pública de tu oferta. Incorporaremos los datos respaldados por la página para que puedas revisarlos antes de publicar.",en:"Enter your public offer URL. We will fill in supported facts for you to review before publishing.",pt:"Insira a URL pública da oferta. Preencheremos os dados comprovados para revisão antes da publicação.",it:"Inserisci l’URL pubblico dell’offerta. Compileremo i dati verificabili da rivedere prima di pubblicare."} as const)[locale]:c.intro}</p>
       <label className="block text-xs font-medium text-[#273166]">{c.url}
         <span className="relative mt-1 block">
           <Globe2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]"/>
-          <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
+          <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);if(step==="all")onSource(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
         </span>
       </label>
       {!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>}
@@ -104,7 +128,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
-      {fields.length>0&&<p className="text-xs leading-relaxed text-slate-600">{c.confirm}</p>}
+      {fields.length>0&&<p role="status" className="text-xs leading-relaxed text-slate-600">{step==="all"?({es:"Datos incorporados. Revisa y completa los que falten al continuar.",en:"Facts added. Review and complete missing details as you continue.",pt:"Dados incorporados. Revise e complete o que falta ao continuar.",it:"Dati incorporati. Controlla e completa quelli mancanti continuando."} as const)[locale]:c.confirm}</p>}
       {singleFields.map(field=><article key={field.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
         <h4 className="text-xs font-bold text-[#273166]">{c[field.key]}</h4>
         <p className="break-words text-sm text-slate-900">{field.value}</p>
