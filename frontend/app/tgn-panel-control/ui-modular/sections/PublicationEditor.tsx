@@ -1607,6 +1607,7 @@ export default function PublicationEditor({
         providerLogoAsset: optimizedProviderLogoAsset || null,
         imageAssets: optimizedImageAssets,
         pricePeriod: pPricePeriod || null,
+        priceNegotiable: /^(precio a convenir|a convenir|negociable|negotiable)$/i.test(pPrice.trim()),
         priceByCurrency: pExtraPrices
           .map((entry) => ({
             currency: String(entry.currency ?? "").trim().toUpperCase(),
@@ -1855,9 +1856,12 @@ export default function PublicationEditor({
 
     setPPublisherName(providerDisplayName(selected));
     setPProviderEmail(selected.email || "");
+    const providerLang = (["es","en","pt","it"].includes(String(extra.locale)) ? String(extra.locale) : "es") as Lang;
+    setPContentLanguage(providerLang);
+    setPLang(providerLang);
     const titleVal = String(extra.publicationTitle ?? "").trim();
     setPTitle(titleVal);
-    setPTitleI18n({ es: titleVal });
+    setPTitleI18n({ [providerLang]: titleVal });
     const planCandidate = String(extra.planType ?? extra.publicationPlan ?? extra.requestedPlan ?? selected.publicationPlan ?? "").trim().toLowerCase();
     const rawDurationDays = Number(
       extra.planDurationDays ?? (extra.promoMeta as any)?.durationDays ?? (selected as any).durationDays ?? (extra.fields as any)?.planDurationDays ?? 0,
@@ -1883,6 +1887,18 @@ export default function PublicationEditor({
       ...prev,
       imageAssets,
       providerLogoAsset,
+      filterSelections: normalizeStringArray(extra.filterSelections as string[] | string | undefined),
+      excludedPrestaciones: normalizeStringArray(extra.excludedPrestaciones as string[] | string | undefined),
+      conditionalAnswers: extra.conditionalAnswers && typeof extra.conditionalAnswers==="object" && !Array.isArray(extra.conditionalAnswers) ? extra.conditionalAnswers : {},
+      conditionalDetails: Array.isArray(extra.conditionalDetails)?extra.conditionalDetails:[],
+      startDate: String(extra.startDate??""),
+      keyCountries: normalizeStringArray(extra.keyCountries as string[] | string | undefined),
+      travelOrientation: String(extra.travelOrientation??""),
+      requirements: String(extra.requirements??""),
+      availability: String(extra.availability??""),
+      priceNegotiable: extra.priceNegotiable===true,
+      isOfrezco: extra.isOfrezco===true,
+      isIntermediario: extra.isIntermediario===true,
       sourceServiceId: selected.id,
       requestKind: String(extra.requestKind ?? "").trim() || null,
       previousPlan: String(extra.previousPlan ?? "").trim() || null,
@@ -1891,10 +1907,8 @@ export default function PublicationEditor({
       publicationPlan: planCandidate.includes("monthly") || planCandidate.includes("mensual") ? "monthly" : isSelectedPaidPlan ? "featured" : "basic_free",
     }));
     const baseDescription = String(selected.contanos || extra.contanos || extra.description || "").trim();
-    if (baseDescription) {
-      setPDescription(baseDescription);
-      setPDescriptionI18n((prev) => ({ ...prev, es: baseDescription }));
-    }
+    setPDescription(baseDescription);
+    setPDescriptionI18n({ [providerLang]: baseDescription });
 
     const newExtraDescriptions: ExtraDescription[] = [];
     const includedText = String(extra.included ?? (selected as any).included ?? (extra as any).fields?.included ?? "").trim();
@@ -1950,10 +1964,9 @@ export default function PublicationEditor({
         }
       });
     }
-    const providerLang = (["es","en","pt","it"].includes(String(extra.locale)) ? String(extra.locale) : "es") as Lang;
-    const blockTitles = [{es:"Requisitos",en:"Requirements",pt:"Requisitos",it:"Requisiti"},{es:"Disponibilidad y duración",en:"Availability and duration",pt:"Disponibilidade e duração",it:"Disponibilità e durata"}];
+    const blockTitles = [{es:"Requisitos",en:"Requirements",pt:"Requisitos",it:"Requisiti"},{es:"Disponibilidad y duración",en:"Availability and duration",pt:"Disponibilidade e duração",it:"Disponibilità e durata"},{es:"Orientación para el viaje",en:"Travel guidance",pt:"Orientação para a viagem",it:"Orientamento per il viaggio"},{es:"Fecha de inicio",en:"Start date",pt:"Data de início",it:"Data di inizio"}];
     const safePlain = (v:unknown)=>String(v??"").trim().slice(0,500).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-    [extra.requirements,extra.availability].forEach((value,index)=>{
+    [extra.requirements,extra.availability,extra.travelOrientation,extra.startDate].forEach((value,index)=>{
       const body=safePlain(value);const titles=blockTitles[index];
       if(body&&!newExtraDescriptions.some(b=>b.title===titles.es||b.title===titles[providerLang]))newExtraDescriptions.push({title:titles[providerLang],body,titleI18n:titles,bodyI18n:{[providerLang]:body},lang:providerLang,visibleInCard:false});
     });
@@ -1961,7 +1974,9 @@ export default function PublicationEditor({
     const providerProfileText = String(extra.providerDescription ?? extra.providerInfo ?? "").trim();
     setPProviderInfoI18n({[providerLang]:safePlain(providerProfileText)});
     setPProviderActivities(activities);
+    setPProviderActivity(activities[0]||"");
     setPProviderTypes(profileTypes);
+    setPProviderType(profileTypes[0]||"");
     setPProviderModalities(modalities);
     setPPrestaciones(Array.from(new Set([...categoryPrestaciones, ...normalizeStringArray(extra.prestaciones as string[] | string | undefined)])));
     setPLanguages(languages.join(", "));
@@ -1993,6 +2008,7 @@ export default function PublicationEditor({
       })),
     );
     setPCity(String(extra.destinationCity ?? selected.city ?? extra.city ?? ""));
+    setPLocationAddress(String(extra.destinationMapUrl??""));
     setPProviderStartYear(String(extra.providerStartYear??"").replace(/[^0-9]/g,"").slice(0,4));
     setPPricePeriod(["month","week","day","year","once"].includes(String(extra.pricePeriod))?String(extra.pricePeriod):"");
     const { website, socialLinks } = parseProviderLinks(selected.website || String(extra.website ?? ""));
@@ -2006,8 +2022,8 @@ export default function PublicationEditor({
     const primaryPrice = extra.priceNegotiable===true ? "Precio a convenir" : selected.price || String(extra.price ?? "") || String(priceByCurrency[0]?.amount ?? "");
     const primaryCurrency = String(selected.currency || extra.currency || priceByCurrency[0]?.currency || "").trim();
     setPPrice(primaryPrice);
-    if (primaryCurrency) setPCurrency(primaryCurrency);
-    setPExtraPrices(priceByCurrency.filter((entry, index) => index > 0 || entry.currency !== primaryCurrency));
+    setPCurrency(extra.priceNegotiable===true?"":primaryCurrency);
+    setPExtraPrices(extra.priceNegotiable===true?[]:priceByCurrency.filter(entry=>entry.currency!==primaryCurrency));
     const selectedExpirationRaw = String((selected as any).expirationAt || extra.expirationAt || "").trim();
     let resolvedExpirationDate: Date | null = null;
     if (selectedExpirationRaw) {
