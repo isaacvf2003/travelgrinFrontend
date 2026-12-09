@@ -30,7 +30,7 @@ function parsePriceToNumber(value: string | null | undefined) {
   return parsed ?? 0;
 }
 
-export function PlanProvider({ children }: { children: React.ReactNode }) {
+export function PlanProvider({ children, preview = false }: { children: React.ReactNode; preview?: boolean }) {
   const [items, setItems] = React.useState<PlanItem[]>([]);
   const [loading, setLoading] = React.useState(true);
 
@@ -68,8 +68,9 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   }, [persistPlan]);
 
   React.useEffect(() => {
+    if (preview) { setLoading(false); return; }
     fetchPlan();
-  }, [fetchPlan]);
+  }, [fetchPlan, preview]);
 
   const toggle = React.useCallback(
     (item: PlanItem) => {

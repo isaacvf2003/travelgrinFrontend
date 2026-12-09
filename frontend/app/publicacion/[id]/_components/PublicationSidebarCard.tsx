@@ -41,6 +41,8 @@ type PublicationSidebarCardProps = {
   priceOverrides?: PriceOverride[];
   imageUrl?: string | null;
   isInactive?: boolean;
+  preview?: boolean;
+  logoEditor?: React.ReactNode;
 };
 
 export default function PublicationSidebarCard({
@@ -49,6 +51,8 @@ export default function PublicationSidebarCard({
   title,
   titleI18n,
   isInactive = false,
+  preview = false,
+  logoEditor,
   layout = "stack",
   featured,
   partner,
@@ -352,7 +356,7 @@ export default function PublicationSidebarCard({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-2 text-gray-400">
+            {!preview && <div className="flex items-center gap-2 text-gray-400">
               <button
                 type="button"
                 className={`rounded-full p-2 transition hover:bg-gray-50 ${
@@ -392,11 +396,11 @@ export default function PublicationSidebarCard({
               >
                 <Share2 className="h-4 w-4" />
               </button>
-            </div>
+            </div>}
           </div>
 
           <div className="mt-4 flex items-center gap-2.5 text-sm text-gray-600">
-            {effectiveLogo ? (
+            {logoEditor ?? (effectiveLogo ? (
               <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -417,7 +421,7 @@ export default function PublicationSidebarCard({
                   }}
                 />
               </div>
-            ) : null}
+            ) : null)}
             <span className="font-semibold text-gray-900 leading-snug">
               {publisherName
                 ? String(publisherName)

@@ -21,6 +21,9 @@ import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import ProviderClassificationAssistant, { type ClassificationSuggestion, type PublicationDraft } from "./ProviderClassificationAssistant";
 import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGallery";
+import PublicationSidebarCard from "@/app/publicacion/[id]/_components/PublicationSidebarCard";
+import { PlanProvider } from "@/app/buscar/_components/PlanStore";
+import PreviewViewport from "./PreviewViewport";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
 
 type Props = {
@@ -2755,10 +2758,10 @@ export default function ModalOferente({
     } finally { mediaUploadLock.current = false; setMediaUploading(false); }
   };
 
-  const handleServiceImagesUpload = async (files: FileList | null, limit=5) => {
+  const handleServiceImagesUpload = async (files: FileList | null, limit=5, replacePrimary=false) => {
     if(isPreview){toast("Vista previa: las imágenes no se suben.");return;}
     if (!files?.length || mediaUploadLock.current) return;
-    const remaining = Math.max(0, limit - serviceImages.length);
+    const remaining = replacePrimary ? 1 : Math.max(0, limit - serviceImages.length);
     const fileList = Array.from(files);
     if (!remaining || fileList.length > remaining) {
       toast.error(mt("oferente_toast_imagen_limite").replace("{remaining}", String(remaining)));
@@ -2772,9 +2775,10 @@ export default function ModalOferente({
     setMediaUploading(true);
     try {
       const encoded = await Promise.all(fileList.map(fileToCompressedImageAsset));
-      setServiceImages((prev) => [...prev, ...encoded.map((asset) => asset.url)]);
-      setServiceImageAssets((prev) => [...prev, ...encoded]);
-      setServiceImageNames((prev) => [...prev, ...fileList.map((file) => file.name.replace(/\.[^.]+$/, ".webp"))]);
+      const names = fileList.map((file) => file.name.replace(/\.[^.]+$/, ".webp"));
+      setServiceImages((prev) => replacePrimary ? [encoded[0].url, ...prev.slice(1)] : [...prev, ...encoded.map((asset) => asset.url)]);
+      setServiceImageAssets((prev) => replacePrimary ? [encoded[0], ...prev.slice(1)] : [...prev, ...encoded]);
+      setServiceImageNames((prev) => replacePrimary ? [names[0], ...prev.slice(1)] : [...prev, ...names]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : mt("oferente_toast_comprimir_imagenes"));
     } finally { mediaUploadLock.current = false; setMediaUploading(false); }
@@ -2854,7 +2858,9 @@ export default function ModalOferente({
   const includedQuestion=specialQuestion("field-included",[],providerDetails.prestaciones,v=>{
     setProviderDetails(prev=>({...prev,prestaciones:v,excludedPrestaciones:prev.excludedPrestaciones.filter(x=>!v.includes(x))}));
   });
-  const excludedQuestion=specialQuestion("field-excluded",[],providerDetails.excludedPrestaciones,v=>updateDetails("excludedPrestaciones",v.filter(x=>!providerDetails.prestaciones.includes(x))));
+  const excludedQuestion=specialQuestion("field-excluded",[],providerDetails.excludedPrestaciones,v=>{
+    setProviderDetails(prev=>({...prev,excludedPrestaciones:v,prestaciones:prev.prestaciones.filter(x=>!v.includes(x))}));
+  });
   const applyClassificationSuggestion=(suggestion:ClassificationSuggestion)=>{
     if(formLocked||isPreview)return false;
     const q=questionCatalog.find(q=>q.key===suggestion.question);
@@ -3026,8 +3032,11 @@ export default function ModalOferente({
       setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});
     }}>{questionsCopy.next}</button>
   </div>;
-  const basicMediaEditor=<div className="space-y-3 rounded-2xl border border-[#BFEAF3] bg-white p-4"><label className="block text-sm font-semibold text-[#273166]">{manualFlow?formCopy.photo:formCopy.photos}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleServiceImagesUpload(e.target.files,1);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{serviceImages.length>0&&<button type="button" onClick={()=>{setServiceImages([]);setServiceImageAssets([]);setServiceImageNames([]);}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}<label className="block text-sm font-semibold text-[#273166]">{formCopy.logo}<input type="file" accept="image/*" disabled={formLocked} onChange={e=>{void handleProviderLogoUpload(e.target.files?.[0]??null);e.currentTarget.value="";}} className="mt-2 block w-full text-xs"/></label>{providerLogo&&<button type="button" onClick={()=>{setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}</div>;
-  const publicationPreview=<section className="space-y-3"><p className="text-xs text-slate-500">{formCopy.note}</p><div className="rounded-3xl border border-gray-200 bg-white p-3">{serviceImages.length?<PublicationGallery images={serviceImages} title={publicationTitle||profileName}/>:<div className="grid aspect-[16/7] place-items-center rounded-2xl bg-[#E3F5F3] p-4 text-center text-sm font-medium text-[#007D92]"><ImagePlus className="h-7 w-7"/>{manualFlow?formCopy.photo:formCopy.photos}</div>}</div><div className="rounded-3xl border border-gray-200 bg-white p-4"><div className="mb-3 flex items-center gap-2">{providerLogo&&<img src={providerLogo} alt={profileName} referrerPolicy="no-referrer" className="h-10 w-10 rounded-full border object-contain"/>}<span className="text-sm font-semibold text-slate-800">{profileName||formCopy.name}</span></div><h3 className="text-xl font-bold leading-tight text-[#008CA3]">{publicationTitle||mt("oferente_titulo_publicacion")}</h3><div className="mt-2 flex flex-wrap gap-1.5">{[...languages,...[providerDetails.destinationCity,destinationCountry].filter(Boolean),...providerDetails.filterSelections.slice(0,6)].map((v,i)=><span key={i} className="rounded-full border border-cyan-100 bg-cyan-50 px-2 py-1 text-xs text-[#007D92]">{v}</span>)}</div><p className="mt-3 text-sm font-bold text-[#008CA3]">{priceNegotiable?({es:"A convenir",en:"On request",pt:"A combinar",it:"Su richiesta"} as const)[modalLocale]:priceEntries.filter(p=>p.amount.trim()).map(p=>p.currency+" "+p.amount).join(" · ")}</p></div><div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="mb-2 font-bold text-[#008CA3]">{formCopy.desc}</h3><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{description||formCopy.empty}</p>{[[detailCopy.requirements,providerDetails.requirements],[detailCopy.availability,providerDetails.availability],[includedLabel,[...providerDetails.prestaciones,included].filter(Boolean).join(", ")],[notIncludedLabel,[...providerDetails.excludedPrestaciones,notIncluded].filter(Boolean).join(", ")]].filter(([,value])=>value).map(([label,value],i)=><p key={i} className="mt-3 text-sm text-slate-700"><strong>{label&&label+": "}</strong>{value}</p>)}</div><div className="rounded-2xl bg-gradient-to-r from-[#0FA8AE] to-[#19549D] p-3 text-white"><h3 className="font-bold">{formCopy.connect}</h3><div className="mt-2 rounded-xl bg-white p-2 text-center text-sm font-semibold text-[#19549D]">{manualFlow?manualContactKind==="whatsapp"?"WhatsApp":manualContactKind==="instagram"?"Instagram":manualContactKind==="facebook"?"Facebook":formCopy.site:formCopy.site}</div></div><div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="font-bold text-[#008CA3]">{formCopy.organization}</h3><p className="mt-2 text-sm font-semibold text-slate-700">{profileName}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{providerDetails.providerDescription}</p><p className="mt-2 text-xs text-slate-600">{[providerType,...providerDetails.activity].filter(Boolean).join(" · ")}</p><p className="mt-2 text-xs text-[#007D92]">{[primaryVenue.city,primaryVenue.country].filter(Boolean).join(", ")}</p></div></section>;
+  const previewLogo = <div className="flex items-center gap-1"><input id="provider-preview-logo" type="file" accept="image/jpeg,image/png,image/webp" disabled={formLocked} className="sr-only" onChange={e=>{void handleProviderLogoUpload(e.target.files?.[0]??null);e.currentTarget.value="";}}/><label htmlFor="provider-preview-logo" title={formCopy.logo} aria-label={formCopy.logo} className="grid h-12 w-12 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full border border-cyan-200 bg-cyan-50 text-[#007D92] focus-within:ring-2 focus-within:ring-[#00A9C6]">{providerLogo?<img src={providerLogo} alt={profileName} referrerPolicy="no-referrer" className="h-full w-full object-contain"/>:<ImagePlus className="h-5 w-5"/>}</label>{providerLogo&&<button type="button" disabled={formLocked} onClick={()=>{setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");}} className="text-xs text-[#007D92]">{mt("oferente_quitar")}</button>}</div>;
+  const previewPhoto = <div className="relative rounded-3xl border border-gray-200 bg-white p-3"><input id="provider-preview-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={formLocked} className="sr-only" onChange={e=>{void handleServiceImagesUpload(e.target.files,1,true);e.currentTarget.value="";}}/>{serviceImages.length?<><PublicationGallery images={serviceImages} title={publicationTitle||profileName}/><div className="absolute right-5 top-5 flex gap-2"><label htmlFor="provider-preview-photo" className="cursor-pointer rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#007D92] shadow">{formCopy.change}</label><button type="button" disabled={formLocked} onClick={()=>{setServiceImages([]);setServiceImageAssets([]);setServiceImageNames([]);}} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#007D92] shadow">{mt("oferente_quitar")}</button></div></>:<label htmlFor="provider-preview-photo" className="grid aspect-[4/3] cursor-pointer place-content-center justify-items-center gap-3 rounded-2xl bg-[#E3F5F3] p-4 text-center text-sm font-medium text-[#007D92] focus-within:ring-2 focus-within:ring-[#00A9C6]"><ImagePlus className="h-7 w-7"/>{manualFlow?formCopy.photo:formCopy.photos}</label>}</div>;
+  const previewDescription = <div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="mb-2 font-bold text-[#008CA3]">{formCopy.desc}</h3><p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{description||formCopy.empty}</p><details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit}</summary><MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></details>{[[detailCopy.requirements,providerDetails.requirements],[detailCopy.availability,providerDetails.availability],[includedLabel,[...providerDetails.prestaciones,included].filter(Boolean).join(", ")],[notIncludedLabel,[...providerDetails.excludedPrestaciones,notIncluded].filter(Boolean).join(", ")]].filter(([,value])=>value).map(([label,value],i)=><p key={i} className="mt-3 text-sm text-slate-700"><strong>{label&&label+": "}</strong>{value}</p>)}</div>;
+  const previewSidebar = <div className="space-y-3"><PlanProvider preview><PublicationSidebarCard preview logoEditor={previewLogo} title={publicationTitle} publisherName={profileName} languages={languages} locationCity={providerDetails.destinationCity} locationCountry={destinationCountry} primaryGroupTags={providerDetails.filterSelections} categoryLabels={proposalCategories} price={priceNegotiable?null:priceEntries.find(p=>p.amount.trim())?.amount} currency={priceEntries.find(p=>p.amount.trim())?.currency} pricePeriod={pricePeriod}/></PlanProvider><details className="rounded-2xl border border-cyan-100 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit} · {reviewCopy.title} / {paperCopy.profile}</summary><div className="mt-3 space-y-3"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText}/><ProviderTextField label={paperCopy.profile} value={profileName} onChange={setProfileName} icon={UserRound}/></div></details><div className="rounded-2xl bg-gradient-to-r from-[#0FA8AE] to-[#19549D] p-3 text-white"><h3 className="font-bold">{formCopy.connect}</h3><div className="mt-2 rounded-xl bg-white p-2 text-center text-sm font-semibold text-[#19549D]">{manualFlow?manualContactKind==="whatsapp"?"WhatsApp":manualContactKind==="instagram"?"Instagram":manualContactKind==="facebook"?"Facebook":formCopy.site:formCopy.site}</div></div><div className="rounded-3xl border border-gray-200 bg-white p-4"><h3 className="font-bold text-[#008CA3]">{formCopy.organization}</h3><p className="mt-2 text-sm font-semibold text-slate-700">{profileName}</p><p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{providerDetails.providerDescription}</p><p className="mt-2 text-xs text-slate-600">{[providerType,...providerDetails.activity].filter(Boolean).join(" · ")}</p><p className="mt-2 text-xs text-[#007D92]">{[primaryVenue.city,primaryVenue.country].filter(Boolean).join(", ")}</p></div></div>;
+  const publicationPreview = <section className="space-y-3"><p className="text-xs text-slate-500">{formCopy.note}</p><PreviewViewport locale={modalLocale}><main className="mx-auto max-w-7xl p-4 md:p-6"><div className="grid min-w-0 gap-6 lg:grid-cols-[1.6fr_1fr]"><div className="min-w-0 lg:col-start-1 lg:row-start-1">{previewPhoto}</div><aside className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">{previewSidebar}</aside><div className="min-w-0 lg:col-start-1 lg:row-start-2">{previewDescription}</div></div></main></PreviewViewport></section>;
   const primaryVenueEditor=<div className="rounded-2xl bg-white p-4 shadow-[0_12px_36px_rgba(8,217,189,0.12)]">
         <div className="mb-3 text-sm font-semibold text-[#273166]">{mt("oferente_sede")}</div>
         <p className="mb-3 text-xs leading-relaxed text-slate-600">{layoutCopy.hqHelp}</p>
@@ -3070,8 +3079,8 @@ export default function ModalOferente({
     <>
       {!reviewEditingBasic&&!manualFlow&&websiteImport("basic")}
       {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
-      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}{basicMediaEditor}</>}
-      {sectionHeading(layoutCopy.offer)}
+      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}</>}
+      {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
           <FileText className="pointer-events-none absolute left-4 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-[#0B8FA3]" />
@@ -3120,6 +3129,7 @@ export default function ModalOferente({
         </div>
       </div>
 
+      </>}
       <div className="rounded-2xl bg-white/60 p-4 shadow-inner">
         <p className="text-[#273166] text-[17px] font-semibold text-center">*{t("como_actuas")}</p>
         <div className="mt-4 flex flex-col items-start justify-start space-y-4 w-full lg:px-4">
@@ -3130,7 +3140,7 @@ export default function ModalOferente({
         </div>
       </div>
 
-      {sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
+      {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.destination,layoutCopy.destinationHelp)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div style={{ position: "relative", zIndex: 9999997, isolation: "isolate" }}>
           <DestinationSelect destinationCountry={destinationCountry} setDestinationCountry={changeDestinationCountry} label={mt("oferente_destino_label")} customClass="mb-0" isInModal textBuscarPais={t("buscar_pais")} noHayPaises={t("no_hay_paises")} allowedCountries={destinationAvailabilityMode === "some" ? destinationAvailabilityCountries : []} />
@@ -3141,19 +3151,20 @@ export default function ModalOferente({
         </div>
       </div>
 
+      </>}
       {sectionHeading(layoutCopy.identity)}
       {canShowIntro&&sectionHeading(questionsCopy.filters)}
       {basicClassification}
       {canShowIntro&&!reviewEditingBasic&&<details className="rounded-2xl border border-[#BFEAF3] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">{formCopy.organization} · {mt("oferente_sede")}</summary><div className="mt-3 space-y-3">{primaryVenueEditor}<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderTextField label={detailCopy.requirements} value={providerDetails.requirements} onChange={v=>updateDetails("requirements",v)} maxLength={500} icon={FileText}/><MaterialTextarea isContanos value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></div></details>}
       {sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
-        <MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+        {(!canShowIntro||reviewEditingBasic)&&<MaterialTextarea value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
         {manualFlow?manualContactEditor:<MaterialTextarea value={website} setValue={setWebsite} placeholder={"* " + t("web")} isWeb textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
       </div>
 
-      <div>
+      {(!canShowIntro||reviewEditingBasic)&&<div>
         <MaterialInputs required disabled={lockEmail} label={mt("oferente_email_label")} value={email} setValue={setEmail} isEmpty={isEmptyEmail} setEmailError={setEmailError} emailError={emailError} textPorfavor={t("por_favor")} textCampoRequerido={t("campo_requerido")} />
-      </div>
+      </div>}
 
       <label className={`flex items-center gap-3 rounded-xl bg-white/80 p-3 text-sm shadow-sm ${isEmptyTerms ? "text-red-600 ring-1 ring-red-300" : "text-[#273166]"}`}>
         <input type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} className="h-4 w-4 rounded border-gray-300 accent-[#00A9C6]" />
@@ -3631,7 +3642,7 @@ export default function ModalOferente({
       {!isPreview&&<div className="fixed inset-0 bg-black/60" style={{ zIndex: 400 }} onClick={formLocked && paymentUi.status !== "success" ? undefined : onClose} />}
       <div className={isPreview?"flex w-full items-start justify-center":"fixed inset-0 flex items-start justify-center p-3 pt-2 sm:p-4 sm:pt-6"} style={isPreview?undefined:{ zIndex: 410, pointerEvents: "none" }}>
         <div
-          className={`relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl ${preview?.mobile?"max-w-[400px]":"max-w-[48rem]"}`}
+          className={`relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-[1.7rem] bg-white shadow-2xl ${preview?.mobile?"max-w-[400px]":canShowIntro&&basicPhase==="confirm"&&!reviewEditingBasic?"max-w-[80rem]":"max-w-[48rem]"}`}
           style={{ pointerEvents: "auto", zIndex: isPreview?1:1000000, isolation: "isolate" }}
           onClick={(e) => e.stopPropagation()}
         >

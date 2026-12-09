@@ -45,12 +45,23 @@ function load(file) {
   assert.equal(providerLinks.providerLinksAreSafe({socialLinksDetailed:[{kind:'web',url:'https://user@google.com'}]}),false);
   assert.equal(providerLinks.providerLinksAreSafe({images:Array(6).fill('https://travelgrin.com/image.jpg')}),false);
   console.log('PASS: 28 provider link and media policy checks');
+  const formConfig=load('app/lib/providerFormConfig');
+  const formBlocks=[{id:'b',label:'Editable block',taxonomyType:'prestacion'}];
+  const formCategories=[{id:'parent',description:'Accommodation',blockId:'b',taxonomyType:'prestacion',isPublicVisible:true},{id:'child',description:'Room',parentId:'parent',taxonomyType:'inherit',isPublicVisible:true}];
+  const formSetting={questions:[{blockId:'field-excluded',titles:{},extraBlockIds:[],extraCategoryIds:['child'],excludedCategoryIds:[],maxSelections:12,useDefaultSources:false}]};
+  const selectedOptions=()=>formConfig.configuredQuestions(formCategories,formBlocks,formSetting,'es').find(q=>q.key==='field-excluded').options.map(o=>o.id).join(',');
+  assert.equal(selectedOptions(),'child');
+  formBlocks[0].label='Renamed block'; formCategories[1].description='Renamed room';
+  assert.equal(selectedOptions(),'child');
+  assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[]},'es').find(q=>q.key==='field-included').options.map(o=>o.id).join(','),'parent,child');
+  console.log('PASS: inherited service taxonomy and stable configured category selection');
+
   // Inline review navigation: run the actual event handlers with no payment network.
   const reviewSource = fs.readFileSync(path.join(root,'components/ModalOferente/index.tsx'),'utf8');
   const reviewHandlers = reviewSource.slice(reviewSource.indexOf('  const returnToReview ='),reviewSource.indexOf('  const passportEditor ='));
   const mockReview = new Function('initial', ts.transpileModule(
     'let {step,selectedPlan,formLocked,turnstileToken,basicValid,featuredValid,uploading=false,included="Included",email="test@example.test",emailError="",profileName="Provider",publicationTitle="Title",proposalCategories=["Category"],isOfrezco=true,isIntermediario=false,destinationCountry="Argentina",languages=["es"],description="Description",effectiveCountry="Argentina"}=initial;' +
-    'const providerDetails={passportMode:"all",providerStartYear:""},passportCountries=[],contactLinks=[];const normalizeProviderLink=v=>v;let calls=0,botOpen=true,reviewEditingBasic=false,submitting=false,reviewEdit=null;const reviewSubmitLock={current:false},mediaUploadLock={current:uploading};const window={requestAnimationFrame:()=>0};' +
+    'const providerDetails={passportMode:"all",providerStartYear:""},passportCountries=[],contactLinks=[];const normalizeProviderLink=v=>v;let calls=0,botOpen=true,reviewEditingBasic=false,submitting=false,reviewEdit=null,isPreview=false;const reviewSubmitLock={current:false},mediaUploadLock={current:uploading};const window={requestAnimationFrame:()=>0};' +
     'const validateBasic=()=>basicValid,validateFeatured=()=>basicValid&&featuredValid,setStep=v=>{step=v},setReviewEditingBasic=v=>{reviewEditingBasic=v},setIsOpenModalAI=v=>{botOpen=v},setIsReviewSubmitting=v=>{submitting=v},setReviewEdit=v=>{reviewEdit=typeof v==="function"?v(reviewEdit):v};const submit=async()=>{calls++};const toast={error:()=>{}},mt=v=>v;' +
     reviewHandlers +
     'return {goReview,confirmReview,editReviewSection,returnToReview,snapshot:()=>({step,calls,botOpen,reviewEditingBasic,submitting,reviewEdit})};',
