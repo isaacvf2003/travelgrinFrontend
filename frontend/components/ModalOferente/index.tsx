@@ -2087,10 +2087,10 @@ export default function ModalOferente({
     }).filter(g=>g.label&&g.options.length);
   },[categories,filterGroups,resolveCategoryRoot,modalLocale]);
   const activeFormConfig=preview?.config??formConfig;
-  const manualFilterGroups=useMemo(()=>{
+  const manualFilterGroups=useMemo<Array<{key:string;label:string;options:SelectOption[];maxSelections:number}>>(()=>{
     const configured=configuredQuestions(categories,filterGroups,activeFormConfig,modalLocale);
     const configuredIds=new Set(activeFormConfig.questions.map(q=>q.blockId));
-    return legacyManualFilterGroups.flatMap(g=>configuredIds.has(g.key)?configured.filter(q=>q.key===g.key):[{...g,maxSelections:10}]);
+    return [...legacyManualFilterGroups.flatMap<{key:string;label:string;options:SelectOption[];maxSelections:number}>(g=>configuredIds.has(g.key)?configured.filter(q=>q.key===g.key):[{...g,maxSelections:10}]),...configured.filter(q=>configuredIds.has(q.key)&&!legacyManualFilterGroups.some(g=>g.key===q.key))];
   },[categories,filterGroups,activeFormConfig,modalLocale,legacyManualFilterGroups]);
   const detailCopy=({
     es:{city:"¿En qué ciudad o provincia se ofrece tu propuesta? (si aplica)",activity:"¿A qué actividad te dedicas?",modality:"¿Cómo prestas tus servicios?",passports:"¿Qué pasaportes recibes?",all:"Todos los pasaportes",only:"Solo los países seleccionados",except:"Todos excepto los seleccionados",choose:"Selecciona una opción",passportError:"Indica qué pasaportes recibes y selecciona países si corresponde.",about:"Cuéntanos un poco sobre tu empresa o perfil (opcional)",year:"Año de inicio de actividad (opcional)",requirements:"¿Qué requisitos debe cumplir el viajero? (si aplica)",availability:"¿Cuándo comienza, cuánto dura o cuándo está disponible? (si aplica)",additional:"Sedes adicionales del oferente",add:"Añadir sede",remove:"Quitar sede",invalidLink:"Revisa la página web, los enlaces y los mapas. Usa direcciones públicas válidas.",invalidYear:"Revisa el año de inicio de actividad.",invalidVenue:"Completa el país y la ciudad de cada sede adicional."},
