@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Publicar en Travelgrin v3</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#0E7C74}a:hover{color:#1F2B5B}
+input:focus,textarea:focus{outline:2px solid #13A89E;outline-offset:1px}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; width: 400px; height: 860px; box-sizing: border-box; display: flex; flex-direction: column; background: #F4F7F8; font-family: Inter, system-ui, sans-serif; color: #1F2B5B; overflow: hidden">
+
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; background: #FFFFFF; border-bottom: 1px solid #E1E8EA">
+<div style="font-weight: 700; font-size: 20px; color: #0E7C74; letter-spacing: -0.5px">travelgrin</div>
+<div style="font-size: 12px; color: #55627A">{{stepLabel}}</div>
+</div>
+<div style="height: 4px; background: #E1E8EA"><div style="height: 4px; background: #13A89E; width: {{progress}}"></div></div>
+
+<div style="flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+
+<sc-if value="{{sInicio}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div>
+<h1 style="margin: 0 0 6px; font-size: 24px; line-height: 1.2">Publica tu oferta en pocos minutos</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #55627A">Respondes 5 preguntas y la IA arma la publicación con el formato de Travelgrin. El resto te lo propone para que lo confirmes.</p>
+</div>
+<div style="display: flex; gap: 6px">
+<sc-for list="{{fuenteOpts}}" as="o" hint-placeholder-count="2">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{tieneWeb}}" hint-placeholder-val="{{ true }}">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600">Enlace de tu oferta
+<input type="text" value="{{link}}" onChange="{{onLink}}" placeholder="https://tusitio.com/curso" style="height: 46px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 12px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</label>
+</sc-if>
+<sc-if value="{{sinWeb}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600">Cuéntanos tu oferta con tus palabras
+<textarea onChange="{{onTexto}}" rows="5" placeholder="Qué ofreces, dónde, para quién, cuánto cuesta, qué incluye..." style="border: 1px solid #C9D4D8; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF; resize: none">{{texto}}</textarea>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600">Red social o WhatsApp para validarte
+<input type="text" value="{{redes}}" onChange="{{onRedes}}" placeholder="instagram.com/tuoferta o +54 9 ..." style="height: 46px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 12px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</label>
+<div style="font-size: 12px; line-height: 1.5; color: #55627A">La IA escribe la publicación con tu texto y te pide fotos en el paso siguiente. Antes de publicarla verificamos que la oferta exista.</div>
+</div>
+</sc-if>
+<div style="font-size: 12px; font-weight: 600; color: #55627A; text-transform: uppercase; letter-spacing: 0.5px">Prueba con un ejemplo</div>
+<sc-for list="{{examples}}" as="e" hint-placeholder-count="2">
+<button type="button" onClick="{{e.pick}}" style="{{e.style}}">
+<span style="font-size: 14px; font-weight: 600">{{e.name}}</span>
+<span style="font-size: 12px; color: #55627A">{{e.sub}}</span>
+</button>
+</sc-for>
+<button type="button" onClick="{{toDatos}}" style="height: 50px; border: 0; border-radius: 12px; background: #1F2B5B; color: #FFFFFF; font-size: 15px; font-weight: 600">Continuar</button>
+<button type="button" onClick="{{toPortal}}" style="min-height: 44px; border: 0; background: transparent; color: #0E7C74; font-size: 13px; font-weight: 600">¿Ya publicaste o tu oferta ya está en Travelgrin? Entra a tu portal</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sDatos}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div>
+<h1 style="margin: 0 0 4px; font-size: 21px">5 preguntas sobre tu oferta</h1>
+<p style="margin: 0; font-size: 13px; color: #55627A">{{leimos}} Es lo que la IA no puede adivinar.</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">1. ¿Qué viene a hacer la persona que viaja? <span style="font-weight: 400; font-size: 12px; color: #0E7C74">· sugerido por la IA</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{catOpts}}" as="o" hint-placeholder-count="7">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; padding-left: 10px; border-left: 2px solid #CFE9E6">
+<sc-for list="{{subOpts}}" as="o" hint-placeholder-count="6">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: #55627A">Ciudad o región en Argentina
+<input type="text" value="{{city}}" onChange="{{onCity}}" style="height: 42px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</label>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">2. ¿Recibes a personas que vienen de otro país?</div>
+<sc-for list="{{apOpts}}" as="o" hint-placeholder-count="3">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+<sc-if value="{{soloRes}}" hint-placeholder-val="{{ false }}">
+<div style="font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: #FDECEC; color: #8A1C1C">Travelgrin publica ofertas para personas que viajan desde otro país. Si solo atiendes a residentes, por ahora no podemos publicarla.</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">3. ¿Cuánto le cuesta a quien viaja? <span style="font-weight: 400; font-size: 12px; color: #55627A">· puedes marcar más de una</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{costOpts}}" as="o" hint-placeholder-count="3">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{conCosto}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 6px; align-items: center">
+<sc-for list="{{precioOpts}}" as="o" hint-placeholder-count="2">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+<sc-if value="{{precioMonto}}" hint-placeholder-val="{{ false }}">
+<input type="text" value="{{monto}}" onChange="{{onMonto}}" aria-label="Monto" style="flex: 1; min-width: 0; height: 38px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</sc-if>
+</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">4. ¿Cuándo puede empezar?</div>
+<sc-for list="{{cuandoOpts}}" as="o" hint-placeholder-count="3">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}"><span style="font-weight: 600">{{o.label}}</span> <span style="color: #55627A">· {{o.sub}}</span></button>
+</sc-for>
+<sc-if value="{{pideFecha}}" hint-placeholder-val="{{ false }}">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: #55627A">{{fechaLabel}}
+<input type="text" value="{{fecha}}" onChange="{{onFecha}}" placeholder="dd/mm/aaaa" style="height: 42px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</label>
+</sc-if>
+<sc-if value="{{esAnticipate}}" hint-placeholder-val="{{ false }}">
+<div style="font-size: 12px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: #FFF4DC; color: #6B4A00">Esa fecha ya pasó. Si se repite cada año, la publicamos en modo "Anticípate", con la próxima edición.</div>
+</sc-if>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">5. ¿Cuánto tiempo se queda en el destino?</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{duraOpts}}" as="o" hint-placeholder-count="6">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<div style="font-size: 11px; color: #55627A; line-height: 1.4">Flexible: solo si la persona elige cuánto tiempo se queda.</div>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600">Tu correo (para avisarte cuando se publique)
+<input type="email" value="hola@tuoferta.com" readonly="" style="height: 42px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 14px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</label>
+
+<button type="button" onClick="{{toPreview}}" style="{{ctaPreviewStyle}}">Armar mi publicación</button>
+<button type="button" onClick="{{toInicio}}" style="height: 40px; border: 0; background: transparent; color: #55627A; font-size: 13px">Volver</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sPreview}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div>
+<h1 style="margin: 0 0 4px; font-size: 21px">Así se verá tu publicación</h1>
+<p style="margin: 0; font-size: 13px; color: #55627A">Escrita por la IA con tus respuestas. Puedes editar cualquier texto.</p>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; overflow: hidden; border: 1px solid #E1E8EA">
+<div style="height: 110px; background: #CFE9E6; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #0E7C74">{{fotoTxt}}</div>
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 7px">
+<div style="font-size: 16px; font-weight: 700; line-height: 1.3">{{title}}</div>
+<div style="font-size: 13px; font-weight: 600; line-height: 1.4">🧭 {{sub}}</div>
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="8">
+<div style="font-size: 12px; line-height: 1.45"><span style="font-weight: 700">{{l.k}}</span> {{l.v}}</div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 15px; font-weight: 700">Así te van a encontrar</div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.4">La IA propuso estos filtros. Toca "Cambiar" si algo no va.</div>
+</div>
+<div style="background: #FFFFFF; border-radius: 16px; border: 1px solid #E1E8EA; padding: 4px 14px">
+<sc-for list="{{iaBlocks}}" as="b" hint-placeholder-count="7">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid #EEF3F4">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">{{b.title}}</span>
+<button type="button" onClick="{{b.toggleOpen}}" style="height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: #EEF3F4; color: #0E5E58; font-size: 12px; font-weight: 600">{{b.btn}}</button>
+</div>
+<div style="font-size: 12px; line-height: 1.4">{{b.summary}}</div>
+<sc-if value="{{b.open}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 11px; color: #55627A">{{b.hint}}</div>
+<div style="{{b.optsWrap}}">
+<sc-for list="{{b.opts}}" as="o" hint-placeholder-count="5">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; border: 1px solid #E1E8EA; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">¿Qué no incluye tu oferta o se te complica resolver?</div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.4">Lo mostramos como "No incluye" y le ofrecemos a la persona recursos de Travelgrin para resolverlo.</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{noIncOpts}}" as="o" hint-placeholder-count="8">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+<input type="text" value="{{noIncTxt}}" onChange="{{onNoInc}}" placeholder="Otra cosa (ej. no atendemos fines de semana)" style="height: 42px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 13px; font-family: inherit; color: #1F2B5B; background: #FFFFFF">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 15px; font-weight: 700">Tu organización</div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.4">Se guarda en tu perfil y no te lo volvemos a preguntar.</div>
+</div>
+<div style="background: #FFFFFF; border-radius: 16px; border: 1px solid #E1E8EA; padding: 4px 14px">
+<sc-for list="{{perfilBlocks}}" as="b" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid #EEF3F4">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">{{b.title}}</span>
+<button type="button" onClick="{{b.toggleOpen}}" style="height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: #EEF3F4; color: #0E5E58; font-size: 12px; font-weight: 600">{{b.btn}}</button>
+</div>
+<div style="font-size: 12px; line-height: 1.4">{{b.summary}}</div>
+<sc-if value="{{b.open}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{b.opts}}" as="o" hint-placeholder-count="5">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; border: 1px solid #E1E8EA; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Calidad de tu publicación
+<button type="button" onClick="{{openInfo}}" aria-label="Qué es la calidad de la publicación" style="width: 28px; height: 28px; border-radius: 99px; border: 1px solid #0E7C74; background: #FFFFFF; color: #0E7C74; font-size: 13px; font-weight: 700; font-style: italic; font-family: Georgia, serif">i</button>
+</span>
+<span style="font-size: 20px; font-weight: 700; color: #0E7C74">{{scoreTxt}}/10</span>
+</div>
+<div style="height: 8px; border-radius: 99px; background: #E1E8EA"><div style="height: 8px; border-radius: 99px; background: #13A89E; width: {{scoreW}}"></div></div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.45">Le falta: {{faltaTxt}}</div>
+</div>
+
+<div style="font-size: 15px; font-weight: 700; margin-top: 4px">¿Cómo la publicas?</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; border: 1px solid #C9D4D8; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between"><span style="font-weight: 700">Básica</span><span style="font-weight: 700">Gratis</span></div>
+<div style="font-size: 12px; color: #55627A">{{basicDur}}</div>
+<div style="font-size: 12px; line-height: 1.5">Publicación completa con formato Travelgrin · 4 idiomas · 1 foto · botón "Conectar" a tu web · en el listado general</div>
+<button type="button" onClick="{{choseFree}}" style="height: 44px; margin-top: 4px; border: 1px solid #1F2B5B; border-radius: 10px; background: #FFFFFF; color: #1F2B5B; font-size: 14px; font-weight: 600">Publicar gratis</button>
+</div>
+
+<div style="background: #1F2B5B; color: #FFFFFF; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 700">Destacada</span><span style="font-weight: 700; font-size: 18px">{{destPrice}}</span></div>
+<div style="font-size: 12px; color: #BFD9E0">{{destDur}}</div>
+<sc-if value="{{isAnio}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 6px">
+<sc-for list="{{destOpts}}" as="o" hint-placeholder-count="2">
+<button type="button" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+</sc-for>
+</div>
+</sc-if>
+<div style="font-size: 12px; line-height: 1.6">Primera en resultados · Sello Destacada y Verificada · Recomendada por el buscador con IA · hasta 5 fotos · contacto directo (WhatsApp) · estadísticas de visitas y clics · la IA la lleva a 9/10</div>
+<div style="font-size: 11px; color: #BFD9E0">{{destNote}}</div>
+<div style="display: flex; gap: 6px">
+<input type="text" value="{{promoCode}}" onChange="{{onPromo}}" placeholder="Código promocional" aria-label="Código promocional" style="flex: 1; min-width: 0; height: 40px; border: 1px solid #8C9AB5; border-radius: 10px; padding: 0 10px; font-size: 13px; font-family: inherit; color: #FFFFFF; background: transparent; text-transform: uppercase">
+<button type="button" onClick="{{applyPromo}}" style="height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: #FFFFFF; color: #1F2B5B; font-size: 13px; font-weight: 600">Aplicar</button>
+</div>
+<sc-if value="{{promoApplied}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 13px"><span>Con tu código</span><span style="font-weight: 700; font-size: 18px">{{finalPrice}}</span></div>
+</sc-if>
+<div style="font-size: 11px; color: #BFD9E0">{{promoMsg}}</div>
+<button type="button" onClick="{{choseDest}}" style="height: 44px; margin-top: 2px; border: 0; border-radius: 10px; background: #13A89E; color: #FFFFFF; font-size: 14px; font-weight: 600">Destacar mi publicación</button>
+</div>
+<div style="font-size: 11px; color: #55627A; text-align: center">Las dos pasan por revisión antes de publicarse · Precios de ejemplo</div>
+<button type="button" onClick="{{toDatos}}" style="height: 40px; border: 0; background: transparent; color: #55627A; font-size: 13px">Volver a las 5 preguntas</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sMejoras}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div>
+<h1 style="margin: 0 0 4px; font-size: 21px">Haz que tu publicación destaque</h1>
+<p style="margin: 0; font-size: 13px; color: #55627A">No se borra nada. Toca cada mejora para ver qué propone la IA; la agregas o la corriges.</p>
+</div>
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; border: 1px solid #E1E8EA; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Calidad
+<button type="button" onClick="{{openInfo}}" aria-label="Qué es la calidad de la publicación" style="width: 28px; height: 28px; border-radius: 99px; border: 1px solid #0E7C74; background: #FFFFFF; color: #0E7C74; font-size: 13px; font-weight: 700; font-style: italic; font-family: Georgia, serif">i</button>
+</span>
+<span style="font-size: 20px; font-weight: 700; color: #0E7C74">{{scoreTxt}}/10</span>
+</div>
+<div style="height: 8px; border-radius: 99px; background: #E1E8EA"><div style="height: 8px; border-radius: 99px; background: #13A89E; width: {{scoreW}}"></div></div>
+</div>
+<sc-for list="{{mejoras}}" as="m" hint-placeholder-count="7">
+<div style="{{m.cardStyle}}">
+<button type="button" onClick="{{m.expand}}" style="display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 12px; border: 0; background: transparent; color: #1F2B5B; text-align: left; width: 100%">
+<span style="{{m.boxStyle}}">{{m.mark}}</span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 14px; font-weight: 600">{{m.label}}</span>
+<span style="font-size: 12px; color: #55627A; line-height: 1.4">{{m.sub}}</span>
+</span>
+<span style="font-size: 12px; color: #0E7C74; font-weight: 600">{{m.arrow}}</span>
+</button>
+<sc-if value="{{m.open}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px">
+<div style="font-size: 11px; font-weight: 600; color: #0E7C74; text-transform: uppercase; letter-spacing: 0.5px">La IA propone</div>
+<div style="background: #F4F7F8; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{m.lines}}" as="l" hint-placeholder-count="3">
+<div style="font-size: 12px; line-height: 1.45">{{l}}</div>
+</sc-for>
+</div>
+<div style="font-size: 12px; line-height: 1.45"><span style="font-weight: 600">Dónde se ve:</span> {{m.where}}</div>
+<div style="font-size: 12px; line-height: 1.45"><span style="font-weight: 600">Por qué suma:</span> {{m.why}}</div>
+<button type="button" onClick="{{m.toggle}}" style="{{m.btnStyle}}">{{m.btn}}</button>
+</div>
+</sc-if>
+</div>
+</sc-for>
+<button type="button" onClick="{{toPago}}" style="height: 50px; border: 0; border-radius: 12px; background: #1F2B5B; color: #FFFFFF; font-size: 15px; font-weight: 600">Continuar al pago · {{destPrice}}</button>
+<button type="button" onClick="{{toPreview}}" style="height: 40px; border: 0; background: transparent; color: #55627A; font-size: 13px">Volver</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sPago}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-size: 21px">Confirma tu destacado</h1>
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; border: 1px solid #E1E8EA; display: flex; flex-direction: column; gap: 10px; font-size: 13px">
+<div style="font-weight: 600; line-height: 1.4">{{title}}</div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #55627A">Duración</span><span style="text-align: right">{{destDurShort}}</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #55627A">Calidad</span><span>{{scoreTxt}}/10</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #55627A">Precio</span><span>{{destPrice}}</span></div>
+<sc-if value="{{promoApplied}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; gap: 8px; color: #0E7C74"><span>Código {{promoTxt}}</span><button type="button" onClick="{{removePromo}}" style="border: 0; background: transparent; color: #55627A; font-size: 12px; text-decoration: underline">Quitar</button></div>
+</sc-if>
+<div style="border-top: 1px solid #E1E8EA; padding-top: 10px; display: flex; justify-content: space-between; font-weight: 700; font-size: 15px"><span>Total</span><span>{{total}}</span></div>
+</div>
+<div style="display: flex; gap: 6px">
+<input type="text" value="{{promoCode}}" onChange="{{onPromo}}" placeholder="Código promocional" aria-label="Código promocional" style="flex: 1; min-width: 0; height: 42px; border: 1px solid #C9D4D8; border-radius: 10px; padding: 0 10px; font-size: 13px; font-family: inherit; color: #1F2B5B; background: #FFFFFF; text-transform: uppercase">
+<button type="button" onClick="{{applyPromo}}" style="height: 42px; padding: 0 14px; border: 1px solid #1F2B5B; border-radius: 10px; background: #FFFFFF; color: #1F2B5B; font-size: 13px; font-weight: 600">Aplicar</button>
+</div>
+<div style="font-size: 12px; color: #55627A">{{promoMsg}}</div>
+<button type="button" onClick="{{pay}}" style="height: 50px; border: 0; border-radius: 12px; background: #13A89E; color: #FFFFFF; font-size: 15px; font-weight: 600">{{payLabel}}</button>
+<p style="margin: 0; font-size: 12px; color: #55627A; text-align: center">Pago simulado. En el sitio abre la pasarela de pago.</p>
+<button type="button" onClick="{{choseDest}}" style="height: 40px; border: 0; background: transparent; color: #55627A; font-size: 13px">Volver</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sOk}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-size: 22px">{{okTitle}}</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #55627A">La revisamos y te avisamos por correo cuando esté activa. Desde tu portal puedes verla, editarla o cambiar de plan.</p>
+<button type="button" onClick="{{toPortal}}" style="height: 50px; border: 0; border-radius: 12px; background: #1F2B5B; color: #FFFFFF; font-size: 15px; font-weight: 600">Ir a mi portal</button>
+<button type="button" onClick="{{restart}}" style="height: 40px; border: 0; background: transparent; color: #55627A; font-size: 13px">Empezar de nuevo</button>
+</div>
+</sc-if>
+
+<sc-if value="{{sPortal}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div>
+<h1 style="margin: 0 0 4px; font-size: 21px">Mis publicaciones</h1>
+<p style="margin: 0; font-size: 13px; color: #55627A">hola@tuoferta.com</p>
+</div>
+<sc-for list="{{portalPubs}}" as="p" hint-placeholder-count="2">
+<div style="background: #FFFFFF; border-radius: 16px; border: 1px solid #E1E8EA; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<span style="{{p.planStyle}}">{{p.plan}}</span>
+<span style="font-size: 11px; padding: 4px 8px; border-radius: 99px; background: #EEF3F4">{{p.estado}}</span>
+</div>
+<div style="font-size: 14px; font-weight: 600; line-height: 1.35">{{p.title}}</div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.4">{{p.info}}</div>
+<div style="display: flex; gap: 6px">
+<button type="button" onClick="{{p.action}}" style="flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: #1F2B5B; color: #FFFFFF; font-size: 13px; font-weight: 600">{{p.actionLabel}}</button>
+<button type="button" style="min-height: 40px; padding: 0 12px; border: 1px solid #C9D4D8; border-radius: 10px; background: #FFFFFF; color: #1F2B5B; font-size: 13px">Editar</button>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{showClaim}}" hint-placeholder-val="{{ true }}">
+<div style="background: #FFFFFF; border-radius: 16px; border: 1px dashed #13A89E; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 14px; font-weight: 600">¿Tu oferta ya está en Travelgrin?</div>
+<div style="font-size: 12px; color: #55627A; line-height: 1.45">A veces la publicamos nosotros. Reclámala para editarla, ver sus estadísticas y destacarla.</div>
+<sc-if value="{{claimFound}}" hint-placeholder-val="{{ false }}">
+<div style="background: #F4F7F8; border-radius: 10px; padding: 10px; font-size: 12px; line-height: 1.5"><span style="font-weight: 600">Encontramos:</span> {{claimTitle}} · cargada por Travelgrin<br>Para confirmar que es tuya, te enviamos un código a un contacto que ya figura en tu web: <span style="font-weight: 600">info{{claimDomain}}</span>.<br>¿No usas ese correo? También puedes recibirlo en el WhatsApp de tu web o pegarlo en la biografía de tu Instagram por 24 horas.</div>
+</sc-if>
+<button type="button" onClick="{{claimStep}}" style="min-height: 44px; border: 0; border-radius: 10px; background: #13A89E; color: #FFFFFF; font-size: 13px; font-weight: 600">{{claimLabel}}</button>
+</div>
+</sc-if>
+<button type="button" onClick="{{restart}}" style="height: 44px; border: 1px solid #C9D4D8; border-radius: 10px; background: #FFFFFF; color: #1F2B5B; font-size: 13px; font-weight: 600">+ Nueva publicación</button>
+</div>
+</sc-if>
+
+</div>
+
+<sc-if value="{{infoOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: rgba(20,30,60,0.5); display: flex; align-items: flex-end">
+<div role="dialog" aria-label="Calidad de tu publicación" style="width: 100%; box-sizing: border-box; background: #FFFFFF; border-radius: 20px 20px 0 0; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-size: 17px; font-weight: 700">¿Qué es la calidad de tu publicación?</div>
+<div style="font-size: 13px; line-height: 1.55">Mide qué tan completa y clara está tu oferta para alguien que viene de otro país: si dice cuándo empieza, cuánto cuesta y dura, qué incluye y qué no, qué necesita la persona, si la reciben, y si tiene buenas fotos y un contacto directo.</div>
+<div style="font-size: 13px; font-weight: 600">¿Por qué conviene subirla?</div>
+<div style="font-size: 13px; line-height: 1.55">Quien viaja decide desde lejos: cuanto más clara la publicación, más confianza le da y mejores consultas te llegan (menos preguntas repetidas, más personas que ya saben lo que buscan). El buscador con IA recomienda primero las publicaciones más completas.</div>
+<div style="font-size: 13px; font-weight: 600">¿Cómo la subo?</div>
+<div style="font-size: 13px; line-height: 1.55">Completa lo que falta, o destácala: la IA completa las mejoras desde tu sitio y la lleva a 9/10.</div>
+<button type="button" onClick="{{closeInfo}}" style="height: 48px; border: 0; border-radius: 12px; background: #1F2B5B; color: #FFFFFF; font-size: 15px; font-weight: 600">Entendido</button>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":400,"height":860}}'>
+const CATS = {
+  'Educación': ['Idiomas', 'Universidad y posgrado', 'Becas', 'Certificados y diplomas', 'Artes y oficios', 'Formación híbrida'],
+  'Gestiones migratorias': ['Visas de entrada', 'Residencia y ciudadanía', 'Permisos de trabajo', 'Documentación y traducciones', 'Asesoría legal migratoria', 'Reunificación familiar'],
+  'Negocios': ['Incubación e iniciación', 'Aceleración de negocios', 'Financiamiento e inversión', 'Networking y comunidad', 'Espacios de trabajo', 'Talento y RR. HH.'],
+  'Salud': ['Especialidades médicas', 'Cirugía plástica', 'Fertilidad', 'Odontología', 'Rehabilitación y terapias', 'Salud mental'],
+  'Voluntariado': ['Medio ambiente', 'Educación y enseñanza', 'Desarrollo comunitario', 'Salud comunitaria', 'Ayuda humanitaria', 'Cultura y patrimonio'],
+  'Empleos temporales': ['Trabajo de temporada', 'Trabajo y viaje', 'Prácticas profesionales', 'Contrato temporal', 'Puesto con reubicación'],
+  'Deportes': ['Náuticos y acuáticos', 'Tierra y pista', 'Aéreos y de montaña', 'Artes marciales', 'Fitness y bienestar', 'Deporte adaptado']
+};
+const ETAPA = [
+  { v: 'Estoy decidiendo', q: '¿Ayuda a elegir adónde ir o qué hacer, antes de comprometerse?' },
+  { v: 'Me estoy preparando', q: '¿Se hace o se contrata antes de viajar?' },
+  { v: 'Ya estoy en destino', q: '¿Se puede hacer o contratar estando allá?' },
+  { v: 'Quiero quedarme más', q: '¿Sirve para quedarse más tiempo del previsto?' }
+];
+const INCLUYE = ['Alojamiento', 'Alimentación y supermercado', 'Transporte y movilidad', 'Seguro de viaje', 'Telefonía e internet', 'Ayuda con la visa', 'Cursos e idiomas', 'Pagos y medios digitales', 'Préstamos y financiamiento', 'Impuestos y fiscalidad'];
+const IA = {
+  etapa: { t: '¿En qué momento del viaje sirve?', h: 'Marca las preguntas que dan sí (máximo 2, seguidas).', opts: ETAPA.map(e => e.v) },
+  quien: { t: '¿Para qué perfil está pensada?', h: 'Solo si está pensada para ese perfil. Sin perfil = sirve para cualquiera.', opts: ['Estudiante', 'Profesional', 'Emprendedor', 'Empresa', 'ONG', 'Funcionario público', 'Inversor'] },
+  necesito: { t: '¿Qué necesita la persona para acceder?', h: '"Sin requisitos previos" va sola.', opts: ['Documentación', 'Idioma', 'Experiencia o habilidades', 'Entrevista o selección', 'Sin requisitos previos'] },
+  como: { t: '¿Cómo la acompañas?', h: '"Por mi cuenta" no va con "Con ayuda" ni "Todo incluido".', opts: ['Por mi cuenta', 'Con ayuda', 'Todo incluido', 'Proceso online'] },
+  que: { t: '¿Qué tipo de oferta es?', h: 'Elige una.', opts: ['Programa', 'Servicio especializado', 'Convocatoria', 'Evento, feria o competencia', 'Intercambio', 'Curso o formación', 'Puesto laboral o vacante', 'Comunidad o red de apoyo', 'Trámite oficial'] },
+  incluye: { t: '¿Qué incluye además de la oferta principal?', h: 'Solo lo que suma además de la oferta principal.', opts: INCLUYE },
+  idioma: { t: '¿En qué idiomas atiendes?', h: 'Puedes marcar varios.', opts: ['Español', 'Inglés', 'Portugués', 'Italiano', 'Alemán'] }
+};
+const PERFIL = {
+  org: { t: '¿Qué tipo de organización eres?', opts: ['Profesional independiente', 'Agencia', 'Empresa privada', 'Organismo público', 'Sin fines de lucro', 'Otros'] },
+  sector: { t: '¿A qué sector pertenece?', opts: ['Educación y formación', 'Salud y cuidado', 'Gastronomía, hospitalidad y turismo', 'Comercio y atención al público', 'Tecnología y comunicación', 'Servicios profesionales, legales y financieros', 'Agricultura y naturaleza', 'Otros sectores'] }
+};
+const EX = {
+  scuba: { fuente: 'web', link: 'scubaduba.com.ar/cursos6dias.php', texto: '', redes: '', cat: 'Deportes', sub: 'Náuticos y acuáticos', city: 'Puerto Madryn', ap: 'abierto', cost: { 'Con costo': true }, precio: 'convenir', monto: '', cuando: 'Todo el año', fecha: '', dura: 'Menos de 1 mes',
+    ia: { etapa: ['Ya estoy en destino'], quien: [], necesito: ['Experiencia o habilidades'], como: [], que: ['Curso o formación'], incluye: [], idioma: ['Español'] }, noInc: ['Alojamiento'], noIncTxt: '', perfil: { org: 'Empresa privada', sector: 'Gastronomía, hospitalidad y turismo' } },
+  trail: { fuente: 'web', link: 'ejemplo-trail.com/inscripciones', texto: '', redes: '', cat: 'Deportes', sub: 'Tierra y pista', city: 'Sierras de Córdoba', ap: 'invitan', cost: { 'Con costo': true }, precio: 'monto', monto: 'USD 120', cuando: 'Con fecha fija', fecha: '9/01/2027', dura: 'Menos de 1 mes',
+    ia: { etapa: ['Me estoy preparando'], quien: [], necesito: ['Documentación', 'Experiencia o habilidades'], como: [], que: ['Evento, feria o competencia'], incluye: [], idioma: ['Español', 'Inglés'] }, noInc: ['Alojamiento', 'Transporte y movilidad'], noIncTxt: '', perfil: { org: 'Empresa privada', sector: 'Gastronomía, hospitalidad y turismo' } },
+  sinweb: { fuente: 'texto', link: '', texto: 'Clases de surf para principiantes y avanzados en Mar del Plata, de diciembre a marzo. Grupos de hasta 6, tabla y traje incluidos. Hablamos español e inglés.', redes: 'instagram.com/surfmdp_ejemplo', cat: 'Deportes', sub: 'Náuticos y acuáticos', city: 'Mar del Plata', ap: 'invitan', cost: { 'Con costo': true }, precio: 'convenir', monto: '', cuando: 'Por temporada', fecha: '31/03/2027', dura: 'Menos de 1 mes',
+    ia: { etapa: ['Ya estoy en destino'], quien: [], necesito: ['Sin requisitos previos'], como: [], que: ['Curso o formación'], incluye: [], idioma: ['Español', 'Inglés'] }, noInc: ['Alojamiento', 'Transporte y movilidad'], noIncTxt: '', perfil: { org: 'Profesional independiente', sector: 'Gastronomía, hospitalidad y turismo' } }
+};
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = Object.assign({ screen: 'inicio', ex: 'scuba', open: null, destOpt: 'mes', mej: {}, mejOpen: null, promoCode: '', promoOk: null, promoMsg: '', info: false, plan: null, claim: 0, claimedPlan: null }, clone(EX.scuba));
+  }
+  loadEx(id) { this.setState(Object.assign({ ex: id, open: null, mej: {}, mejOpen: null, promoCode: '', promoOk: null, promoMsg: '' }, clone(EX[id]))); }
+  toggleIa(key, v) {
+    const s = this.state; let cur = s.ia[key].slice(); const on = cur.includes(v);
+    if (on) cur = cur.filter(x => x !== v);
+    else if (key === 'que') cur = [v];
+    else if (key === 'necesito') cur = v === 'Sin requisitos previos' ? [v] : cur.filter(x => x !== 'Sin requisitos previos').concat(v);
+    else if (key === 'como') cur = v === 'Por mi cuenta' ? cur.filter(x => x === 'Proceso online').concat(v) : (v === 'Con ayuda' || v === 'Todo incluido') ? cur.filter(x => x !== 'Por mi cuenta').concat(v) : cur.concat(v);
+    else if (key === 'etapa') { if (cur.length >= 2) cur = cur.slice(1); cur = cur.concat(v); cur.sort((a, b) => IA.etapa.opts.indexOf(a) - IA.etapa.opts.indexOf(b)); }
+    else cur = cur.concat(v);
+    const upd = { ia: Object.assign({}, s.ia, { [key]: cur }) };
+    if (key === 'incluye' && !on) upd.noInc = s.noInc.filter(x => x !== v);
+    this.setState(upd);
+  }
+  renderVals() {
+    const s = this.state;
+    const go = (screen) => () => this.setState({ screen, open: null, mejOpen: null });
+    const pill = (on) => on
+      ? 'min-height: 36px; padding: 8px 12px; border-radius: 99px; border: 1px solid #13A89E; background: #E3F5F3; color: #0E5E58; font-size: 13px; font-weight: 600'
+      : 'min-height: 36px; padding: 8px 12px; border-radius: 99px; border: 1px solid #C9D4D8; background: #FFFFFF; color: #1F2B5B; font-size: 13px';
+    const row = (on) => 'min-height: 44px; padding: 10px 12px; text-align: left; border-radius: 10px; color: #1F2B5B; font-size: 13px; line-height: 1.4; ' + (on ? 'border: 2px solid #13A89E; background: #E3F5F3' : 'border: 1px solid #C9D4D8; background: #FFFFFF');
+    const isScuba = s.ex === 'scuba', isTrail = s.ex === 'trail', isSurf = s.ex === 'sinweb';
+
+    const examples = [
+      { id: 'scuba', name: 'Scuba Duba · Puerto Madryn', sub: 'Con web · curso de buceo todo el año' },
+      { id: 'trail', name: 'Trail de 3 días · ejemplo', sub: 'Con web · competencia dentro de 1 mes' },
+      { id: 'sinweb', name: 'Clases de surf · ejemplo', sub: 'Sin web · solo Instagram, por temporada' }
+    ].map(e => ({ ...e, pick: () => this.loadEx(e.id), style: 'display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 10px 14px; border-radius: 12px; text-align: left; color: #1F2B5B; ' + (s.ex === e.id ? 'border: 2px solid #13A89E; background: #E3F5F3' : 'border: 1px solid #C9D4D8; background: #FFFFFF') }));
+    const fuenteOpts = [{ id: 'web', label: 'Tengo web' }, { id: 'texto', label: 'No tengo web' }].map(o => ({ label: o.label, pick: () => this.setState({ fuente: o.id }), style: pill(s.fuente === o.id) }));
+
+    const catOpts = Object.keys(CATS).map(c => ({ label: c, pick: () => this.setState({ cat: c, sub: CATS[c][0] }), style: pill(s.cat === c) }));
+    const subOpts = CATS[s.cat].map(x => ({ label: x, pick: () => this.setState({ sub: x }), style: pill(s.sub === x) }));
+    const apOpts = [
+      { id: 'invitan', label: 'Sí, y lo digo en mi oferta' },
+      { id: 'abierto', label: 'Sí, aunque no lo digo' },
+      { id: 'res', label: 'No, solo a residentes' }
+    ].map(a => ({ label: a.label, pick: () => this.setState({ ap: a.id }), style: row(s.ap === a.id) }));
+    const costOpts = ['Gratis', 'Con beca o te pagan', 'Con costo'].map(c => ({ label: c, style: pill(!!s.cost[c]), pick: () => {
+      const n = Object.assign({}, s.cost); if (n[c]) delete n[c]; else { n[c] = true; if (c === 'Gratis') delete n['Con costo']; if (c === 'Con costo') delete n['Gratis']; }
+      this.setState({ cost: n });
+    } }));
+    const precioOpts = [{ id: 'monto', label: 'Monto' }, { id: 'convenir', label: 'A convenir' }].map(p => ({ label: p.label, pick: () => this.setState({ precio: p.id }), style: pill(s.precio === p.id) }));
+    const cuandoOpts = [
+      { v: 'Todo el año', sub: 'empieza cuando quiera' },
+      { v: 'Con fecha fija', sub: 'evento, inicio o cierre' },
+      { v: 'Por temporada', sub: 'verano, nieve, cosecha' }
+    ].map(o => ({ label: o.v, sub: o.sub, pick: () => this.setState({ cuando: o.v }), style: row(s.cuando === o.v) }));
+    const duraOpts = ['Menos de 1 mes', '1 - 3 meses', '3 - 6 meses', '6 - 12 meses', '1 año o más', 'Flexible'].map(d => ({ label: d, pick: () => this.setState({ dura: d }), style: pill(s.dura === d) }));
+
+    const m = (s.fecha || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const fechaD = m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+    const dias = fechaD ? Math.ceil((fechaD - Date.now()) / 86400000) : null;
+    const esAnticipate = s.cuando === 'Con fecha fija' && dias !== null && dias < 0;
+
+    // Precio por día con mínimo y tope (valores de ejemplo: USD 0,16 por día, mínimo 9, tope 19 = 120 días)
+    const TARIFA = 0.16, MIN = 9, TOPE = 19, MAXD = 120;
+    const priceFor = (d) => Math.max(MIN, Math.min(TOPE, Math.round(d * TARIFA)));
+    let dDest, durTxt, shortTxt, basicDur;
+    if (s.cuando === 'Todo el año') {
+      dDest = s.destOpt === 'mes' ? 30 : 120;
+      durTxt = dDest + ' días. Al terminar la renuevas con un toque o vuelve a básica.'; shortTxt = dDest + ' días';
+      basicDur = '60 días · la renuevas gratis con un toque';
+    } else if (s.cuando === 'Con fecha fija' && esAnticipate) {
+      dDest = 60; durTxt = '60 días en modo "Anticípate"; te avisamos cuando abran las inscripciones.'; shortTxt = '60 días (Anticípate)';
+      basicDur = '60 días en modo "Anticípate" · renovable gratis';
+    } else {
+      const hasta = dias === null ? 30 : Math.max(1, dias);
+      dDest = Math.min(MAXD, hasta);
+      durTxt = (s.cuando === 'Por temporada' ? 'Hasta el fin de la temporada' : 'Hasta tu fecha') + ' (' + dDest + ' días' + (hasta > MAXD ? ', máximo 120' : '') + ').'; shortTxt = dDest + ' días';
+      basicDur = s.cuando === 'Por temporada' ? 'Hasta 60 días de la temporada · renovable gratis' : 'Hasta tu fecha';
+    }
+    const base = priceFor(dDest);
+    const PROMOS = { 'PRUEBA100': { pct: 100, txt: '100% de descuento' }, 'PARTNER50': { pct: 50, txt: '50% de descuento (partners)' } };
+    const promo = s.promoOk ? PROMOS[s.promoOk] : null;
+    const final = promo ? Math.round(base * (100 - promo.pct)) / 100 : base;
+    const off = { price: 'USD ' + base, dur: durTxt, short: shortTxt, note: 'Pagas por los días que tu oferta está destacada: USD 0,16 por día, mínimo USD 9 y máximo USD 19 (120 días).' };
+    const destOpts = [{ id: 'mes', label: '30 días · USD ' + priceFor(30) }, { id: '120', label: '120 días · USD ' + priceFor(120) }]
+      .map(o => ({ label: o.label, pick: () => this.setState({ destOpt: o.id }), style: s.destOpt === o.id
+        ? 'flex: 1; height: 38px; border-radius: 8px; border: 0; background: #FFFFFF; color: #1F2B5B; font-size: 12px; font-weight: 700'
+        : 'flex: 1; height: 38px; border-radius: 8px; border: 1px solid #8C9AB5; background: transparent; color: #FFFFFF; font-size: 12px' }));
+
+    const iaBlocks = Object.keys(IA).map(k => {
+      const def = IA[k]; const sel = s.ia[k]; const open = s.open === k; const isEtapa = k === 'etapa';
+      return { title: def.t, open, btn: open ? 'Listo' : 'Cambiar', hint: def.h,
+        summary: sel.length ? sel.join(' · ') : (k === 'quien' ? 'Sirve para cualquiera' : 'Nada'),
+        toggleOpen: () => this.setState({ open: open ? null : k }),
+        optsWrap: isEtapa ? 'display: flex; flex-direction: column; gap: 6px' : 'display: flex; flex-wrap: wrap; gap: 6px',
+        opts: (isEtapa ? ETAPA.map(e => ({ v: e.v, label: e.q })) : def.opts.map(v => ({ v, label: v })))
+          .map(o => ({ label: o.label, pick: () => this.toggleIa(k, o.v), style: isEtapa ? row(sel.includes(o.v)) : pill(sel.includes(o.v)) })) };
+    });
+    const perfilBlocks = Object.keys(PERFIL).map(k => {
+      const def = PERFIL[k]; const open = s.open === 'p_' + k;
+      return { title: def.t, open, btn: open ? 'Listo' : 'Cambiar', summary: s.perfil[k],
+        toggleOpen: () => this.setState({ open: open ? null : 'p_' + k }),
+        opts: def.opts.map(v => ({ label: v, style: pill(s.perfil[k] === v), pick: () => this.setState({ perfil: Object.assign({}, s.perfil, { [k]: v }) }) })) };
+    });
+    const noIncOpts = INCLUYE.filter(v => !s.ia.incluye.includes(v)).slice(0, 8).map(v => ({ label: v, style: pill(s.noInc.includes(v)),
+      pick: () => this.setState({ noInc: s.noInc.includes(v) ? s.noInc.filter(x => x !== v) : s.noInc.concat(v) }) }));
+
+    const ej = (a, b, c) => isScuba ? a : isTrail ? b : c;
+    const mejDefs = [
+      { id: 'fotos', label: 'Más fotos (hasta 5)', sub: 'Las mejores de tu sitio o las que subas',
+        lines: [ej('Encontramos 6 fotos en tu sitio y elegimos 4: personas buceando, la embarcación, la costa y la pileta de práctica.', 'Elegimos 4 fotos de la edición anterior: largada, corredores en la sierra, meta y paisaje.', 'No tienes web: sube hasta 5 fotos desde tu celular o tu Instagram.')],
+        where: 'Galería de la publicación y foto principal de la tarjeta.', why: 'La foto es lo primero que mira quien busca desde lejos.' },
+      { id: 'incluye', label: 'Qué incluye y qué no, en detalle', sub: 'Menos consultas repetidas',
+        lines: [ej('🎁 Equipo completo (traje de 7 mm, tanque, chaleco, regulador), salida en embarcación con instructor, refrigerios.', '🎁 Kit de corredor, chip, hidratación cada 10 km y medalla.', '🎁 Tabla y traje de neoprene; grupos de hasta 6.'), ej('🚫 Fotos y video, traje seco y Nitrox (se pagan aparte). No incluye alojamiento.', '🚫 Alojamiento y traslado a la largada.', '🚫 Alojamiento y traslado a la playa.')],
+        where: 'Líneas 🎁 Qué incluye y 🚫 No incluye.', why: 'Quien viaja necesita saber qué tiene que resolver por su cuenta.' },
+      { id: 'req', label: 'Qué debe tener la persona', sub: 'Edad, nivel, apto médico, documentos',
+        lines: [ej('📄 Desde 10 años, saber nadar y ficha médica firmada. Pasaporte o documento de identidad.', '📄 Mayor de 18, apto médico, pasaporte o documento y experiencia en carreras de montaña de 21 km o más.', '📄 Saber nadar. Menores de 16 con autorización.')],
+        where: 'Línea 📄 Qué debes tener y bloque ¿Qué necesito?.', why: 'Evita que se inscriban personas que después no pueden participar.' },
+      { id: 'fechas', label: 'Fechas, cupos y horarios', sub: 'Próximas salidas o turnos',
+        lines: [ej('🗓️ Inicio todos los lunes · Salidas 9:00 y 14:00 · Cupo: 6 personas por instructor.', '🗓️ 9, 10 y 11 de enero de 2027 · Largadas 7:00 · Cupo: 500 corredores · Cierre de inscripción: 2 de enero.', '🗓️ De diciembre a marzo · Clases 8:00, 11:00 y 17:00 · Cupo: 6 por grupo.')],
+        where: 'Nueva línea 🗓️ en la publicación y en 📌 En corto.', why: 'Quien viaja arma su viaje alrededor de las fechas: si no las ve, no te escribe o te pregunta lo mismo.' },
+      { id: 'contacto', label: 'Contacto directo', sub: 'WhatsApp, correo y redes',
+        lines: ['Botón "Escribir por WhatsApp" y tu correo en la publicación.', 'En la básica, "Conectar" lleva a tu web; en la destacada la persona te escribe directo.'],
+        where: 'Botón principal de la publicación.', why: 'Menos pasos entre la persona interesada y tú.' },
+      { id: 'pasap', label: 'Personas de países clave', sub: 'Una versión para los pasaportes que más te escriben',
+        lines: ['Elige hasta 3 países (ej. Chile, Brasil, Uruguay).', 'Por cada uno, la IA suma qué documento necesita esa persona para entrar y hacer la actividad.'],
+        where: 'Quien busca con ese pasaporte ve tu publicación con sus requisitos.', why: 'Respondes la duda más común antes de que la pregunten.' },
+      { id: 'orient', label: 'Orientación para su viaje', sub: 'Permisos y conceptos clave',
+        lines: ['🛂 Tipo de permiso que suele corresponder a esta actividad en Argentina.', ej('💡 Qué es una certificación Open Water y dónde sirve.', '💡 Qué es un apto médico y quién lo firma.', '💡 Qué significa "clase grupal" y "nivel principiante".')],
+        where: 'Bloque "Orientación para tu viaje", debajo de la presentación.', why: 'Quien viene de lejos entiende lo que un local da por obvio.' }
+    ];
+    const nOn = mejDefs.filter(x => s.mej[x.id]).length;
+    const score = Math.min(10, (s.ap === 'invitan' ? 6.5 : 6) + nOn * 0.5);
+    const mejoras = mejDefs.map(x => {
+      const on = !!s.mej[x.id]; const open = s.mejOpen === x.id;
+      return { label: x.label, sub: x.sub, lines: x.lines, where: x.where, why: x.why, open, mark: on ? '✓' : '+', arrow: open ? 'Cerrar' : 'Ver',
+        expand: () => this.setState({ mejOpen: open ? null : x.id }),
+        toggle: () => this.setState({ mej: Object.assign({}, s.mej, { [x.id]: !on }), mejOpen: null }),
+        btn: on ? 'Quitar esta mejora' : 'Agregar a mi publicación',
+        btnStyle: 'min-height: 44px; border-radius: 10px; font-size: 13px; font-weight: 600; ' + (on ? 'border: 1px solid #C9D4D8; background: #FFFFFF; color: #1F2B5B' : 'border: 0; background: #13A89E; color: #FFFFFF'),
+        cardStyle: 'border-radius: 12px; overflow: hidden; ' + (on ? 'border: 2px solid #13A89E; background: #E3F5F3' : 'border: 1px solid #C9D4D8; background: #FFFFFF'),
+        boxStyle: 'flex: 0 0 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; ' + (on ? 'background: #13A89E; color: #FFFFFF' : 'background: #EEF3F4; color: #55627A') };
+    });
+    const falta = mejDefs.filter(x => !s.mej[x.id]).slice(0, 4).map(x => x.label.toLowerCase());
+
+    const conCosto = !!s.cost['Con costo'];
+    const precioTxt = s.cost['Gratis'] ? 'Gratuito' : conCosto ? (s.precio === 'monto' ? (s.monto || '[monto]') : 'Precio a convenir') : s.cost['Con beca o te pagan'] ? (s.cat === 'Empleos temporales' ? 'Con remuneración' : 'Con beca') : 'Precio a convenir';
+    const cuandoTxt = s.cuando === 'Todo el año' ? 'Todo el año' : esAnticipate ? 'Próxima edición: fecha aún no publicada' : (s.cuando === 'Por temporada' ? 'Temporada hasta el ' : 'Desde el ') + (s.fecha || '[fecha]');
+    const apTxt = s.ap === 'invitan' ? 'Sí, invita a personas de otros países.' : 'No lo dice, pero hay señales a favor: ' + ej('certificación internacional válida en todo el mundo.', 'precio en dólares.', 'atiende en inglés.');
+    const noIncList = s.noInc.concat(s.noIncTxt ? [s.noIncTxt] : []);
+    const title = ej('Certifícate como buzo Open Water en un curso de hasta 6 días en Puerto Madryn', esAnticipate ? 'Anticípate a 3 días de trail en las sierras de Córdoba, de 15 a 60 km' : 'Corre 3 días de trail en las sierras de Córdoba, de 15 a 60 km', 'Aprende a surfear en Mar del Plata con clases en grupos de hasta 6');
+    const sub = ej('Cursos de buceo con certificación internacional; de 3 días a una semana según el nivel.', 'Carrera por etapas con inscripción paga y apto médico; para corredores con experiencia en montaña.', 'Clases para principiantes y avanzados en temporada de verano, con tabla y traje.');
+    const lines = [
+      { k: '📌 En corto:', v: cuandoTxt + ' · ' + s.dura + ' · ' + precioTxt },
+      { k: '💡 Por qué elegirla:', v: ej('Aprende a bucear en la Patagonia con instructores y equipo completo, frente al mar.', 'Tres días de montaña con distancias para cada nivel e hidratación en ruta.', 'Grupos chicos y clases en español e inglés.') },
+      { k: '👤 ¿Para quién?', v: ej('Desde 10 años, con buena condición física y nociones de natación.', 'Mayores de 18 con experiencia en trail.', 'Principiantes y avanzados que saben nadar.') },
+      { k: '🌍 ¿Te reciben si vienes de otro país?', v: apTxt },
+      { k: '🎁 Qué incluye:', v: ej('Equipo completo, salida en embarcación con instructor y refrigerios.', 'Kit de corredor, cronometraje e hidratación.', 'Tabla y traje de neoprene.') },
+      { k: '🚫 No incluye:', v: noIncList.length ? noIncList.join(', ') + '.' : 'No se especifica.' },
+      { k: '💬 Síntesis para ti:', v: s.ap === 'invitan' ? 'Confirma cupos y fechas antes de viajar.' : 'Confirma que atienden en tu idioma y reserva antes de viajar.' },
+      { k: 'Madurez:', v: 'Experimentado · Vínculo: Anfitrión directo' }
+    ];
+
+    const order = ['inicio', 'datos', 'preview', 'mejoras', 'pago'];
+    const idx = order.indexOf(s.screen);
+    const fin = s.screen === 'ok' || s.screen === 'portal';
+    const stepLabel = s.screen === 'portal' ? 'Mi portal' : s.screen === 'ok' ? 'Enviado' : 'Paso ' + (idx + 1) + ' de ' + (idx >= 3 ? 5 : 3);
+    const progress = fin ? '100%' : Math.round(((idx + 1) / 5) * 100) + '%';
+    const soloRes = s.ap === 'res';
+
+    const portalPubs = [];
+    if (s.plan) {
+      const dest = s.plan === 'destacada';
+      portalPubs.push({ title, plan: dest ? 'Destacada' : 'Básica', estado: 'En revisión',
+        planStyle: 'font-size: 11px; padding: 4px 8px; border-radius: 99px; font-weight: 600; ' + (dest ? 'background: #1F2B5B; color: #FFFFFF' : 'background: #E3F5F3; color: #0E5E58'),
+        info: dest ? off.dur + '. Si no renuevas, vuelve a básica sin perder nada.' : 'Calidad ' + String(score).replace('.', ',') + '/10 · ' + basicDur,
+        actionLabel: dest ? 'Volver a básica' : 'Pasar a destacada',
+        action: () => dest ? this.setState({ plan: 'basica' }) : this.setState({ screen: 'mejoras', mej: Object.keys(s.mej).length ? s.mej : { fotos: true, incluye: true, req: true } }) });
+    }
+    if (s.claim === 2) {
+      const dest = s.claimedPlan === 'destacada';
+      portalPubs.push({ title: 'Aprende español en Córdoba con cursos que inician cada lunes', plan: dest ? 'Destacada' : 'Básica', estado: 'Activa · reclamada',
+        planStyle: 'font-size: 11px; padding: 4px 8px; border-radius: 99px; font-weight: 600; ' + (dest ? 'background: #1F2B5B; color: #FFFFFF' : 'background: #E3F5F3; color: #0E5E58'),
+        info: dest ? 'Destacada. Si no renuevas, vuelve a básica.' : 'Cargada por Travelgrin. Ahora es tuya: 124 visitas y 9 clics en "Conectar" este mes.',
+        actionLabel: dest ? 'Volver a básica' : 'Pasar a destacada', action: () => this.setState({ claimedPlan: dest ? 'basica' : 'destacada' }) });
+    }
+
+    return {
+      sInicio: s.screen === 'inicio', sDatos: s.screen === 'datos', sPreview: s.screen === 'preview', sMejoras: s.screen === 'mejoras', sPago: s.screen === 'pago', sOk: s.screen === 'ok', sPortal: s.screen === 'portal',
+      stepLabel, progress,
+      tieneWeb: s.fuente === 'web', sinWeb: s.fuente === 'texto', fuenteOpts,
+      link: s.link, texto: s.texto, redes: s.redes,
+      leimos: s.fuente === 'web' ? 'Leímos ' + (s.link ? s.link.replace(/^https?:\/\//, '').split('/')[0] : 'tu oferta') + '.' : 'Leímos tu texto.',
+      fotoTxt: s.fuente === 'web' ? 'Foto tomada de tu sitio' : 'Sube una foto (obligatoria sin web)',
+      onLink: (e) => this.setState({ link: e.target.value }), onTexto: (e) => this.setState({ texto: e.target.value }), onRedes: (e) => this.setState({ redes: e.target.value }),
+      onCity: (e) => this.setState({ city: e.target.value }), onFecha: (e) => this.setState({ fecha: e.target.value }), onMonto: (e) => this.setState({ monto: e.target.value }), onNoInc: (e) => this.setState({ noIncTxt: e.target.value }),
+      examples, catOpts, subOpts, apOpts, costOpts, precioOpts, cuandoOpts, duraOpts, destOpts, noIncOpts, noIncTxt: s.noIncTxt,
+      city: s.city, fecha: s.fecha, monto: s.monto, conCosto, precioMonto: s.precio === 'monto', soloRes,
+      pideFecha: s.cuando !== 'Todo el año', fechaLabel: s.cuando === 'Por temporada' ? 'Fin de la temporada' : 'Fecha de inicio, del evento o de cierre', esAnticipate,
+      ctaPreviewStyle: 'height: 50px; border: 0; border-radius: 12px; font-size: 15px; font-weight: 600; ' + (soloRes ? 'background: #C9D4D8; color: #55627A' : 'background: #1F2B5B; color: #FFFFFF'),
+      title, sub, lines, iaBlocks, perfilBlocks,
+      scoreTxt: String(score).replace('.', ','), scoreW: (score * 10) + '%', faltaTxt: falta.length ? falta.join(', ') : 'nada, está completa',
+      basicDur, destPrice: off.price, destDur: off.dur, destDurShort: off.short, destNote: off.note, isAnio: s.cuando === 'Todo el año',
+      mejoras,
+      infoOpen: s.info, openInfo: () => this.setState({ info: true }), closeInfo: () => this.setState({ info: false }),
+      promoCode: s.promoCode, promoMsg: s.promoMsg, promoApplied: !!promo, promoTxt: promo ? s.promoOk + ' · ' + promo.txt : '',
+      onPromo: (e) => this.setState({ promoCode: e.target.value }),
+      applyPromo: () => { const c = (this.state.promoCode || '').trim().toUpperCase(); if (PROMOS[c]) this.setState({ promoOk: c, promoMsg: 'Código aplicado: ' + PROMOS[c].txt + '.' }); else this.setState({ promoOk: null, promoMsg: 'Ese código no existe o ya venció.' }); },
+      removePromo: () => this.setState({ promoOk: null, promoCode: '', promoMsg: '' }),
+      finalPrice: final === 0 ? 'Gratis' : 'USD ' + final,
+      total: final === 0 ? 'USD 0' : 'USD ' + final, payLabel: final === 0 ? 'Confirmar destacada gratis' : 'Pagar USD ' + final,
+      okTitle: s.plan === 'destacada' ? '¡Tu publicación destacada está en revisión!' : '¡Listo! Tu publicación está en revisión',
+      portalPubs, showClaim: s.claim < 2, claimFound: s.claim === 1, claimTitle: 'Aprende español en Córdoba con cursos que inician cada lunes', claimDomain: '@tuoferta.com',
+      claimLabel: s.claim === 1 ? 'Ingresé el código: es mía' : 'Buscar por mi web o mi nombre',
+      claimStep: () => this.setState(s.claim === 1 ? { claim: 2, claimedPlan: 'basica' } : { claim: 1 }),
+      toDatos: go('datos'), toInicio: go('inicio'), toPago: go('pago'), toPortal: go('portal'),
+      toPreview: () => { if (!soloRes) this.setState({ screen: 'preview', open: null }); },
+      choseFree: () => this.setState({ screen: 'ok', plan: 'basica' }),
+      choseDest: () => this.setState({ screen: 'mejoras', mejOpen: null, mej: Object.keys(s.mej).length ? s.mej : { fotos: true, incluye: true, req: true } }),
+      pay: () => this.setState({ screen: 'ok', plan: 'destacada' }),
+      restart: () => { this.loadEx('scuba'); this.setState({ screen: 'inicio' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

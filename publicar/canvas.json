@@ -1,0 +1,35 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 400,
+      "h": 860,
+      "title": "Publicar en Travelgrin v3.1 (08/12)",
+      "is_interactive": true,
+      "radius": 28
+    }
+  ],
+  "annotations": [
+    {
+      "id": "guia",
+      "x": 480,
+      "y": 0,
+      "w": 360,
+      "text": "v3 (08/12). Cómo probarlo: toca Play.\n\n1. Ejemplos: Scuba Duba (con web, todo el año), trail (con web, fecha en 1 mes) y clases de surf (sin web, por temporada).\n2. 5 preguntas del oferente.\n3. Vista previa: 7 filtros que propone la IA, \"qué no incluye o se te complica\", tu organización y la (i) de calidad.\n4. Destacada: toca cada mejora para ver qué propone la IA.\n5. Al final, el portal: pasar de básica a destacada y volver, y reclamar una publicación cargada por Travelgrin.\n\nPrecio por día de ejemplo: USD 0,16 por día, mínimo 9, tope 19 (120 días). Código promocional en el paso 3 y en el pago; prueba PRUEBA100 o PARTNER50. Lenguaje neutro con tuteo.",
+      "color": "teal"
+    },
+    {
+      "id": "isaac",
+      "x": 480,
+      "y": 520,
+      "w": 360,
+      "text": "Nota para Isaac: cada pregunta guarda un bloque\n\nPaso 2 (responde el oferente)\n1 → ¿Qué quiero hacer? + subcategoría\n2 → ¿Me reciben? (Sí y lo dice = Invitan a extranjeros; Sí aunque no lo dice = Abierto, sin decirlo; Solo residentes = no se publica)\n3 → ¿Cuánto cuesta? + precio\n4 → ¿Cuándo empieza? + fecha (también fija la duración del destacado)\n5 → ¿Cuánto dura?\n\nVista previa (propone la IA)\nMomento del viaje → ¿En qué etapa estoy?\nPerfil → ¿Quién soy?\nQué necesita → ¿Qué necesito?\nCómo la acompañas → ¿Cómo lo hago?\nTipo de oferta → ¿Qué es?\nQué incluye → ¿Qué incluye?\nIdiomas → ¿En qué idioma?\nNo incluye o se complica → línea 🚫 del texto (y prestaciones sugeridas)\nTipo de organización → ¿Quién lo organiza? (perfil)\nSector → ¿De qué sector? (perfil)\n\nOpciones: leer de /api/categories (blockId, parentId, isPublicVisible).",
+      "color": "yellow"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}
