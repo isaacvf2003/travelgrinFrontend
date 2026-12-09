@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Globe2, Loader2, Sparkles } from "lucide-react";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
+import type { ClassificationSuggestion } from "./ProviderClassificationAssistant";
 
 export type ImportKey = "title"|"name"|"description"|"destinationCountry"|"destinationCity"|"providerDescription"|"providerStartYear"|"requirements"|"availability"|"included"|"notIncluded"|"headquarterCountry"|"headquarterCity";
 type Field = {key:ImportKey;value:string;evidence:string};
@@ -19,6 +20,7 @@ type Props = {
   onLocation: (kind:"destination"|"headquarter",country:string,city:string) => Promise<boolean>;
   onSource: (value:string) => void;
   onBusyChange?: (busy:boolean) => void;
+  onSuggestions?: (rows:ClassificationSuggestion[]) => void;
 };
 
 const COPY = {
@@ -31,7 +33,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions}:Props) {
   const c = COPY[locale];
   const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
@@ -91,6 +93,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         }
         if(controller.signal.aborted)return;
         setApplied(used);
+        if(Array.isArray(data.suggestions))onSuggestions?.(data.suggestions.filter((row:any)=>row&&["question","id","value","label","evidence"].every(key=>typeof row[key]==="string")).slice(0,60));
       }
       setSearched(true);
     } catch {
