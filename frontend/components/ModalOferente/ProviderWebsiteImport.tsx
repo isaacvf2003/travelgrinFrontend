@@ -22,7 +22,7 @@ type Props = {
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
   onComplete?: () => void;
-  onAllPassports?: () => void;
+  onAllPassports?: (verified: boolean) => void;
   onPublicEmail?: (email:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
   onPreviewImage?: (image:string) => void;
@@ -101,7 +101,8 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(controller.signal.aborted)return;
         setApplied(used);
         if(Array.isArray(data.suggestions))onSuggestions?.(data.suggestions.filter((row:any)=>row&&["question","id","value","label","evidence"].every(key=>typeof row[key]==="string")).slice(0,60));
-        if(data.allPassports===true)onAllPassports?.();
+        if(data.passportStatus==="all" || (data.passportStatus==null && data.allPassports===true)) onAllPassports?.(true);
+        else if(data.passportStatus==="unknown") onAllPassports?.(false);
         if(typeof data.publicEmail==="string"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.publicEmail))onPublicEmail?.(data.publicEmail);
         if(data.priceQuote?.mode==="negotiable")onPrice?.({mode:"negotiable"});
         if(data.priceQuote?.mode==="amount"&&typeof data.priceQuote.amount==="string"&&typeof data.priceQuote.currency==="string"&&["day","week","month","year","once"].includes(data.priceQuote.period))onPrice?.(data.priceQuote);
