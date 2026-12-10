@@ -18,16 +18,24 @@ export default function PreviewViewport({ children, locale, initialDevice }: { c
   const [body, setBody] = useState<HTMLElement | null>(null);
   const widths = [1280, 768, 390] as const;
   const frameContainer = useRef<HTMLDivElement>(null);
+  const initialSizeSelected = useRef(false);
   const [availableWidth, setAvailableWidth] = useState(0);
   useEffect(()=>{
     const element=frameContainer.current;
     if(!element)return;
-    const measure=()=>setAvailableWidth(element.clientWidth);
+    const measure=()=>{
+      const width=element.clientWidth;
+      setAvailableWidth(width);
+      if(width>0&&!initialSizeSelected.current){
+        initialSizeSelected.current=true;
+        if(!initialDevice&&width<600)setDevice(2);
+      }
+    };
     measure();
     const observer=new ResizeObserver(measure);
     observer.observe(element);
     return ()=>observer.disconnect();
-  },[]);
+  },[initialDevice]);
   const scale=availableWidth>0?Math.min(1,availableWidth/widths[device]):1;
   const frameHeight=Math.min(1600,Math.max(580,520/scale));
   return <div className="space-y-3">
