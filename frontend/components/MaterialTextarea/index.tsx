@@ -12,6 +12,7 @@ type Props = {
   isWeb?: boolean;
   textCharsRestantes?: string;
   textPerfecto?: string;
+  maxLengthOverride?: number;
 };
 
 const MaterialTextarea = ({
@@ -25,11 +26,12 @@ const MaterialTextarea = ({
   isWeb = false,
   textCharsRestantes,
   textPerfecto,
+  maxLengthOverride,
 }: Props) => {
   const [isFocused, setIsFocused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();
-  const maxLength = 500;
+  const maxLength = maxLengthOverride ?? 500;
 
   // Función para ajustar automáticamente la altura
   const adjustHeight = () => {

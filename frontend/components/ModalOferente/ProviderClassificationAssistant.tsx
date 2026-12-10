@@ -44,7 +44,7 @@ export default function ProviderClassificationAssistant({locale,description,name
    }
    const rows:ClassificationSuggestion[]=data.suggestions.filter((s:any)=>s&&["question","id","value","label","evidence"].every(k=>typeof s[k]==="string")).slice(0,60);
    const result:PublicationDraft={};
-   for(const key of ["title","description","requirements","availability","included","notIncluded","providerDescription"] as const){const value=data.draft?.[key];if(typeof value==="string"&&value.trim())result[key]=value.slice(0,key==="title"?120:500);}
+   for(const key of ["title","description","requirements","availability","included","notIncluded","providerDescription"] as const){const value=data.draft?.[key];if(typeof value==="string"&&value.trim())result[key]=value.slice(0,key==="title"?100:key==="description"?4000:500);}
    if(controller.signal.aborted||request.current!==controller)return;
    setSuggestions(rows);
    if(Object.keys(result).length)setDraft(result);
