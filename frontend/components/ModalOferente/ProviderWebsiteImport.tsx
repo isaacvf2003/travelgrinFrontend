@@ -87,7 +87,8 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           const cityKey:ImportKey=kind==="destination"?"destinationCity":"headquarterCity";
           const country=suggestions.find(field=>field.key===countryKey);
           const city=suggestions.find(field=>field.key===cityKey);
-          if(country&&!controller.signal.aborted){
+          // Preserve locations the provider already entered; imports fill empty fields only.
+          if(country&&!existing[countryKey]?.trim()&&!existing[cityKey]?.trim()&&!controller.signal.aborted){
             try{if(await onLocation(kind,country.value,city?.value||""))used.push(kind);else setError(c.locationError);}catch{setError(c.locationError);}
           }
         }

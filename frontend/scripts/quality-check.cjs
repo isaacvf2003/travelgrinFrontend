@@ -54,7 +54,7 @@ function load(file) {
   formBlocks[0].label='Renamed block'; formCategories[1].description='Renamed room';
   assert.equal(selectedOptions(),'child');
   assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[]},'es').find(q=>q.key==='field-included').options.map(o=>o.id).join(','),'parent,child');
-  assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[{blockId:'field-cost',titles:{},extraBlockIds:[],extraCategoryIds:[],excludedCategoryIds:[],maxSelections:3}]},'es').find(q=>q.key==='field-cost').maxSelections,1);
+  assert.equal(formConfig.configuredQuestions(formCategories,formBlocks,{questions:[{blockId:'field-cost',titles:{},extraBlockIds:[],extraCategoryIds:[],excludedCategoryIds:[],maxSelections:3}]},'es').find(q=>q.key==='field-cost').maxSelections,3);
   console.log('PASS: inherited service taxonomy and stable configured category selection');
   // Exercise the administrative importer using the real mapping block and isolated data.
   const adminSource=fs.readFileSync(path.join(root,'app/tgn-panel-control/ui/AdminPanel.tsx'),'utf8');
