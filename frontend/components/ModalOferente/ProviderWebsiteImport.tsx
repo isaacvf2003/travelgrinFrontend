@@ -21,6 +21,7 @@ type Props = {
   onSource: (value:string) => void;
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
+  onComplete?: () => void;
 };
 
 const COPY = {
@@ -33,7 +34,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete}:Props) {
   const c = COPY[locale];
   const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
@@ -97,6 +98,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(Array.isArray(data.suggestions))onSuggestions?.(data.suggestions.filter((row:any)=>row&&["question","id","value","label","evidence"].every(key=>typeof row[key]==="string")).slice(0,60));
       }
       setSearched(true);
+      if(suggestions.length)onComplete?.();
     } catch {
       if (!controller.signal.aborted) setError(c.error);
     } finally {
@@ -133,6 +135,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
       {fields.length>0&&<p role="status" className="text-xs leading-relaxed text-slate-600">{step==="all"?({es:"Datos incorporados. Revisa y completa los que falten al continuar.",en:"Facts added. Review and complete missing details as you continue.",pt:"Dados incorporados. Revise e complete o que falta ao continuar.",it:"Dati incorporati. Controlla e completa quelli mancanti continuando."} as const)[locale]:c.confirm}</p>}
+      {step==="all"&&fields.some(field=>!["destinationCountry","destinationCity","headquarterCountry","headquarterCity"].includes(field.key)&&Boolean(existing[field.key]?.trim())&&!applied.includes(field.key))&&<button type="button" disabled={disabled||busy} onClick={()=>{const replaced:string[]=[];for(const field of fields){if(["destinationCountry","destinationCity","headquarterCountry","headquarterCity"].includes(field.key))continue;onApply(field.key,field.value);replaced.push(field.key);}setApplied(prev=>[...new Set([...prev,...replaced])]);}} className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92]">{({es:"Reemplazar textos con los datos de la web",en:"Replace text with website data",pt:"Substituir textos pelos dados do site",it:"Sostituisci i testi con i dati del sito"} as const)[locale]}</button>}
       {singleFields.map(field=><article key={field.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
         <h4 className="text-xs font-bold text-[#273166]">{c[field.key]}</h4>
         <p className="break-words text-sm text-slate-900">{field.value}</p>
