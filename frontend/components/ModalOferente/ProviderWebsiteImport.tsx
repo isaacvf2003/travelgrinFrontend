@@ -24,6 +24,7 @@ type Props = {
   onComplete?: (hasConflicts:boolean) => void;
   onAllPassports?: (verified: boolean) => void;
   onPublicEmail?: (email:string) => void;
+  onMapCandidate?: (url:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
   onPreviewImage?: (image:string) => void;
 };
@@ -38,7 +39,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onAllPassports,onPublicEmail,onPrice,onPreviewImage}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onAllPassports,onPublicEmail,onMapCandidate,onPrice,onPreviewImage}:Props) {
   const c = COPY[locale];
   const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
@@ -104,6 +105,10 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(data.passportStatus==="all" || (data.passportStatus==null && data.allPassports===true)) onAllPassports?.(true);
         else if(data.passportStatus==="unknown") onAllPassports?.(false);
         if(typeof data.publicEmail==="string"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.publicEmail))onPublicEmail?.(data.publicEmail);
+        if(used.includes("destination")&&typeof data.mapCandidate==="string"){
+          const map=normalizeProviderLink(data.mapCandidate,"map");
+          if(map)onMapCandidate?.(map);
+        }
         if(data.priceQuote?.mode==="negotiable")onPrice?.({mode:"negotiable"});
         if(data.priceQuote?.mode==="amount"&&typeof data.priceQuote.amount==="string"&&typeof data.priceQuote.currency==="string"&&["day","week","month","year","once"].includes(data.priceQuote.period))onPrice?.(data.priceQuote);
         if(!data.priceQuote)onPrice?.({mode:"negotiable"});
@@ -145,6 +150,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
       {!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>}
       <button type="button" disabled={preview||disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
+      {step==="all"&&searched&&fields.length>0&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{({es:"Análisis terminado. Revisá las sugerencias y continuá al paso 2.",en:"Analysis complete. Review the suggestions and continue to step 2.",pt:"Análise concluída. Revise as sugestões e continue para a etapa 2.",it:"Analisi completata. Controlla i suggerimenti e passa al punto 2."} as const)[locale]}</p>}
       {foundImage&&<div className="space-y-2 rounded-xl border border-cyan-100 p-3"><p className="text-xs font-semibold text-[#273166]">{({es:"Imagen encontrada en la web: revisá que corresponda a tu oferta",en:"Website image: check it matches your offer",pt:"Imagem do site: verifique se corresponde à sua oferta",it:"Immagine del sito: verifica che corrisponda alla tua offerta"} as const)[locale]}</p><img src={foundImage} alt="" className="max-h-36 w-full rounded-lg object-contain"/></div>}
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
