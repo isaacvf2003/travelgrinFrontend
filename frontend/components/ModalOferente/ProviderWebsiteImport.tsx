@@ -21,7 +21,7 @@ type Props = {
   onSource: (value:string) => void;
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
-  onComplete?: () => void;
+  onComplete?: (hasConflicts:boolean) => void;
   onAllPassports?: (verified: boolean) => void;
   onPublicEmail?: (email:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
@@ -110,7 +110,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(typeof data.previewImage==="string"&&data.previewImage.length<=700000&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(data.previewImage)){setFoundImage(data.previewImage);onPreviewImage?.(data.previewImage);}
       }
       setSearched(true);
-      if(suggestions.length)onComplete?.();
+      if(suggestions.length)onComplete?.(suggestions.some(field=>Boolean(existing[field.key]?.trim())&&existing[field.key]?.trim()!==field.value.trim()));
     } catch {
       if (!controller.signal.aborted) setError(c.error);
     } finally {
