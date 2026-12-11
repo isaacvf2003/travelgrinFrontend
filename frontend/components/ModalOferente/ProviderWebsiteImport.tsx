@@ -26,7 +26,7 @@ type Props = {
   onPublicEmail?: (email:string) => void;
   onMapCandidate?: (url:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
-  onPreviewImage?: (image:string) => void;
+  onWebsiteExtras?: (extras: {images:string[]; logo:string; contacts:Array<{kind:string;url:string}>}) => void;
 };
 
 const COPY = {
@@ -39,7 +39,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onAllPassports,onPublicEmail,onMapCandidate,onPrice,onPreviewImage}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onAllPassports,onPublicEmail,onMapCandidate,onPrice,onWebsiteExtras}:Props) {
   const c = COPY[locale];
   const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
@@ -111,7 +111,12 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(data.priceQuote?.mode==="negotiable")onPrice?.({mode:"negotiable"});
         if(data.priceQuote?.mode==="amount"&&typeof data.priceQuote.amount==="string"&&typeof data.priceQuote.currency==="string"&&["day","week","month","year","once"].includes(data.priceQuote.period))onPrice?.(data.priceQuote);
         if(!data.priceQuote)onPrice?.({mode:"negotiable"});
-        if(typeof data.previewImage==="string"&&data.previewImage.length<=700000&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(data.previewImage))onPreviewImage?.(data.previewImage);
+        const validImage = (value: unknown): value is string =>
+          typeof value==="string" && value.length<=700000 && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value);
+        const extras=data.websiteExtras;
+        const images=Array.isArray(extras?.images)?extras.images.filter(validImage).slice(0,5):validImage(data.previewImage)?[data.previewImage]:[];
+        const contacts=Array.isArray(extras?.contacts)?extras.contacts.filter((entry: any) => typeof entry?.kind==="string"&&typeof entry?.url==="string").slice(0,12):[];
+        onWebsiteExtras?.({images,logo:validImage(extras?.logo)?extras.logo:"",contacts});
       }
       setSearched(true);
       if(suggestions.length)onComplete?.();
