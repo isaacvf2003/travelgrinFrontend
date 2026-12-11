@@ -1,5 +1,7 @@
 "use client";
 
+import { providerExtraNotes } from "@/app/lib/providerDraftPresentation";
+
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -1914,7 +1916,8 @@ export default function PublicationEditor({
     setPDescriptionI18n({ [providerLang]: baseDescription });
 
     const newExtraDescriptions: ExtraDescription[] = [];
-    const includedText = String(extra.included ?? (selected as any).included ?? (extra as any).fields?.included ?? "").trim();
+    const includedText = providerExtraNotes(extra.included ?? (selected as any).included ?? (extra as any).fields?.included,
+      [...categoryPrestaciones,...normalizeStringArray(extra.prestaciones as string[] | string | undefined)]);
     if (includedText) {
       newExtraDescriptions.push({
         title: "Incluye",
@@ -1925,7 +1928,8 @@ export default function PublicationEditor({
         visibleInCard: false,
       });
     }
-    const notIncludedText = String(extra.notIncluded ?? (selected as any).notIncluded ?? (extra as any).fields?.notIncluded ?? "").trim();
+    const notIncludedText = providerExtraNotes(extra.notIncluded ?? (selected as any).notIncluded ?? (extra as any).fields?.notIncluded,
+      normalizeStringArray(extra.excludedPrestaciones as string[] | string | undefined));
     if (notIncludedText) {
       newExtraDescriptions.push({
         title: "No incluye",
@@ -1950,7 +1954,13 @@ export default function PublicationEditor({
         const title = String(d?.title ?? "").trim();
         const body = String(d?.body ?? "").trim();
         const titleLower = title.toLowerCase();
-        if ((titleLower === "incluye" && includedText) || ((titleLower === "no incluye" || titleLower === "no_incluye") && notIncludedText)) return;
+        const includedBlock = titleLower === "incluye";
+        const excludedBlock = titleLower === "no incluye" || titleLower === "no_incluye";
+        if ((includedBlock && includedText) || (excludedBlock && notIncludedText)) return;
+        const selectedLabels = includedBlock ? [...categoryPrestaciones,...normalizeStringArray(extra.prestaciones as string[] | string | undefined)]
+          : excludedBlock ? normalizeStringArray(extra.excludedPrestaciones as string[] | string | undefined) : [];
+        if ((includedBlock || excludedBlock || ["requisitos","disponibilidad y duración"].includes(titleLower)) &&
+          !providerExtraNotes(d?.bodyI18n?.es ?? body,selectedLabels)) return;
         if (title || body) {
           const titleI18n = (d?.titleI18n ?? null) as I18nRecord | null;
           const bodyI18n = (d?.bodyI18n ?? null) as I18nRecord | null;
@@ -1967,10 +1977,29 @@ export default function PublicationEditor({
         }
       });
     }
-    const blockTitles = [{es:"Requisitos",en:"Requirements",pt:"Requisitos",it:"Requisiti"},{es:"Disponibilidad y duración",en:"Availability and duration",pt:"Disponibilidade e duração",it:"Disponibilità e durata"},{es:"Orientación para el viaje",en:"Travel guidance",pt:"Orientação para a viagem",it:"Orientamento per il viaggio"},{es:"Fecha de inicio",en:"Start date",pt:"Data de início",it:"Data di inizio"}];
+    const blockTitles = [
+      {es:"Requisitos",en:"Requirements",pt:"Requisitos",it:"Requisiti"},
+      {es:"Disponibilidad y duración",en:"Availability and duration",pt:"Disponibilidade e duração",it:"Disponibilità e durata"},
+      {es:"Orientación para el viaje",en:"Travel guidance",pt:"Orientação para a viagem",it:"Orientamento per il viaggio"},
+      {es:"Fecha de inicio",en:"Start date",pt:"Data de início",it:"Data di inizio"},
+      {es:"Detalles del precio",en:"Price details",pt:"Detalhes do preço",it:"Dettagli del prezzo"},
+    ];
     const safePlain = (v:unknown)=>String(v??"").trim().slice(0,500).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-    [extra.requirements,extra.availability,extra.travelOrientation,extra.startDate].forEach((value,index)=>{
-      const body=safePlain(value);const titles=blockTitles[index];
+    const conditionalDetails = Array.isArray(extra.conditionalDetails) ? extra.conditionalDetails : [];
+    const notesFor = (key:string) => conditionalDetails.flatMap((entry:any)=>{
+      if (entry?.question !== key || !String(entry.value ?? "").trim()) return [];
+      return [[entry.label || entry.category,entry.value].filter(Boolean).join(": ")];
+    }).join("\n");
+    const additionalBlocks = [
+      [extra.requirements, notesFor("field-requirements")],
+      [extra.availability, notesFor("field-duration")],
+      [extra.travelOrientation],
+      [extra.startDate || notesFor("field-start")],
+      [notesFor("field-cost")],
+    ];
+    additionalBlocks.forEach((values,index)=>{
+      const body=safePlain([...new Set(values.map(value=>providerExtraNotes(value)).filter(Boolean))].join("\n"));
+      const titles=blockTitles[index];
       if(body&&!newExtraDescriptions.some(b=>b.title===titles.es||b.title===titles[providerLang]))newExtraDescriptions.push({title:titles[providerLang],body,titleI18n:titles,bodyI18n:{[providerLang]:body},lang:providerLang,visibleInCard:false});
     });
     setPExtraDescriptions(newExtraDescriptions);

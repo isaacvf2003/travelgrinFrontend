@@ -25,6 +25,7 @@ import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGa
 import PublicationSidebarCard from "@/app/publicacion/[id]/_components/PublicationSidebarCard";
 import ProviderInfo from "@/app/publicacion/[id]/_components/ProviderInfo";
 import RichText from "@/components/RichText";
+import { passportDescription, providerExtraNotes } from "@/app/lib/providerDraftPresentation";
 import { PlanProvider } from "@/app/buscar/_components/PlanStore";
 import PreviewViewport from "./PreviewViewport";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
@@ -2341,6 +2342,8 @@ export default function ModalOferente({
     }
   };
 
+  const confirmedPassportMode = passportUnverified ? "" : providerDetails.passportMode;
+  const presentation = passportDescription(description,modalLocale,confirmedPassportMode,passportCountries,passportUnverified);
   const buildPayload = (
     publicationPlan: "basic_free" | "featured" | "monthly",
     activePromo = promoValidation,
@@ -2415,15 +2418,15 @@ export default function ModalOferente({
       providerStartYear: isPaidPlan?providerDetails.providerStartYear:"",
       requirements: providerDetails.requirements,
       availability: providerDetails.availability,
-      contanos: description.slice(0, 4000),
+      contanos: presentation.slice(0, 4000),
       ...(canShowIntro?{sourceMode:manualFlow?"manual":"web"}:{}),
       website: manualFlow?manualContactUrl():normalizeProviderLink(website)||"",
       images: isPaidPlan?serviceImages:serviceImages.slice(0,1),
       imageAssets: isPaidPlan?serviceImageAssets:serviceImageAssets.slice(0,1),
       providerLogo:isPaidPlan?providerLogo:"",
       providerLogoAsset:isPaidPlan?providerLogoAsset:null,
-      included: [providerDetails.prestaciones.join(", "),included].filter(Boolean).join("\n").slice(0,500),
-      notIncluded: [providerDetails.excludedPrestaciones.join(", "),notIncluded].filter(Boolean).join("\n").slice(0,500),
+      included: providerExtraNotes(included,providerDetails.prestaciones).slice(0,500),
+      notIncluded: providerExtraNotes(notIncluded,providerDetails.excludedPrestaciones).slice(0,500),
       socialLinks: isPaidPlan?socialLinks:[],
       socialLinksDetailed: isPaidPlan?socialLinksDetailed:[],
       price: primaryPrice.amount,
@@ -2969,7 +2972,23 @@ export default function ModalOferente({
     if(draft.notIncluded)setNotIncluded(prev=>prev.trim()?prev:draft.notIncluded!);
     setProviderDetails(prev=>({...prev,requirements:prev.requirements||draft.requirements||"",availability:prev.availability||draft.availability||"",providerDescription:prev.providerDescription||draft.providerDescription||""}));
   };
-  const aiAnswers=JSON.stringify({category:proposalCategories,priceNegotiable,priceEntries,pricePeriod,languages,passportCountries,filters:providerDetails.filterSelections.filter(v=>manualFilterGroups.some(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")&&g.options.some(o=>o.value===v))),startDate:providerDetails.startDate,passportMode:providerDetails.passportMode,conditionalAnswers:providerDetails.conditionalAnswers});
+  const selectedAnswers = manualFilterGroups.flatMap(group => {
+    const options = questionCatalog.find(question=>question.key===group.key)?.options ?? [];
+    return options.filter(option=>providerDetails.filterSelections.includes(option.value)).map(option=>({
+      question: group.label,
+      choice: option.label,
+      detail: providerDetails.conditionalAnswers[`${group.key}:${option.id}`]?.trim(),
+    }));
+  });
+  const aiAnswers=JSON.stringify({
+    passportMode:confirmedPassportMode,passportCountries,category:proposalCategories,
+    priceNegotiable,priceEntries,pricePeriod,startDate:providerDetails.startDate,languages,
+    answers:selectedAnswers.slice(0,8),
+    requirements:providerDetails.requirements.slice(0,240),availability:providerDetails.availability.slice(0,240),
+    includedCategories:providerDetails.prestaciones,excludedCategories:providerDetails.excludedPrestaciones,
+    included:included.slice(0,200),notIncluded:notIncluded.slice(0,200),
+    travelOrientation:providerDetails.travelOrientation.slice(0,180),
+  });
   const aiAnalysisKey=JSON.stringify([modalLocale,analysisSource||description,profileName,providerDetails.destinationCity,destinationCountry,{category:proposalCategories,priceNegotiable,priceEntries,pricePeriod,passportCountries,filters:providerDetails.filterSelections.filter(v=>manualFilterGroups.some(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")&&g.options.some(o=>o.value===v))),startDate:providerDetails.startDate,passportMode:providerDetails.passportMode,conditionalAnswers:providerDetails.conditionalAnswers}]);
   const basicClassification = <div className="relative z-[2] space-y-4">
     <ProviderClassificationAssistant locale={modalLocale} description={analysisSource||description} name={profileName} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={aiAnswers} auto={canShowIntro&&step==="basic"&&basicPhase==="confirm"&&!reviewEditingBasic} completed={completedAiAnalysis===aiAnalysisKey} onComplete={()=>setCompletedAiAnalysis(aiAnalysisKey)} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion} onDraft={applyPublicationDraft} onSuggestions={applyAutomaticSuggestions}/>
@@ -3157,9 +3176,9 @@ export default function ModalOferente({
   const previewPhoto = <div className="relative rounded-3xl border border-gray-200 bg-white p-3"><input id="provider-preview-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={formLocked} className="sr-only" onChange={e=>{void handleServiceImagesUpload(e.target.files,1,true);e.currentTarget.value="";}}/>{serviceImages.length?<><PublicationGallery images={step==="basic"?serviceImages.slice(0,1):serviceImages} title={publicationTitle||profileName}/><div className="absolute right-5 top-5 flex gap-2"><label htmlFor="provider-preview-photo" className="cursor-pointer rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#007D92] shadow">{formCopy.change}</label><button type="button" disabled={formLocked} onClick={()=>{setServiceImages(prev=>prev.slice(1));setServiceImageAssets(prev=>prev.slice(1));setServiceImageNames(prev=>prev.slice(1));}} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#007D92] shadow">{mt("oferente_quitar")}</button></div></>:<label htmlFor="provider-preview-photo" className="grid aspect-[4/3] cursor-pointer place-content-center justify-items-center gap-3 rounded-2xl bg-[#E3F5F3] p-4 text-center text-sm font-medium text-[#007D92] focus-within:ring-2 focus-within:ring-[#00A9C6]"><ImagePlus className="h-7 w-7"/>{manualFlow?formCopy.photo:formCopy.photos}</label>}</div>;
   const previewDescription = <div className="rounded-3xl border border-gray-200 bg-white p-5 shadow-[0_12px_40px_rgba(15,23,42,0.06)]">
     <h3 className="mb-2 text-xl font-semibold text-[#0B8FA3] md:text-2xl">{formCopy.desc}</h3>
-    <RichText value={description||formCopy.empty} className="whitespace-pre-wrap break-words text-base leading-7 text-gray-700 md:text-lg" />
+    <RichText value={presentation||formCopy.empty} className="whitespace-pre-wrap break-words text-base leading-7 text-gray-700 md:text-lg" />
     {providerDetails.prestaciones.length>0&&<div className="mt-5 rounded-2xl border border-[#BDECF2] bg-[#EFFBFD] p-3"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B8FA3]">{({es:"Incluye los siguientes recursos",en:"Includes the following resources",pt:"Inclui os seguintes recursos",it:"Include le seguenti risorse"} as const)[modalLocale]}</p><div className="mt-2 flex flex-wrap gap-2">{Array.from(new Set(providerDetails.prestaciones)).map(value=><span key={value} className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-[#0B8FA3] ring-1 ring-[#BDECF2]">{value}</span>)}</div></div>}
-    <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit}</summary><MaterialTextarea maxLengthOverride={4000} value={description} setValue={setDescription} isContanos placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></details>
+    <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit}</summary><MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></details>
   </div>;
   const previewIdentityCard=(layout:"split"|"stack")=><PlanProvider preview><PublicationSidebarCard preview layout={layout} logoEditor={step==="featured"||step==="review"?previewLogo(layout):undefined} title={publicationTitle} publisherName={profileName} languages={languages} locationCity={providerDetails.destinationCity} locationCountry={destinationCountry} mapUrl={providerDetails.destinationMapUrl} categories={categories} primaryGroupTags={providerDetails.filterSelections} categoryLabels={proposalCategories} price={knownFreeCost?"gratis":priceNegotiable?null:priceEntries.find(p=>p.amount.trim())?.amount||formCopy.empty} currency={priceNegotiable||knownFreeCost?undefined:priceEntries.find(p=>p.amount.trim())?.currency} pricePeriod={priceNegotiable||knownFreeCost?undefined:pricePeriod}/></PlanProvider>;
   const previewIdentityEditor=<details className="rounded-2xl border border-cyan-100 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{paperCopy.edit} · {reviewCopy.title} / {paperCopy.profile}</summary><div className="mt-3 space-y-3"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText}/><ProviderTextField label={paperCopy.profile} value={profileName} onChange={setProfileName} icon={UserRound}/>{manualFlow?manualContactEditor:<ProviderTextField label={introCopy.link} value={website} onChange={setWebsite} icon={LinkIcon} maxLength={700}/>}</div></details>;
@@ -3222,7 +3241,7 @@ export default function ModalOferente({
     <>
       {!reviewEditingBasic&&!manualFlow&&!canShowIntro&&websiteImport("basic")}
       {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
-      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}<div className="space-y-4 rounded-2xl border border-cyan-100 bg-white p-4"><div className="space-y-2"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText} maxLength={120}/><ProviderRewrite field="title" locale={modalLocale} name={profileName} description={description} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,answers:JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setPublicationTitle}/></div><div className="space-y-2"><MaterialTextarea maxLengthOverride={4000} value={description} setValue={setDescription} isContanos labelAbove placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderRewrite field="description" locale={modalLocale} name={profileName} description={description} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,answers:JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setDescription}/></div></div></>}
+      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}<div className="space-y-4 rounded-2xl border border-cyan-100 bg-white p-4"><div className="space-y-2"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText} maxLength={120}/><ProviderRewrite field="title" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setPublicationTitle}/></div><div className="space-y-2"><MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos labelAbove placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderRewrite field="description" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setDescription}/></div></div></>}
       {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -3300,7 +3319,7 @@ export default function ModalOferente({
       {canShowIntro&&!reviewEditingBasic&&<details className="rounded-2xl border border-[#BFEAF3] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">{formCopy.organization} · {mt("oferente_sede")}</summary><div className="mt-3 space-y-3">{primaryVenueEditor}<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm text-[#007D92]">{({es:"Detalles adicionales (opcional)",en:"Additional details (optional)",pt:"Detalhes adicionais (opcional)",it:"Dettagli aggiuntivi (facoltativo)"} as const)[modalLocale]}</summary><div className="mt-3 space-y-3"><ProviderTextField label={detailCopy.requirements} value={providerDetails.requirements} onChange={v=>updateDetails("requirements",v)} maxLength={500} icon={FileText}/></div></details></div></details>}
       {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
-        {(!canShowIntro||reviewEditingBasic)&&<MaterialTextarea maxLengthOverride={4000} value={description} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
+        {(!canShowIntro||reviewEditingBasic)&&<MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
         {manualFlow?manualContactEditor:<MaterialTextarea value={website} setValue={setWebsite} placeholder={"* " + t("web")} isWeb textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
       </div>
 
@@ -3457,7 +3476,7 @@ export default function ModalOferente({
         {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
       </div>
 </>,serviceImages.length>1)}
-    {featureCard(featureCopy.included,featureCopy.includedHelp,<>
+    {!canShowIntro&&featureCard(featureCopy.included,featureCopy.includedHelp,<>
 {sectionHeading(layoutCopy.details)}
       {includedQuestion}{excludedQuestion}
       <div className="space-y-3">

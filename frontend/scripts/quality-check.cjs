@@ -28,6 +28,13 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
+  const {passportDescription,providerExtraNotes}=load('app/lib/providerDraftPresentation');
+  const visaDraft='🌍 **¿Te reciben si vienes de otro país?** No lo indica\n📄 **Qué debes tener:** Pasaporte.';
+  assert.equal(passportDescription(visaDraft,'es','all',[],false),'🌍 **¿Te reciben si vienes de otro país?** Sí, se aceptan todos los pasaportes.\n📄 **Qué debes tener:** Pasaporte.');
+  assert.equal(passportDescription(visaDraft,'es','all',[],true),visaDraft);
+  assert.match(passportDescription(visaDraft,'es','except',['Argentina'],false),/excepto los de Argentina/);
+  assert.equal(providerExtraNotes('Alimentación y supermercado, Alojamiento\nDesayuno buffet',['Alojamiento','Alimentación y supermercado']),'Desayuno buffet');
+  assert.equal(providerExtraNotes('No especificado'),'');
   const providerLinks=load('app/lib/providerLinks');
   for(const url of ['javascript:alert(1)','data:text/html,hello','file:///etc/passwd','http://localhost','http://127.0.0.1','http://2130706433','http://0x7f000001','http://[::1]','https://foo.internal','https://user:pass@google.com','https://google.com:1234','//google.com','https://google.com\\@evil.com','https://foo.local'])assert.equal(providerLinks.normalizeProviderLink(url),null);
   assert.equal(providerLinks.normalizeProviderLink('www.travelgrin.com'),'https://www.travelgrin.com/');
