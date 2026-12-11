@@ -95,7 +95,7 @@ export type PromoCodeItem = {
 export type FeaturedPlanPriceItem = {
   id: string;
   country: string | null;
-  planType: "featured_120d" | "featured_monthly";
+  planType: "featured_120d" | "featured_alternate" | "featured_monthly";
   currency: "ARS" | "USD";
   amount: number;
   providerMode?: "api" | null;

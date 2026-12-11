@@ -78,9 +78,10 @@ type PriceBreakdown = {
   finalLabel: string;
   showStrikethrough: boolean;
 };
+type FeaturedPricingOption = "featured_120d" | "featured_alternate";
 type FeaturedPlanPricing = {
   country: string | null;
-  planType?: "featured_120d" | "featured_monthly";
+  planType?: FeaturedPricingOption | "featured_monthly";
   currency: "ARS" | "USD";
   amount: number;
   durationDays?: number;
@@ -595,6 +596,7 @@ type ProviderFormDraft = {
   providerDetails?: ProviderDetails;
   selectedPlan: "basic_free" | "featured" | "monthly";
   selectedPaidPlanType: "featured_120d" | "featured_monthly";
+  pricingOption?: FeaturedPricingOption;
   publicationTitle: string;
   profileName: string;
   proposalCategories: string[];
@@ -906,6 +908,7 @@ function PlanCard({
   promoStatusText,
   promoStatusError = false,
   compact = false,
+  pricingChoices,
 }: {
   title: string;
   tone: "free" | "featured";
@@ -927,24 +930,23 @@ function PlanCard({
   promoStatusText?: string;
   promoStatusError?: boolean;
   compact?: boolean;
+  pricingChoices?: React.ReactNode;
 }) {
   const isFeatured = tone === "featured";
   return (
-    <div className={`flex h-full flex-col rounded-[1.5rem] border text-sm shadow-[0_18px_45px_rgba(15,23,42,0.10)] transition hover:-translate-y-0.5 hover:shadow-[0_24px_60px_rgba(15,23,42,0.16)] ${compact ? "min-h-[24rem] p-4 md:p-5" : "min-h-[30rem] p-5 md:p-6"} ${isFeatured ? "border-[#67E8F9] bg-gradient-to-br from-[#102A6B] via-[#0B8FA3] to-[#00A9C6] text-white" : "border-emerald-300 bg-white/95 text-slate-800"}`}>
-      <div className={`flex items-center gap-2 text-sm font-bold ${isFeatured ? "text-white" : "text-[#273166]"}`}>
-        <span className={`h-3 w-3 rounded-full ${isFeatured ? "bg-cyan-200 shadow-[0_0_18px_rgba(165,243,252,0.95)]" : "bg-emerald-500"}`} />
-        {title}
+    <div className={`flex h-full flex-col gap-3 rounded-2xl border text-sm shadow-sm ${compact ? "p-4" : "p-5"} ${isFeatured ? "border-[#1F2B5B] bg-[#1F2B5B] text-white" : "border-slate-200 bg-white text-[#1F2B5B]"}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="font-bold">{title}</h3>
+        <div className="flex items-baseline gap-2">
+          {showStrikethroughPrice && basePrice && <span className="text-xs opacity-75 line-through">{basePrice}</span>}
+          <span className="text-lg font-bold">{price}</span>
+        </div>
       </div>
-      <ul className={`mt-4 flex-1 space-y-2 text-sm ${compact ? "leading-5" : "leading-6"} ${isFeatured ? "text-cyan-50" : "text-slate-700"}`}>
-        {items.map((item) => <li key={item}>• {item}</li>)}
+      {priceCaption && <p className={`text-xs ${isFeatured ? "text-cyan-100" : "text-slate-600"}`}>{priceCaption}</p>}
+      {pricingChoices}
+      <ul className={`flex-1 space-y-1 text-xs leading-relaxed ${isFeatured ? "text-cyan-50" : "text-slate-600"}`}>
+        {items.map(item => <li key={item}>• {item}</li>)}
       </ul>
-      <div className={`${compact ? "mt-4" : "mt-5"} text-center`}>
-        {showStrikethroughPrice && basePrice ? (
-          <div className={`text-sm font-semibold line-through ${isFeatured ? "text-cyan-100/90" : "text-slate-500"}`}>{basePrice}</div>
-        ) : null}
-        <div className={`${compact ? "text-[1.55rem]" : "text-2xl"} font-extrabold ${isFeatured ? "text-white" : "text-slate-900"}`}>{price}</div>
-        {priceCaption ? <div className={`text-xs ${isFeatured ? "text-cyan-100" : "text-slate-500"}`}>{priceCaption}</div> : null}
-      </div>
       {showPromo ? (
         <>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -974,7 +976,7 @@ function PlanCard({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className={`group relative mt-3 overflow-hidden rounded-xl px-4 py-2 text-sm font-bold shadow transition before:absolute before:inset-y-0 before:-left-1/2 before:w-1/2 before:skew-x-[-18deg] before:bg-white/35 before:opacity-0 before:transition-all before:duration-700 hover:before:left-[120%] hover:before:opacity-100 disabled:cursor-not-allowed disabled:opacity-60 ${isFeatured ? "bg-[#273166] text-white shadow-[0_0_26px_rgba(39,49,102,0.35)] hover:bg-[#1d2550] hover:shadow-[0_0_36px_rgba(39,49,102,0.45)]" : "bg-[#273166] text-white hover:bg-[#1d2550]"}`}
+        className={`group relative mt-3 overflow-hidden rounded-xl px-4 py-2 text-sm font-bold shadow transition before:absolute before:inset-y-0 before:-left-1/2 before:w-1/2 before:skew-x-[-18deg] before:bg-white/35 before:opacity-0 before:transition-all before:duration-700 hover:before:left-[120%] hover:before:opacity-100 disabled:cursor-not-allowed disabled:opacity-60 ${isFeatured ? "bg-[#137D78] text-white hover:bg-[#0E6E68]" : "border border-[#1F2B5B] bg-white text-[#1F2B5B] hover:bg-slate-50"}`}
       >
         <span className="relative z-10">{buttonLabel}</span>
       </button>
@@ -1052,7 +1054,6 @@ export default function ModalOferente({
   preview,
   initialEmail = "",
   lockEmail = false,
-  showMonthlyPlanOption = false,
   visiblePlans = ["basic_free", "featured"],
   fixedCountry = "",
   initialPlan = "basic_free",
@@ -1218,6 +1219,12 @@ export default function ModalOferente({
     currency: "USD",
     amount: FEATURED_PLAN_AMOUNT > 0 ? FEATURED_PLAN_AMOUNT : 0,
   });
+  const [pricingOption, setPricingOption] = useState<FeaturedPricingOption>(
+    initialData?.pricingOption === "featured_alternate" ? "featured_alternate" : "featured_120d",
+  );
+  const [alternatePlanPricing, setAlternatePlanPricing] = useState<FeaturedPlanPricing | null>(null);
+  const [pricingLoading, setPricingLoading] = useState(true);
+  const [pricingRefresh, setPricingRefresh] = useState(0);
   const [monthlyPlanPricing, setMonthlyPlanPricing] = useState<FeaturedPlanPricing>({
     country: null,
     planType: "featured_monthly",
@@ -1243,7 +1250,13 @@ export default function ModalOferente({
   const canReuseCompletedPayment = resumeMode && ["paid", "approved", "completed", "success", "ok"].includes(effectiveResumePaymentState);
 
   const effectiveCountry = String(fixedCountry || selectedCountry || "").trim();
-  const effectivePlanPricing = selectedPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
+  const chosenFeaturedPricing = pricingOption === "featured_alternate"
+    ? alternatePlanPricing ?? {country:null, currency:"USD" as const, amount:0}
+    : featured120PlanPricing;
+  const effectivePlanPricing = selectedPlan === "monthly" ? monthlyPlanPricing : chosenFeaturedPricing;
+  const pricingContext = JSON.stringify([destinationCountry || effectiveCountry, pricingOption, promoCode.trim().toUpperCase()]);
+  const pricingContextRef = useRef(pricingContext);
+  useEffect(()=>{pricingContextRef.current=pricingContext;},[pricingContext]);
 
   const calculatePromoBreakdown = (
     basePlanAmount: number,
@@ -1287,17 +1300,9 @@ export default function ModalOferente({
     return calculatePromoBreakdown(effectivePlanPricing.amount, effectivePlanPricing.currency, promoValidation);
   }, [effectivePlanPricing.amount, effectivePlanPricing.currency, promoValidation]);
 
-  const featured120PriceBreakdown = useMemo<PriceBreakdown>(() => {
-    return calculatePromoBreakdown(featured120PlanPricing.amount, featured120PlanPricing.currency, promoValidation);
-  }, [featured120PlanPricing.amount, featured120PlanPricing.currency, promoValidation]);
-
-  const monthlyPriceBreakdown = useMemo<PriceBreakdown>(() => {
-    return calculatePromoBreakdown(monthlyPlanPricing.amount, monthlyPlanPricing.currency, promoValidation);
-  }, [monthlyPlanPricing.amount, monthlyPlanPricing.currency, promoValidation]);
-
   const effectiveFeaturedDurationDays = promoValidation.applied && promoValidation.durationDays
     ? promoValidation.durationDays
-    : (featured120PlanPricing.durationDays || 120);
+    : (chosenFeaturedPricing.durationDays || 120);
 
   const featuredDurationLabel = locale === "en"
     ? `${effectiveFeaturedDurationDays}-day duration`
@@ -1309,7 +1314,6 @@ export default function ModalOferente({
 
   const featuredItems = [
     mt("oferente_featured_item_results"),
-    featuredDurationLabel,
     mt("oferente_featured_item_badge"),
     mt("oferente_featured_item_description"),
     mt("oferente_featured_item_links"),
@@ -1337,6 +1341,7 @@ export default function ModalOferente({
     }
     const fallbackExtra = parseUnknownJsonObject(initialData.whatSearchingRaw ?? initialData.whatSearching ?? null);
     const mergedInitialData = { ...fallbackExtra, ...initialData };
+    if(mergedInitialData.pricingOption==="featured_alternate")setPricingOption("featured_alternate");
     setPublicationTitle(String(mergedInitialData.publicationTitle ?? mergedInitialData.title ?? "").trim());
     setProfileName(String(mergedInitialData.name ?? mergedInitialData.profileName ?? "").trim());
     setProposalCategories(
@@ -1463,6 +1468,7 @@ export default function ModalOferente({
       setReviewEditingBasic(parsed.step === "basic" && parsed.reviewEditingBasic === true && (parsed.selectedPlan === "featured" || parsed.selectedPlan === "monthly"));
       setSelectedPlan(parsed.selectedPlan === "monthly" || parsed.selectedPlan === "featured" ? parsed.selectedPlan : "basic_free");
       setSelectedPaidPlanType(parsed.selectedPaidPlanType === "featured_monthly" ? "featured_monthly" : "featured_120d");
+      if(parsed.pricingOption)setPricingOption(parsed.pricingOption === "featured_alternate" ? "featured_alternate" : "featured_120d");
       setPublicationTitle(String(parsed.publicationTitle ?? "").trim());
       setProfileName(String(parsed.profileName ?? "").trim());
       setProposalCategories(Array.isArray(parsed.proposalCategories) ? parsed.proposalCategories.map((entry) => String(entry ?? "").trim()).filter(Boolean) : []);
@@ -1524,6 +1530,7 @@ export default function ModalOferente({
       providerDetails,
       selectedPlan,
       selectedPaidPlanType,
+      pricingOption,
       publicationTitle,
       profileName,
       proposalCategories,
@@ -1590,6 +1597,7 @@ export default function ModalOferente({
     providerDetails,
     primaryVenue,
     selectedPaidPlanType,
+    pricingOption,
     selectedPlan,
     publicationTitle,
     serviceImageAssets,
@@ -1708,56 +1716,34 @@ export default function ModalOferente({
 
   useEffect(() => {
     const country = destinationCountry.trim() || effectiveCountry;
-    if (!country) return;
-    Promise.all([
-      fetch(`/api/featured-plan-pricing?country=${encodeURIComponent(country)}&planType=featured_120d`, { cache: "no-store" }).then((res) => res.json()).catch(() => ({})),
-      fetch(`/api/featured-plan-pricing?country=${encodeURIComponent(country)}&planType=featured_monthly`, { cache: "no-store" }).then((res) => res.json()).catch(() => ({})),
-    ])
-      .then(([featuredData, monthlyData]) => {
-        const parsePricing = (raw: any, fallbackPlanType: "featured_120d" | "featured_monthly"): FeaturedPlanPricing => {
-          const item = raw?.item ?? {};
-          const amount = Number(item?.amount ?? 0);
-          const currency = String(item?.currency ?? "USD").toUpperCase() === "ARS" ? "ARS" : "USD";
-          const durationDays = Number(item?.durationDays);
-          return {
-            country: item?.country ? String(item.country) : null,
-            planType: fallbackPlanType,
-            currency,
-            amount: Number.isFinite(amount) ? amount : 0,
-            durationDays: Number.isFinite(durationDays) && durationDays > 0 ? Math.round(durationDays) : 120,
-          };
-        };
-        const nextFeatured120 = parsePricing(featuredData, "featured_120d");
-        const nextMonthly = parsePricing(monthlyData, "featured_monthly");
-        setFeatured120PlanPricing(nextFeatured120);
-        setMonthlyPlanPricing(nextMonthly);
-        const currentPlanPricing = selectedPlan === "monthly" ? nextMonthly : nextFeatured120;
-        setPromoValidation((prev) => {
-          const hasCustomPrice = prev.customPrice !== null && prev.customPrice !== undefined && Number(prev.customPrice) >= 0;
-          const original = hasCustomPrice
-            ? Number(prev.customPrice)
-            : (currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null);
-          let discounted: number | null = null;
-          if (prev.applied && !prev.error) {
-            if (hasCustomPrice) {
-              discounted = Number(prev.discountPercent || 0) > 0
-                ? Number((Number(prev.customPrice) * (1 - Number(prev.discountPercent || 0) / 100)).toFixed(2))
-                : Number(prev.customPrice);
-            } else {
-              discounted = Number((currentPlanPricing.amount * (1 - Number(prev.discountPercent || 0) / 100)).toFixed(2));
-            }
-          } else {
-            discounted = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : null;
-          }
-          return {
-            ...prev,
-            originalAmount: original,
-            discountedAmount: discounted,
-          };
+    const controller = new AbortController();
+    setPricingLoading(true);
+    setPromoValidation(previous=>previous.applied?{...previous,applied:false,code:"",message:"",error:false}:previous);
+    const readPricing = async (planType: FeaturedPricingOption | "featured_monthly"): Promise<FeaturedPlanPricing | null> => {
+      try {
+        const response = await fetch(`/api/featured-plan-pricing?country=${encodeURIComponent(country)}&planType=${planType}`, {
+          cache: "no-store", signal: controller.signal,
         });
-      })
-      .catch(() => null);
-  }, [destinationCountry, effectiveCountry, selectedPlan]);
+        const data = await response.json();
+        const item = data?.item;
+        if (!response.ok || item?.id === "fallback" || item?.planType !== planType || item?.isActive === false ||
+            !Number.isFinite(item.amount) || item.amount <= 0 || !Number.isSafeInteger(item.durationDays) || item.durationDays <= 0) return null;
+        return {country:item.country??null,planType,currency:item.currency==="ARS"?"ARS":"USD",amount:item.amount,durationDays:item.durationDays};
+      } catch { return null; }
+    };
+    Promise.all([
+      readPricing("featured_120d"),
+      readPricing("featured_alternate"),
+      initialPlan==="monthly" ? readPricing("featured_monthly") : Promise.resolve(null),
+    ]).then(([standard,alternate,monthly])=>{
+      if(controller.signal.aborted)return;
+      setFeatured120PlanPricing(standard??{country:null,planType:"featured_120d",currency:"USD",amount:0});
+      setAlternatePlanPricing(alternate);
+      if(monthly)setMonthlyPlanPricing(monthly);
+      setPricingLoading(false);
+    });
+    return ()=>controller.abort();
+  },[destinationCountry,effectiveCountry,initialPlan,pricingRefresh]);
 
   useEffect(() => {
     if (!promoCode.trim()) {
@@ -2270,9 +2256,10 @@ export default function ModalOferente({
       const response = await fetch("/api/promo-codes/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, country: destinationCountry.trim() || effectiveCountry }),
+        body: JSON.stringify({ code, country: destinationCountry.trim() || effectiveCountry, pricingOption }),
       });
       const data = await response.json().catch(() => ({}));
+      if (pricingContextRef.current !== pricingContext) return {valid:false};
       if (!response.ok || data?.ok === false) {
         setPromoValidation((prev) => ({
           ...prev,
@@ -2368,7 +2355,7 @@ export default function ModalOferente({
           .filter((entry) => entry.currency && entry.amount.trim())
           .filter((entry, index, self) => self.findIndex((item) => item.currency === entry.currency) === index);
     const primaryPrice = cleanPrices[0] ?? { currency: "", amount: "" };
-    const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
+    const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : chosenFeaturedPricing;
     const effectivePlanAmount = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : 0;
     const isPromoValid = activePromo.applied && !activePromo.error;
     const isPromoFree = isPromoValid && (activePromo.discountPercent === 100 || (activePromo.customPrice !== null && activePromo.customPrice === 0) || activePromo.discountedAmount === 0);
@@ -2378,7 +2365,7 @@ export default function ModalOferente({
     const isPaidPlan = publicationPlan === "featured" || publicationPlan === "monthly";
     const effectivePlanDurationDays = isPromoValid && activePromo.durationDays
       ? activePromo.durationDays
-      : (featured120PlanPricing.durationDays || 120);
+      : (chosenFeaturedPricing.durationDays || 120);
 
     return {
       taxonomyType: "oferente",
@@ -2439,6 +2426,10 @@ export default function ModalOferente({
       planCurrency: isPaidPlan ? currentPlanPricing.currency : "USD",
       discountedPlanAmount: isPaidPlan ? discountedPlanAmount : 0,
       planDurationDays: effectivePlanDurationDays,
+      ...(publicationPlan === "featured" && !resumeMode && !publicationChangeMode ? {
+        pricingOption,
+        featuredQuote: {amount:discountedPlanAmount,currency:currentPlanPricing.currency,durationDays:effectivePlanDurationDays},
+      } : {}),
       paymentType: publicationPlan === "monthly" ? "monthly" : publicationPlan === "featured" ? "one_time" : "",
       planType: publicationPlan === "monthly" ? "featured_monthly" : publicationPlan === "featured" ? "featured_120d" : "",
       requestKind,
@@ -2455,6 +2446,15 @@ export default function ModalOferente({
     };
   };
 
+  const refreshChangedPricing = () => {
+    setPricingLoading(true);
+    setPricingRefresh(previous=>previous+1);
+    setPromoValidation(previous=>({...previous,applied:false,code:"",message:"",error:false,discountPercent:0,customPrice:null,discountedAmount:null,durationDays:null}));
+    setStep("basic");
+    setBasicPhase("confirm");
+    setReviewEditingBasic(false);
+  };
+
   const submit = async (publicationPlan: "basic_free" | "featured" | "monthly") => {
     if(isPreview){if(publicationPlan==="basic_free"){setFreeSubmissionComplete(true);modalBodyRef.current?.scrollTo({top:0});}else toast("Vista previa: no se envió ninguna publicación.");return;}
     if (String(publicationPlan) === "monthly") { toast.error("El plan mensual aún no está disponible."); return; }
@@ -2468,6 +2468,10 @@ export default function ModalOferente({
     }
     const isPublicationChangeRequest = publicationChangeMode || requestKind === "edit_publication";
     const isResumePaidWithoutNewCharge = isPaidPlan && (canReuseCompletedPayment || isPublicationChangeRequest);
+    if (isPaidPlan && !resumeMode && !isResumePaidWithoutNewCharge && (pricingLoading || chosenFeaturedPricing.amount <= 0)) {
+      toast.error(({es:"No hay un precio activo para esta opción.",en:"This option has no active price.",pt:"Esta opção não tem preço ativo.",it:"Questa opzione non ha un prezzo attivo."} as const)[modalLocale]);
+      return;
+    }
 
     let activePromo = promoValidation;
     if (isPaidPlan && !isResumePaidWithoutNewCharge && promoCode.trim()) {
@@ -2489,7 +2493,7 @@ export default function ModalOferente({
       }
     }
 
-    const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : featured120PlanPricing;
+    const currentPlanPricing = publicationPlan === "monthly" ? monthlyPlanPricing : chosenFeaturedPricing;
     const basePlanAmount = currentPlanPricing.amount > 0 ? currentPlanPricing.amount : 0;
     const isPromoFree = activePromo.applied && (activePromo.discountPercent === 100 || (activePromo.customPrice !== null && activePromo.customPrice === 0) || activePromo.discountedAmount === 0);
     const effectivePlanAmount = activePromo.applied && activePromo.discountedAmount !== null
@@ -2537,6 +2541,7 @@ export default function ModalOferente({
       if (!response.ok) {
         const errCode = String(data?.errorCode ?? "");
         if(errCode==="unsafe_provider_link") throw new Error(detailCopy.invalidLink);
+        if(errCode==="featured_quote_changed") refreshChangedPricing();
         const errReason = String(data?.reason ?? "");
         const isPromoError =
           errCode.startsWith("promo_") ||
@@ -2603,6 +2608,7 @@ export default function ModalOferente({
         });
         const checkoutData = await checkoutResponse.json().catch(() => ({}));
         if (!checkoutResponse.ok || !checkoutData?.redirectUrl) {
+          if (checkoutData?.errorCode === "featured_quote_changed" && !resumeMode) refreshChangedPricing();
           throw new Error(String(checkoutData?.error ?? "payment_checkout_failed"));
         }
         if (checkoutData?.providerMode === "free_promo" || checkoutData?.providerMode === "already_paid") {
@@ -2712,6 +2718,13 @@ export default function ModalOferente({
     setSelectedPaidPlanType(preferredPaidPlanType);
   }, [preferredPaidPlanType]);
 
+  const choosePricingOption = (option: FeaturedPricingOption) => {
+    if (option === pricingOption) return;
+    setPricingOption(option);
+    setPromoValidation(previous=>({...previous,applied:false,code:"",message:"",error:false,
+      discountPercent:0,customPrice:null,discountedAmount:null,durationDays:null}));
+  };
+
   const paidPlanTitle = selectedPlan === "monthly"
     ? (locale === "en" ? "Monthly plan" : locale === "pt" ? "Plano mensal" : locale === "it" ? "Piano mensile" : "Plan mensual")
     : mt("oferente_publicacion_destacada");
@@ -2737,19 +2750,16 @@ export default function ModalOferente({
     : resumeMode
       ? resumeSubmitLabel
       : mt("oferente_publicar_gratis");
-  const monthlyContinueLabel = locale === "en" ? "Continue monthly" : locale === "pt" ? "Continuar mensal" : locale === "it" ? "Continua mensile" : "Continuar mensual";
   const monthlySubmitLabel = locale === "en" ? "Subscribe monthly" : locale === "pt" ? "Assinar mensal" : locale === "it" ? "Attiva piano mensile" : "Contratar mensual";
   const visiblePlanSet = new Set(visiblePlans);
-  const hasMonthlyPlanVisible = showMonthlyPlanOption && visiblePlanSet.has("monthly");
+
   const visiblePlanCount =
     (visiblePlanSet.has("basic_free") ? 1 : 0) +
-    (visiblePlanSet.has("featured") ? 1 : 0) +
-    (hasMonthlyPlanVisible ? 1 : 0);
+    (visiblePlanSet.has("featured") ? 1 : 0);
   const useCompactPlanCards =
     compactPlanCards &&
     visiblePlanSet.has("basic_free") &&
-    visiblePlanSet.has("featured") &&
-    !hasMonthlyPlanVisible;
+    visiblePlanSet.has("featured");
   const useSinglePlanCard = visiblePlanCount === 1;
   const useCompactPlanCardSize = useCompactPlanCards || useSinglePlanCard;
   const planCardsGridClass = useCompactPlanCards
@@ -3090,7 +3100,7 @@ export default function ModalOferente({
     const message=({es:"¿Empezar una publicación nueva? Se borrarán los datos y fotos del borrador actual guardado en este navegador.",en:"Start a new publication? The current draft and its photos will be removed from this browser.",pt:"Começar uma nova publicação? Os dados e fotos do rascunho atual serão removidos deste navegador.",it:"Iniziare una nuova pubblicazione? I dati e le foto della bozza attuale saranno rimossi da questo browser."} as const)[modalLocale];
     if(!window.confirm(message))return;
     clearDraft();setRestoredDraft(false);setShowIntro(true);setStep("basic");setBasicPhase("questions");setReviewEditingBasic(false);setReviewEdit(null);setSelectedPlan(initialPlan);setSelectedPaidPlanType(preferredPaidPlanType);
-    setSourceMode("web");setManualContactKind("whatsapp");setManualContact("");setWebsite("");setWebsiteImported(false);setWebsiteImportReset(n=>n+1);setAnalysisSource("");setCompletedAiAnalysis("");setAiConfirmedOptions({});setExpandedQuestions([]);setOpenPrimaryGroups([]);
+    setSourceMode("web");setManualContactKind("whatsapp");setManualContact("");setWebsite("");setWebsiteImported(false);setWebsiteImportReset(n=>n+1);setPricingOption(featured120PlanPricing.amount>0||!alternatePlanPricing?"featured_120d":"featured_alternate");setAnalysisSource("");setCompletedAiAnalysis("");setAiConfirmedOptions({});setExpandedQuestions([]);setOpenPrimaryGroups([]);
     setPublicationTitle("");setProfileName("");setDescription("");setProposalCategories([]);setIsOfrezco(false);setIsIntermediario(false);setDestinationCountry("");setProviderDetails(blankDetails);setLanguages([]);setPrimaryVenue({country:"",city:"",mapUrl:""});setPassportCountries([]);setPassportUnverified(false);
     setIncluded("");setNotIncluded("");setProviderType("");setProviderLogo("");setProviderLogoAsset(null);setProviderLogoName("");setServiceImages([]);setServiceImageAssets([]);setServiceImageNames([]);setContactLinks([{kind:"web",url:"",label:""}]);setPriceEntries([{currency:"USD",amount:""}]);setPriceNegotiable(false);setShowPriceAmount(false);setPricePeriod("month");setPromoCode("");setPromoValidation(prev=>({...prev,applied:false,code:"",discountPercent:0,message:"",error:false}));setAcceptedTerms(false);setEmail(lockEmail?initialEmail:"");setEmailError("");setIsEmptyPublicationTitle(false);setIsEmptyProfileName(false);setIsEmptyProposalCategory(false);setIsEmptyEmail(false);setIsEmptyTerms(false);setTurnstileToken("");setTurnstileResetKey(n=>n+1);modalBodyRef.current?.scrollTo({top:0});
   };
@@ -3356,38 +3366,25 @@ export default function ModalOferente({
           <PlanCard
             title={mt("oferente_publicacion_destacada")}
             tone="featured"
-            price={featured120PriceBreakdown.finalLabel}
-            basePrice={featured120PriceBreakdown.baseLabel}
-            showStrikethroughPrice={featured120PriceBreakdown.showStrikethrough}
-            priceCaption={`Moneda: ${featured120PlanPricing.currency}`}
+            price={pricingLoading ? "…" : chosenFeaturedPricing.amount > 0 ? featuredPriceBreakdown.finalLabel : "—"}
+            pricingChoices={<div className="flex flex-wrap gap-2" role="group" aria-label={reviewCopy.duration}>
+              {!pricingLoading && [featured120PlanPricing, alternatePlanPricing].filter((option): option is FeaturedPlanPricing=>Boolean(option && option.amount>0)).sort((a,b)=>(a.durationDays??120)-(b.durationDays??120)).map(option=><button
+                key={option.planType}
+                type="button"
+                aria-pressed={pricingOption===option.planType}
+                disabled={formLocked}
+                onClick={()=>choosePricingOption(option.planType==="featured_alternate"?"featured_alternate":"featured_120d")}
+                className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-cyan-200 ${pricingOption===option.planType?"border-white bg-white text-[#1F2B5B]":"border-white/50 text-white hover:bg-white/10"}`}
+              >{option.durationDays} {reviewCopy.days} · {formatMoneyLabel(option.amount,option.currency)}</button>)}
+            </div>}
+            basePrice={featuredPriceBreakdown.baseLabel}
+            showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough}
+            priceCaption={pricingLoading ? undefined : chosenFeaturedPricing.amount>0 ? featuredDurationLabel :
+              ({es:"Elegí una opción con precio activo.",en:"Choose an option with an active price.",pt:"Escolha uma opção com preço ativo.",it:"Scegli un’opzione con un prezzo attivo."} as const)[modalLocale]}
             items={featuredItems}
             buttonLabel={mt("oferente_continuar_destacado")}
             onClick={() => { void goPaid("featured", "featured_120d"); }}
-            disabled={isLoading || isPaymentBusy || (!isPreview&&!turnstileToken)}
-            showPromo
-            promoCode={promoCode}
-            onPromoCodeChange={setPromoCode}
-            onApplyPromo={() => { void applyPromoCode(); }}
-            promoPlaceholder={mt("oferente_codigo_promocional")}
-            promoApplyLabel={mt("oferente_promo_aplicar")}
-            promoDisabled={isLoading || isPaymentBusy}
-            promoStatusText={promoValidation.message}
-            promoStatusError={promoValidation.error}
-            compact={useCompactPlanCardSize}
-          />
-        ) : null}
-        {showMonthlyPlanOption && visiblePlanSet.has("monthly") ? (
-          <PlanCard
-            title={locale === "en" ? "Monthly plan" : locale === "pt" ? "Plano mensal" : locale === "it" ? "Piano mensile" : "Plan mensual"}
-            tone="featured"
-            price={monthlyPriceBreakdown.finalLabel}
-            basePrice={monthlyPriceBreakdown.baseLabel}
-            showStrikethroughPrice={monthlyPriceBreakdown.showStrikethrough}
-            priceCaption={`Moneda: ${monthlyPlanPricing.currency}`}
-            items={featuredItems}
-            buttonLabel={monthlyContinueLabel}
-            onClick={() => { void goPaid("monthly", "featured_monthly"); }}
-            disabled={isLoading || isPaymentBusy || (!isPreview&&!turnstileToken)}
+            disabled={isLoading || isPaymentBusy || (!isPreview&&(pricingLoading||chosenFeaturedPricing.amount<=0||!turnstileToken))}
             showPromo
             promoCode={promoCode}
             onPromoCodeChange={setPromoCode}
@@ -3412,7 +3409,7 @@ export default function ModalOferente({
           price={step === "review" && (canReuseCompletedPayment || isPublicationChangeRequestMode) ? reviewCopy.noNewCharge : featuredPriceBreakdown.finalLabel}
           basePrice={featuredPriceBreakdown.baseLabel}
           showStrikethroughPrice={featuredPriceBreakdown.showStrikethrough && !(step === "review" && (canReuseCompletedPayment || isPublicationChangeRequestMode))}
-          priceCaption={`${mt("oferente_moneda")}: ${effectivePlanPricing.currency}`}
+          priceCaption={featuredDurationLabel}
           items={featuredItems}
           buttonLabel={
             step !== "review" ? reviewCopy.continue : formLocked
@@ -3421,7 +3418,7 @@ export default function ModalOferente({
                 ? mt("oferente_solicitar_cambios")
                 : canReuseCompletedPayment
                   ? resumeSubmitLabel
-                  : ((promoValidation.applied && promoValidation.discountedAmount === 0) || effectivePlanPricing.amount === 0)
+                  : ((promoValidation.applied && promoValidation.discountedAmount === 0)  )
                     ? mt("oferente_publicar_destacado_gratis")
                     : selectedPlan === "monthly"
                       ? monthlySubmitLabel
@@ -3476,9 +3473,11 @@ export default function ModalOferente({
         {serviceImageNames.length ? <p className="mt-2 text-xs text-slate-500">{serviceImageNames.join(", ")}</p> : null}
       </div>
 </>,serviceImages.length>1)}
-    {!canShowIntro&&featureCard(featureCopy.included,featureCopy.includedHelp,<>
-{sectionHeading(layoutCopy.details)}
-      {includedQuestion}{excludedQuestion}
+    {featureCard(featureCopy.included,featureCopy.includedHelp,<>
+      {!canShowIntro ? <>{includedQuestion}{excludedQuestion}</> : <div className="space-y-2 rounded-xl bg-white/80 p-3 text-sm">
+        <p><strong>{({es:"Incluye",en:"Includes",pt:"Inclui",it:"Include"} as const)[modalLocale]}</strong> · {providerDetails.prestaciones.join(", ")||formCopy.empty}</p>
+        <p><strong>{({es:"No incluye",en:"Does not include",pt:"Não inclui",it:"Non include"} as const)[modalLocale]}</strong> · {providerDetails.excludedPrestaciones.join(", ")||formCopy.empty}</p>
+      </div>}
       <div className="space-y-3">
         <MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
         <MaterialTextarea isContanos labelAbove value={notIncluded} setValue={setNotIncluded} placeholder={notIncludedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />

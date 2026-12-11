@@ -107,7 +107,7 @@ export default function UsersSection() {
   const [promoMessage, setPromoMessage] = useState("");
 
   const [priceRuleCountryDraft, setPriceRuleCountryDraft] = useState("");
-  const [priceRulePlanTypeDraft, setPriceRulePlanTypeDraft] = useState<"featured_120d" | "featured_monthly">("featured_120d");
+  const [priceRulePlanTypeDraft, setPriceRulePlanTypeDraft] = useState<"featured_120d" | "featured_alternate" | "featured_monthly">("featured_120d");
   const [priceRuleCurrencyDraft, setPriceRuleCurrencyDraft] = useState<"ARS" | "USD">("USD");
   const [priceRuleAmountDraft, setPriceRuleAmountDraft] = useState("");
   const [priceRuleDurationDaysDraft, setPriceRuleDurationDaysDraft] = useState("120");
@@ -835,7 +835,7 @@ export default function UsersSection() {
     setPriceRuleEditId(item.id);
     setPriceRuleSubscriptionPlanIdDraft(linkedPlan?.id ?? null);
     setPriceRuleCountryDraft(item.isDefault ? "__ALL__" : item.country ?? "");
-    setPriceRulePlanTypeDraft(item.planType === "featured_monthly" ? "featured_monthly" : "featured_120d");
+    setPriceRulePlanTypeDraft(item.planType);
     setPriceRuleCurrencyDraft(item.currency === "ARS" ? "ARS" : "USD");
     setPriceRuleAmountDraft(String(item.amount ?? ""));
     setPriceRuleDurationDaysDraft(String(item.durationDays ?? 120));
@@ -1953,11 +1953,12 @@ export default function UsersSection() {
       <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <div className="mb-3">
           <p className="text-sm font-semibold text-slate-900">Precios de planes por pais</p>
-          <p className="text-xs text-slate-500">Configura los valores del destacado por país de destino. Si no hay regla del país, se usa la regla por defecto.</p>
+          <p className="text-xs text-slate-500">Configurá el precio y la duración de cada opción de pago único. Por cada opción se usa el precio del país o su regla por defecto.</p>
         </div>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-8">
-          <select value="featured_120d" onChange={() => setPriceRulePlanTypeDraft("featured_120d")} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
-            <option value="featured_120d">Pago unico 120 dias</option>
+          <select aria-label="Opción de Destacado" value={priceRulePlanTypeDraft} onChange={(event) => setPriceRulePlanTypeDraft(event.target.value === "featured_alternate" ? "featured_alternate" : "featured_120d")} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
+            <option value="featured_120d">Destacado · Opción 1</option>
+            <option value="featured_alternate">Destacado · Opción 2</option>
           </select>
           <select
             value={priceRuleCountryDraft}
@@ -2105,7 +2106,7 @@ export default function UsersSection() {
                 <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                   <div className="flex flex-1 flex-wrap items-center gap-2">
                     <span className="rounded-full bg-white px-2 py-1 font-semibold">{item.isDefault ? "DEFECTO" : item.country || "-"}</span>
-                    <span className="rounded-full bg-white px-2 py-1 font-semibold">{item.planType === "featured_monthly" ? "MENSUAL" : `${item.durationDays ?? 120} DIAS`}</span>
+                    <span className="rounded-full bg-white px-2 py-1 font-semibold">{item.planType === "featured_monthly" ? "MENSUAL" : `Opción ${item.planType === "featured_alternate" ? 2 : 1} · ${item.durationDays ?? 120} días`}</span>
                     <span>{item.currency}</span>
                     <span>{item.amount}</span>
                     <span className="rounded-full bg-white px-2 py-1">
