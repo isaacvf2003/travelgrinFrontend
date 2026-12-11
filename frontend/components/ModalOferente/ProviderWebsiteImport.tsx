@@ -21,7 +21,7 @@ type Props = {
   onSource: (value:string) => void;
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
-  onComplete?: (hasConflicts:boolean) => void;
+  onComplete?: () => void;
   onAllPassports?: (verified: boolean) => void;
   onPublicEmail?: (email:string) => void;
   onMapCandidate?: (url:string) => void;
@@ -49,7 +49,6 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
   const [applyingLocation,setApplyingLocation] = useState(false);
   const [fields,setFields] = useState<Field[]>([]);
   const [source,setSource] = useState("");
-  const [foundImage,setFoundImage] = useState("");
   const [error,setError] = useState("");
   const [searched,setSearched] = useState(false);
   const [applied,setApplied] = useState<string[]>([]);
@@ -62,7 +61,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
   async function analyze() {
     if (preview || disabled || !normalizedUrl || !token || inFlight.current) return;
     inFlight.current = true;
-    setBusy(true); onBusyChange?.(true); setError(""); setFields([]); setSource(""); setFoundImage(""); setSearched(false); setApplied([]);
+    setBusy(true); onBusyChange?.(true); setError(""); setFields([]); setSource(""); setSearched(false); setApplied([]);
     const controller = new AbortController();
     abort.current = controller;
     try {
@@ -112,10 +111,10 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         if(data.priceQuote?.mode==="negotiable")onPrice?.({mode:"negotiable"});
         if(data.priceQuote?.mode==="amount"&&typeof data.priceQuote.amount==="string"&&typeof data.priceQuote.currency==="string"&&["day","week","month","year","once"].includes(data.priceQuote.period))onPrice?.(data.priceQuote);
         if(!data.priceQuote)onPrice?.({mode:"negotiable"});
-        if(typeof data.previewImage==="string"&&data.previewImage.length<=700000&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(data.previewImage)){setFoundImage(data.previewImage);onPreviewImage?.(data.previewImage);}
+        if(typeof data.previewImage==="string"&&data.previewImage.length<=700000&&/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(data.previewImage))onPreviewImage?.(data.previewImage);
       }
       setSearched(true);
-      if(suggestions.length)onComplete?.(suggestions.some(field=>Boolean(existing[field.key]?.trim())&&existing[field.key]?.trim()!==field.value.trim()));
+      if(suggestions.length)onComplete?.();
     } catch {
       if (!controller.signal.aborted) setError(c.error);
     } finally {
@@ -144,25 +143,22 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
       <label className="block text-xs font-medium text-[#273166]">{c.url}
         <span className="relative mt-1 block">
           <Globe2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#0B8FA3]"/>
-          <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);if(step==="all")onSource(event.target.value);setFields([]);setSource("");setFoundImage("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
+          <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);if(step==="all")onSource(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
         </span>
       </label>
       {!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>}
       <button type="button" disabled={preview||disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
-      {step==="all"&&searched&&fields.length>0&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{({es:"Análisis terminado. Revisá las sugerencias y continuá al paso 2.",en:"Analysis complete. Review the suggestions and continue to step 2.",pt:"Análise concluída. Revise as sugestões e continue para a etapa 2.",it:"Analisi completata. Controlla i suggerimenti e passa al punto 2."} as const)[locale]}</p>}
-      {foundImage&&<div className="space-y-2 rounded-xl border border-cyan-100 p-3"><p className="text-xs font-semibold text-[#273166]">{({es:"Imagen encontrada en la web: revisá que corresponda a tu oferta",en:"Website image: check it matches your offer",pt:"Imagem do site: verifique se corresponde à sua oferta",it:"Immagine del sito: verifica che corrisponda alla tua offerta"} as const)[locale]}</p><img src={foundImage} alt="" className="max-h-36 w-full rounded-lg object-contain"/></div>}
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
       {source&&step==="basic"&&<button type="button" disabled={disabled||busy||applied.includes("source")} onClick={()=>{onSource(source);setApplied(prev=>[...prev,"source"]);}} className="break-words text-left text-sm font-semibold text-[#007D92] disabled:opacity-50">{applied.includes("source")?c.applied:c.source}</button>}
-      {fields.length>0&&<p role="status" className="text-xs leading-relaxed text-slate-600">{step==="all"?({es:"Datos incorporados. Revisa y completa los que falten al continuar.",en:"Facts added. Review and complete missing details as you continue.",pt:"Dados incorporados. Revise e complete o que falta ao continuar.",it:"Dati incorporati. Controlla e completa quelli mancanti continuando."} as const)[locale]:c.confirm}</p>}
-      {step==="all"&&fields.some(field=>!["destinationCountry","destinationCity","headquarterCountry","headquarterCity"].includes(field.key)&&Boolean(existing[field.key]?.trim())&&!applied.includes(field.key))&&<button type="button" disabled={disabled||busy} onClick={()=>{const replaced:string[]=[];for(const field of fields){if(["destinationCountry","destinationCity","headquarterCountry","headquarterCity"].includes(field.key))continue;onApply(field.key,field.value);replaced.push(field.key);}setApplied(prev=>[...new Set([...prev,...replaced])]);}} className="rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92]">{({es:"Reemplazar textos con los datos de la web",en:"Replace text with website data",pt:"Substituir textos pelos dados do site",it:"Sostituisci i testi con i dati del sito"} as const)[locale]}</button>}
-      {singleFields.map(field=><article key={field.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
+      {step!=="all"&&fields.length>0&&<p role="status" className="text-xs leading-relaxed text-slate-600">{c.confirm}</p>}
+      {step!=="all"&&singleFields.map(field=><article key={field.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
         <h4 className="text-xs font-bold text-[#273166]">{c[field.key]}</h4>
         <p className="break-words text-sm text-slate-900">{field.value}</p>
         <details className="text-xs text-slate-600"><summary className="cursor-pointer font-medium">{c.evidence}</summary><p className="mt-1 break-words leading-relaxed">{field.evidence}</p></details>
         <button type="button" disabled={disabled||busy||applied.includes(field.key)} onClick={()=>{onApply(field.key,field.value);setApplied(prev=>[...prev,field.key]);}} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-[#007D92] disabled:opacity-50">{applied.includes(field.key)&&<Check className="h-4 w-4"/>}{buttonText(field.key,Boolean(existing[field.key]))}</button>
       </article>)}
-      {(country||city)&&<article className="space-y-2 rounded-xl border border-slate-200 p-3">
+      {step!=="all"&&(country||city)&&<article className="space-y-2 rounded-xl border border-slate-200 p-3">
         <h4 className="text-xs font-bold text-[#273166]">{c[group]}</h4>
         {[country,city].filter((field):field is Field=>Boolean(field)).map(field=><div key={field.key}><p className="break-words text-sm text-slate-900">{c[field.key]}: {field.value}</p><details className="text-xs text-slate-600"><summary className="cursor-pointer">{c.evidence}</summary><p className="mt-1 break-words">{field.evidence}</p></details></div>)}
         {!country?<p className="text-xs text-slate-500">{c.missingCountry}</p>:<button type="button" disabled={disabled||busy||applyingLocation||applied.includes(group)} onClick={async()=>{setApplyingLocation(true);try{if(await onLocation(group,country.value,city?.value||"")){setApplied(prev=>[...prev,group]);setError("");}else setError(c.locationError);}catch{setError(c.locationError);}finally{setApplyingLocation(false);}}} className="min-h-9 rounded-lg bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-[#007D92] disabled:opacity-50">{buttonText(group,Boolean(existing[countryKey]||existing[cityKey]))}</button>}
