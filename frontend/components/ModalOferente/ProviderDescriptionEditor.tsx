@@ -16,10 +16,11 @@ function descriptionText(node: Node): string {
   return content;
 }
 
-export default function ProviderDescriptionEditor({ label, value, onChange, disabled }: {
+export default function ProviderDescriptionEditor({ label, value, onChange, disabled, className = "" }: {
   label: string;
   value: string;
   disabled: boolean;
+  className?: string;
   onChange: (value: string) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export default function ProviderDescriptionEditor({ label, value, onChange, disa
         if (!disabled) document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
       }}
       onDrop={event => event.preventDefault()}
-      className="rich-text-content min-h-28 w-full whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"
+      className={`rich-text-content min-h-28 w-full whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 ${className}`}
     />
   );
 }
