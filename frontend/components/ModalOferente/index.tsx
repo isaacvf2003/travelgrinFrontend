@@ -1156,6 +1156,7 @@ export default function ModalOferente({
   const paymentResultReceivedRef = useRef(false);
   const submittedServiceIdRef = useRef<string | null>(null);
   const [isOpenModalAI, setIsOpenModalAI] = useState(false);
+  const resetDialogRef = useRef<HTMLDialogElement>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const draftLoadedRef = useRef(false);
   const [hasHydratedInitialData, setHasHydratedInitialData] = useState(false);
@@ -2536,6 +2537,10 @@ export default function ModalOferente({
         credentials: resumeMode || isPublicationChangeRequest ? "include" : undefined,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildPayload(publicationPlan, activePromo)),
+      }).finally(() => {
+        // A submission attempt can consume the token even when the request fails.
+        setTurnstileToken("");
+        setTurnstileResetKey(value => value + 1);
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -2582,8 +2587,6 @@ export default function ModalOferente({
         );
         onSubmitted?.({ serviceId, plan: publicationPlan });
         submittedServiceIdRef.current = null;
-        setTurnstileToken("");
-        setTurnstileResetKey((value) => value + 1);
         setIsLoading(false);
         if(publicationPlan==="basic_free"&&canShowIntro&&!onSubmitted){setFreeSubmissionComplete(true);modalBodyRef.current?.scrollTo({top:0});}else onClose();
         return;
@@ -2670,10 +2673,6 @@ export default function ModalOferente({
       try {
         preparedPaymentTab?.close();
       } catch {}
-      // A failed submission may have consumed the challenge token. Obtain a
-      // fresh verification before allowing another attempt.
-      setTurnstileToken("");
-      setTurnstileResetKey((value) => value + 1);
       if (isPaidPlan) {
         const detail = error instanceof Error && error.message && error.message !== "payment_checkout_failed"
           ? error.message
@@ -2693,10 +2692,6 @@ export default function ModalOferente({
     if(isPreview){setSelectedPlan(plan);setSelectedPaidPlanType(planType);setStep("featured");return;}
     if (isLoading) return;
     if (!validateBasic()) return;
-    if (!turnstileToken) {
-      toast.error(mt("oferente_turnstile_required"));
-      return;
-    }
     setPaymentUi({ status: "idle" });
     setSelectedPlan(plan);
     setSelectedPaidPlanType(planType);
@@ -2821,6 +2816,12 @@ export default function ModalOferente({
       toast.error(error instanceof Error ? error.message : mt("oferente_toast_comprimir_imagenes"));
     } finally { mediaUploadLock.current = false; setMediaUploading(false); }
   };
+
+  const needsSubmissionVerification = !isPreview && !showIntro && !freeSubmissionComplete &&
+    (step === "review" || (step === "basic" && !reviewEditingBasic && visiblePlanSet.has("basic_free") && (!canShowIntro || basicPhase === "confirm")));
+  useEffect(() => {
+    setTurnstileToken("");
+  }, [needsSubmissionVerification, step]);
 
   if (!mounted) return null;
   const isPaymentBusy = paymentUi.status === "preparing" || paymentUi.status === "redirected";
@@ -3000,8 +3001,12 @@ export default function ModalOferente({
     travelOrientation:providerDetails.travelOrientation.slice(0,180),
   });
   const aiAnalysisKey=JSON.stringify([modalLocale,analysisSource||description,profileName,providerDetails.destinationCity,destinationCountry,{category:proposalCategories,priceNegotiable,priceEntries,pricePeriod,passportCountries,filters:providerDetails.filterSelections.filter(v=>manualFilterGroups.some(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")&&g.options.some(o=>o.value===v))),startDate:providerDetails.startDate,passportMode:providerDetails.passportMode,conditionalAnswers:providerDetails.conditionalAnswers}]);
+  const autoClassify = canShowIntro && step === "basic" && basicPhase === "confirm" && !reviewEditingBasic;
+  const classificationAssistant = (
+    <ProviderClassificationAssistant locale={modalLocale} description={analysisSource||description} name={profileName} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={aiAnswers} auto={autoClassify} completed={completedAiAnalysis===aiAnalysisKey} onComplete={()=>setCompletedAiAnalysis(aiAnalysisKey)} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion} onDraft={applyPublicationDraft} onSuggestions={applyAutomaticSuggestions}/>
+  );
   const basicClassification = <div className="relative z-[2] space-y-4">
-    <ProviderClassificationAssistant locale={modalLocale} description={analysisSource||description} name={profileName} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={aiAnswers} auto={canShowIntro&&step==="basic"&&basicPhase==="confirm"&&!reviewEditingBasic} completed={completedAiAnalysis===aiAnalysisKey} onComplete={()=>setCompletedAiAnalysis(aiAnalysisKey)} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion} onDraft={applyPublicationDraft} onSuggestions={applyAutomaticSuggestions}/>
+    {!autoClassify && classificationAssistant}
     {(!canShowIntro||reviewEditingBasic)&&passportEditor}
     {canShowIntro&&!reviewEditingBasic?<>{["field-stage","field-audience","field-requirements","field-modality","field-kind","field-language"].map(key=>{const g=manualFilterGroups.find(x=>x.key===key);return <div key={key}>{g?genericQuestion(g):key==="field-modality"?specialQuestion(key,modalityOptions,providerDetails.modality,v=>updateDetails("modality",v)):key==="field-included"?includedQuestion:specialQuestion(key,languageOptions,languages,setLanguages)}</div>;})}{manualFilterGroups.filter(g=>!g.key.startsWith("field-")).map(g=>genericQuestion(g))}</>:<>{manualFilterGroups.map(g=>genericQuestion(g))}{specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}{includedQuestion}{canShowIntro&&specialQuestion("field-language",languageOptions,languages,setLanguages)}</>}
     {canShowIntro&&!reviewEditingBasic&&includedQuestion}
@@ -3095,10 +3100,14 @@ export default function ModalOferente({
   const portalLink=isPreview?<span className="block text-center text-xs font-semibold text-[#007D92]">{completionCopy.portal}</span>:<Link href="/panel-oferente" className="block text-center text-xs font-semibold text-[#007D92] underline-offset-4 hover:underline">{completionCopy.portal}</Link>;
   const freeSuccessStep=<section role="status" className="space-y-4 rounded-2xl border border-cyan-200 bg-white p-6 text-center shadow-sm"><span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#E3F5F3] text-2xl font-bold text-[#0E7C74]">✓</span><h2 className="text-xl font-bold text-[#273166]">{isPreview?completionCopy.test:completionCopy.sent}</h2>{!isPreview&&<p className="text-sm leading-relaxed text-slate-600">{completionCopy.review}</p>}{portalLink}<button type="button" onClick={()=>{if(isPreview){setFreeSubmissionComplete(false);setShowIntro(true);}else onClose();}} className="w-full rounded-xl bg-[#273166] px-4 py-3 font-semibold text-white hover:shadow-lg">{completionCopy.finish}</button></section>;
   const manualContactEditor=<div className="space-y-2"><label className="block text-sm font-semibold text-[#273166]">{formCopy.contact}<select aria-label={formCopy.contact} value={manualContactKind} onChange={e=>{setManualContactKind(e.target.value as typeof manualContactKind);setManualContact("");}} className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm focus:ring-2 focus:ring-[#00A9C6]/30"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="web">{formCopy.site}</option></select></label><ProviderTextField label={manualContactKind==="whatsapp"?"+54 9 … / https://wa.me/…":introCopy.contact} value={manualContact} onChange={setManualContact} icon={LinkIcon} maxLength={700}/></div>;
+  const resetDraftCopy = ({
+    es: { heading: "¿Empezar una publicación nueva?", body: "Se borrarán los datos y fotos del borrador actual guardado en este navegador.", cancel: "Conservar borrador", confirm: "Empezar de cero" },
+    en: { heading: "Start a new publication?", body: "The current draft and its photos will be removed from this browser.", cancel: "Keep draft", confirm: "Start over" },
+    pt: { heading: "Começar uma nova publicação?", body: "Os dados e fotos do rascunho atual serão removidos deste navegador.", cancel: "Manter rascunho", confirm: "Recomeçar" },
+    it: { heading: "Iniziare una nuova pubblicazione?", body: "I dati e le foto della bozza attuale saranno rimossi da questo browser.", cancel: "Conserva bozza", confirm: "Ricomincia" },
+  } as const)[modalLocale];
   const resetOfferDraft=()=>{
-    if(websiteImportBusy)return;
-    const message=({es:"¿Empezar una publicación nueva? Se borrarán los datos y fotos del borrador actual guardado en este navegador.",en:"Start a new publication? The current draft and its photos will be removed from this browser.",pt:"Começar uma nova publicação? Os dados e fotos do rascunho atual serão removidos deste navegador.",it:"Iniziare una nuova pubblicazione? I dati e le foto della bozza attuale saranno rimossi da questo browser."} as const)[modalLocale];
-    if(!window.confirm(message))return;
+    if (websiteImportBusy || formLocked) return;
     clearDraft();setRestoredDraft(false);setShowIntro(true);setStep("basic");setBasicPhase("questions");setReviewEditingBasic(false);setReviewEdit(null);setSelectedPlan(initialPlan);setSelectedPaidPlanType(preferredPaidPlanType);
     setSourceMode("web");setManualContactKind("whatsapp");setManualContact("");setWebsite("");setWebsiteImported(false);setWebsiteImportReset(n=>n+1);setPricingOption(featured120PlanPricing.amount>0||!alternatePlanPricing?"featured_120d":"featured_alternate");setAnalysisSource("");setCompletedAiAnalysis("");setAiConfirmedOptions({});setExpandedQuestions([]);setOpenPrimaryGroups([]);
     setPublicationTitle("");setProfileName("");setDescription("");setProposalCategories([]);setIsOfrezco(false);setIsIntermediario(false);setDestinationCountry("");setProviderDetails(blankDetails);setLanguages([]);setPrimaryVenue({country:"",city:"",mapUrl:""});setPassportCountries([]);setPassportUnverified(false);
@@ -3251,7 +3260,7 @@ export default function ModalOferente({
     <>
       {!reviewEditingBasic&&!manualFlow&&!canShowIntro&&websiteImport("basic")}
       {canShowIntro&&!reviewEditingBasic&&<button type="button" onClick={()=>{setBasicPhase("questions");modalBodyRef.current?.scrollTo({top:0});}} className="text-sm font-semibold text-[#007D92]">{questionsCopy.back}</button>}
-      {canShowIntro&&!reviewEditingBasic&&<>{publicationPreview}<div className="space-y-4 rounded-2xl border border-cyan-100 bg-white p-4"><div className="space-y-2"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText} maxLength={120}/><ProviderRewrite field="title" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setPublicationTitle}/></div><div className="space-y-2"><MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos labelAbove placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderRewrite field="description" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setDescription}/></div></div></>}
+      {canShowIntro&&!reviewEditingBasic&&<>{classificationAssistant}{publicationPreview}<div className="space-y-4 rounded-2xl border border-cyan-100 bg-white p-4"><div className="space-y-2"><ProviderTextField label={reviewCopy.title} value={publicationTitle} onChange={setPublicationTitle} icon={FileText} maxLength={120}/><ProviderRewrite field="title" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setPublicationTitle}/></div><div className="space-y-2"><MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos labelAbove placeholder={formCopy.desc} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderRewrite field="description" locale={modalLocale} name={profileName} description={presentation} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={JSON.stringify({currentTitle:publicationTitle,source:analysisSource.slice(0,400),...JSON.parse(aiAnswers)})} disabled={formLocked||isPreview} onApply={setDescription}/></div></div></>}
       {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.offer)}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="relative w-full sm:col-span-2">
@@ -3384,7 +3393,7 @@ export default function ModalOferente({
             items={featuredItems}
             buttonLabel={mt("oferente_continuar_destacado")}
             onClick={() => { void goPaid("featured", "featured_120d"); }}
-            disabled={isLoading || isPaymentBusy || (!isPreview&&(pricingLoading||chosenFeaturedPricing.amount<=0||!turnstileToken))}
+            disabled={isLoading || isPaymentBusy || (!isPreview&&(pricingLoading||chosenFeaturedPricing.amount<=0))}
             showPromo
             promoCode={promoCode}
             onPromoCodeChange={setPromoCode}
@@ -3817,7 +3826,7 @@ export default function ModalOferente({
           </div>
 
           <div ref={modalBodyRef} className="flex-1 overflow-y-auto bg-gradient-to-b from-[#F5FBFB] via-[#EEEEEE] to-[#F8FAFC] p-3 sm:p-4 pb-16 sm:pb-16 space-y-3">
-            {canShowIntro&&!isPreview&&!formLocked&&!freeSubmissionComplete&&step==="basic"&&(restoredDraft||(showIntro&&sourceMode==="web"&&!websiteImported&&Boolean(profileName||publicationTitle||description||serviceImages.length)))&&<div className="rounded-2xl border border-[#BFEAF3] bg-white p-4 text-sm text-[#273166] shadow-sm"><p className="font-semibold">{restoredDraft?({es:"Retomaste un borrador guardado",en:"You resumed a saved draft",pt:"Você retomou um rascunho salvo",it:"Hai ripreso una bozza salvata"} as const)[modalLocale]:({es:"¿Es una oferta diferente?",en:"Is this a different offer?",pt:"É uma oferta diferente?",it:"È un’offerta diversa?"} as const)[modalLocale]}</p><p className="mt-1 text-xs leading-relaxed text-slate-600">{({es:"Este formulario conserva datos y fotos anteriores. Para otra oferta, podés empezar de cero.",en:"This form retains previous details and photos. Start fresh for a different offer.",pt:"Este formulário mantém dados e fotos anteriores. Para outra oferta, comece do zero.",it:"Questo modulo conserva dati e foto precedenti. Per un’altra offerta, ricomincia da zero."} as const)[modalLocale]}</p><button type="button" disabled={websiteImportBusy} onClick={resetOfferDraft} className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{({es:"Empezar una publicación nueva",en:"Start a new publication",pt:"Começar uma nova publicação",it:"Inizia una nuova pubblicazione"} as const)[modalLocale]}</button></div>}
+            {canShowIntro&&!isPreview&&!formLocked&&!freeSubmissionComplete&&step==="basic"&&(restoredDraft||(showIntro&&sourceMode==="web"&&!websiteImported&&Boolean(profileName||publicationTitle||description||serviceImages.length)))&&<div className="rounded-2xl border border-[#BFEAF3] bg-white p-4 text-sm text-[#273166] shadow-sm"><p className="font-semibold">{restoredDraft?({es:"Retomaste un borrador guardado",en:"You resumed a saved draft",pt:"Você retomou um rascunho salvo",it:"Hai ripreso una bozza salvata"} as const)[modalLocale]:({es:"¿Es una oferta diferente?",en:"Is this a different offer?",pt:"É uma oferta diferente?",it:"È un’offerta diversa?"} as const)[modalLocale]}</p><p className="mt-1 text-xs leading-relaxed text-slate-600">{({es:"Este formulario conserva datos y fotos anteriores. Para otra oferta, podés empezar de cero.",en:"This form retains previous details and photos. Start fresh for a different offer.",pt:"Este formulário mantém dados e fotos anteriores. Para outra oferta, comece do zero.",it:"Questo modulo conserva dati e foto precedenti. Per un’altra offerta, ricomincia da zero."} as const)[modalLocale]}</p><button type="button" disabled={websiteImportBusy} onClick={()=>resetDialogRef.current?.showModal()} className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{({es:"Empezar una publicación nueva",en:"Start a new publication",pt:"Começar uma nova publicação",it:"Inizia una nuova pubblicazione"} as const)[modalLocale]}</button></div>}
             {!showIntro&&!freeSubmissionComplete&&<div className="flex items-center justify-center flex-col text-center">
               <h2 style={{ color: "#273166" }} className="text-xl font-semibold leading-tight text-gray-800 md:text-2xl">{step==="featured"&&canShowIntro?featureCopy.heading:step === "review" ? reviewCopy.heading : step==="basic"&&canShowIntro&&!reviewEditingBasic?(basicPhase==="questions"?questionsCopy.title:questionsCopy.confirm):t("conecta_con_viajeros")}</h2>
               {step==="featured"&&canShowIntro&&<p className="mt-2 text-sm text-slate-600">{featureCopy.help}</p>}{step !== "review" && !(step==="featured"&&canShowIntro) && !(step==="basic"&&canShowIntro&&!reviewEditingBasic) && <h2 className="mt-2" style={{ color: "#323232" }}>{step === "featured" ? mt("oferente_destacado_heading") : t("cambiamos_la_manera")}</h2>}
@@ -3840,10 +3849,12 @@ export default function ModalOferente({
               </div>
             ) : null}
             {freeSubmissionComplete ? freeSuccessStep : showIntro ? introStep : step === "basic" ? (canShowIntro&&basicPhase==="questions"&&!reviewEditingBasic?questionsStep:basicStep) : step === "featured" ? featuredStep : reviewStep}
-            {!isPreview&&!showIntro&&!freeSubmissionComplete&&<TurnstileWidget
+            {needsSubmissionVerification && <TurnstileWidget
+              key={step}
               resetKey={turnstileResetKey}
               onTokenChange={setTurnstileToken}
-              className="rounded-2xl border border-[#BFEAF3] bg-white/80 p-2 shadow-sm"
+              appearance="interaction-only"
+              centered
             />}
             <div className="flex items-center justify-center gap-2 text-xs text-slate-600">
               <Globe2 className="h-4 w-4" />
@@ -3860,6 +3871,18 @@ export default function ModalOferente({
           ) : null}
         </div>
       </div>
+
+      {!isPreview && canShowIntro && (
+        <dialog ref={resetDialogRef} aria-labelledby="provider-reset-title" aria-describedby="provider-reset-description" className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-cyan-100 bg-white p-6 text-center text-[#273166] shadow-2xl backdrop:bg-slate-950/55 sm:p-8">
+          <span className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-cyan-50 text-[#0B8FA3]"><FileText aria-hidden="true" className="h-6 w-6" /></span>
+          <h2 id="provider-reset-title" className="text-xl font-bold">{resetDraftCopy.heading}</h2>
+          <p id="provider-reset-description" className="mt-2 text-sm leading-relaxed text-slate-600">{resetDraftCopy.body}</p>
+          <div className="mt-6 grid gap-2 sm:grid-cols-2">
+            <button type="button" autoFocus onClick={()=>resetDialogRef.current?.close()} className="min-h-11 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#0B8FA3]">{resetDraftCopy.cancel}</button>
+            <button type="button" onClick={()=>{resetDialogRef.current?.close();resetOfferDraft();}} className="min-h-11 rounded-xl bg-[#273166] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1D2550] focus-visible:ring-2 focus-visible:ring-[#0B8FA3]">{resetDraftCopy.confirm}</button>
+          </div>
+        </dialog>
+      )}
 
       {isOpenModalAI && !formLocked ? (
         <ModalAI

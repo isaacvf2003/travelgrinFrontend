@@ -1,6 +1,6 @@
 "use client";
 import { useEffect,useRef,useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import TurnstileWidget from "@/components/TurnstileWidget";
 export type ClassificationSuggestion={question:string;id:string;value:string;label:string;evidence:string};
 export type PublicationDraft=Partial<Record<"title"|"description"|"requirements"|"availability"|"included"|"notIncluded"|"providerDescription",string>>;
@@ -27,6 +27,13 @@ export default function ProviderClassificationAssistant({locale,description,name
  latest.current={onApply,onDraft,onSuggestions,onComplete};
  const enough=Boolean(description.trim()&&(description.trim().length>=20||answers.trim().length>=20));
  const done=completed||success;
+ const checking=auto&&!preview&&!disabled&&enough&&!done&&!busy&&!feedback;
+ const pending=busy||checking;
+ useEffect(()=>{
+  if(!checking||token)return;
+  const timer=setTimeout(()=>setFeedback("challenge"),90000);
+  return()=>clearTimeout(timer);
+ },[checking,token,reset]);
  useEffect(()=>{return()=>{request.current?.abort();request.current=null;};},[]);
  useEffect(()=>{request.current?.abort();request.current=null;attempted.current=false;setBusy(false);setSuccess(false);setFeedback(null);setSuggestions([]);setApplied([]);setDraft(null);setToken("");setReset(n=>n+1);},[description,name,destination,locale]);
  const analyze=async()=>{
@@ -57,14 +64,19 @@ export default function ProviderClassificationAssistant({locale,description,name
   }catch{if(request.current===controller)setFeedback("error");}
   finally{clearTimeout(timer);if(request.current===controller){request.current=null;setBusy(false);setToken("");setReset(n=>n+1);}}
  };
- useEffect(()=>{if(auto&&!preview&&!disabled&&!busy&&token&&enough&&!done&&!attempted.current)void analyze();},[auto,preview,disabled,busy,token,enough,done]);
- return <section className="space-y-2 text-sm text-[#273166]">
-  <div className="flex items-center gap-2 font-semibold"><Sparkles className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>{t.title}</div>
+ useEffect(()=>{if(auto&&!preview&&!disabled&&!busy&&token&&enough&&!done&&!feedback&&!attempted.current)void analyze();},[auto,preview,disabled,busy,token,enough,done,feedback]);
+ return <section className={`space-y-2 text-sm text-[#273166] ${auto ? "rounded-2xl border border-cyan-200 bg-cyan-50/70 p-4" : ""}`}>
+  <div className="flex items-center gap-2 font-semibold">{pending?<Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-[#0B8FA3]"/>:<Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-[#0B8FA3]"/>}{t.title}</div>
   {preview?<p className="text-xs text-slate-600">{t.preview}</p>:done&&auto?<p className="text-xs text-slate-600">{t.help}</p>:<>
    {!enough?<p role="status" className="text-xs text-slate-600">{t.input}</p>:<>
-    <p role="status" className="text-xs text-slate-600">{busy?t.busy:feedback?t[feedback]:auto?t.waiting:t.help}</p>
-    <div className={token?"hidden":""} aria-hidden={Boolean(token)}><TurnstileWidget onTokenChange={setToken} resetKey={reset} size="normal"/></div>
-    {(!auto||feedback)&&<button type="button" disabled={disabled||busy||!token} onClick={()=>void analyze()} className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{busy?t.busy:feedback?t.retry:t.run}</button>}
+    <p role="status" className="text-xs text-slate-600">{busy?t.busy:feedback?t[feedback]:checking?t.waiting:t.help}</p>
+    <TurnstileWidget onTokenChange={setToken} resetKey={reset} appearance="interaction-only" centered/>
+    {(!auto||feedback)&&<button type="button" disabled={disabled||busy||(!auto&&!token)} onClick={()=>{
+      if(token){void analyze();return;}
+      attempted.current=false;
+      setFeedback(null);
+      setReset(value=>value+1);
+    }} className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-xs font-semibold text-[#007D92] disabled:opacity-50">{busy?t.busy:feedback?t.retry:t.run}</button>}
    </>}
    {!auto&&draft&&<button type="button" disabled={disabled} onClick={()=>onDraft?.(draft)} className="rounded-lg bg-cyan-50 px-3 py-2 text-xs font-semibold text-[#007D92]">{t.draft}</button>}
    {!auto&&suggestions.map(s=>{const id=s.question+":"+s.id;return <div key={id} className="flex items-center justify-between gap-2 rounded-lg border p-2"><span>{s.label}</span><button type="button" disabled={disabled||applied.includes(id)} onClick={()=>{if(latest.current.onApply(s))setApplied(prev=>[...prev,id]);}} className="text-xs font-semibold text-[#007D92]">{applied.includes(id)?t.done:t.apply}</button></div>})}

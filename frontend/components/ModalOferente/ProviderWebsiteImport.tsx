@@ -56,6 +56,9 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
   const inFlight = useRef(false);
   useEffect(()=>()=>{abort.current?.abort();onBusyChange?.(false);},[onBusyChange]);
   const normalizedUrl = normalizeProviderLink(url);
+  useEffect(() => {
+    if (!normalizedUrl || !open) setToken("");
+  }, [normalizedUrl, open]);
   const allowed = step === "all" ? [...BASIC_KEYS,...FEATURED_KEYS] : step === "basic" ? BASIC_KEYS : FEATURED_KEYS;
 
   async function analyze() {
@@ -151,7 +154,8 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           <input value={url} disabled={busy||disabled} onChange={event=>{setUrl(event.target.value);if(step==="all")onSource(event.target.value);setFields([]);setSource("");setSearched(false);setApplied([]);setError("");}} maxLength={700} autoComplete="off" inputMode="url" placeholder="https://..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 outline-none focus:border-[#0B8FA3] focus:ring-2 focus:ring-[#00A9C6]/20"/>
         </span>
       </label>
-      {!preview&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} size="compact" className="max-w-full"/>}
+      {!preview&&normalizedUrl&&!busy&&<TurnstileWidget onTokenChange={setToken} resetKey={reset} appearance="interaction-only" centered/>}
+      {!preview&&normalizedUrl&&!busy&&!token&&<p role="status" className="text-center text-xs text-slate-600">{({es:"Verificando seguridad…",en:"Checking security…",pt:"Verificando a segurança…",it:"Verifica di sicurezza…"} as const)[locale]}</p>}
       <button type="button" disabled={preview||disabled||busy||!token||!normalizedUrl} onClick={()=>void analyze()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#273166] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1d2550] disabled:opacity-50">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{busy?c.running:c.run}</button>
       {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
       {searched&&fields.length===0&&<p role="status" className="text-sm text-slate-600">{c.empty}</p>}
