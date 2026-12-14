@@ -28,11 +28,13 @@ function load(file) {
   return mod.exports;
 }
 (async () => {
-  const {passportDescription,providerExtraNotes}=load('app/lib/providerDraftPresentation');
+  const {passportDescription,completeDraftDetails,providerExtraNotes}=load('app/lib/providerDraftPresentation');
   const visaDraft='🌍 **¿Te reciben si vienes de otro país?** No lo indica\n📄 **Qué debes tener:** Pasaporte.';
-  assert.equal(passportDescription(visaDraft,'es','all',[],false),'🌍 **¿Te reciben si vienes de otro país?** Sí, se aceptan todos los pasaportes.\n📄 **Qué debes tener:** Pasaporte.');
-  assert.equal(passportDescription(visaDraft,'es','all',[],true),visaDraft);
-  assert.match(passportDescription(visaDraft,'es','except',['Argentina'],false),/excepto los de Argentina/);
+  assert.equal(passportDescription(visaDraft,'es','all',[]),'🌍 **¿Te reciben si vienes de otro país?** Sí, se aceptan todos los pasaportes.\n📄 **Qué debes tener:** Pasaporte.');
+  assert.equal(passportDescription(visaDraft,'es','',[]),visaDraft);
+  assert.match(passportDescription(visaDraft,'es','except',['Argentina']),/excepto los de Argentina/);
+  assert.match(passportDescription('🌍 **¿Te reciben si vienes de otro país?** No lo indica','es','only',['Chile']),/Se aceptan pasaportes de Chile/);
+  assert.equal(completeDraftDetails('📄 **Qué debes tener:** No especificado\n🎁 **Qué incluye:** No especificado\n💬 **Síntesis para ti:** Consulta las fechas.','es',{audience:'',requirements:'Pasaporte',included:'',excluded:''}),'📄 **Qué debes tener:** Pasaporte\n💬 **Síntesis para ti:** Consulta las fechas.');
   assert.equal(providerExtraNotes('Alimentación y supermercado, Alojamiento\nDesayuno buffet',['Alojamiento','Alimentación y supermercado']),'Desayuno buffet');
   assert.equal(providerExtraNotes('No especificado'),'');
   const providerLinks=load('app/lib/providerLinks');

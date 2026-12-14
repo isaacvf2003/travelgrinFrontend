@@ -9,6 +9,8 @@ import type { ClassificationSuggestion } from "./ProviderClassificationAssistant
 export type ImportKey = "title"|"name"|"description"|"destinationCountry"|"destinationCity"|"providerDescription"|"providerStartYear"|"requirements"|"availability"|"included"|"notIncluded"|"headquarterCountry"|"headquarterCity";
 type Field = {key:ImportKey;value:string;evidence:string};
 type Locale = "es"|"en"|"pt"|"it";
+export type ImportedPassportPolicy = { mode: "all" | "only" | "except" | "restricted"; countries: string[]; explicit: boolean };
+
 type Props = {
   locale: Locale;
   step: "basic"|"featured"|"all";
@@ -22,7 +24,7 @@ type Props = {
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
   onComplete?: () => void;
-  onAllPassports?: (verified: boolean) => void;
+  onPassports?: (policy: ImportedPassportPolicy) => void;
   onPublicEmail?: (email:string) => void;
   onMapCandidate?: (url:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
@@ -39,8 +41,10 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onAllPassports,onPublicEmail,onMapCandidate,onPrice,onWebsiteExtras}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onPassports,onPublicEmail,onMapCandidate,onPrice,onWebsiteExtras}:Props) {
   const c = COPY[locale];
+  const latestSuggestions = useRef(onSuggestions);
+  latestSuggestions.current = onSuggestions;
   const [open,setOpen] = useState(step==="all");
   const [url,setUrl] = useState(website || "");
   const [token,setToken] = useState("");
@@ -99,7 +103,7 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           const headquarterMap = kind === "headquarter" ? normalizeProviderLink(data.headquarterMapUrl, "map") || "" : "";
           const hasExistingLocation = Boolean(existing[countryKey]?.trim() || existing[cityKey]?.trim());
           // The location handler can fill an empty map for the same headquarters.
-          if (country && (!hasExistingLocation || headquarterMap) && !controller.signal.aborted) {
+          if (country && (!hasExistingLocation || kind === "headquarter") && !controller.signal.aborted) {
             try {
               if (await onLocation(kind, country.value, city?.value || "", headquarterMap)) used.push(kind);
               else if (!hasExistingLocation) setError(c.locationError);
@@ -110,9 +114,17 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         }
         if(controller.signal.aborted)return;
         setApplied(used);
-        if(Array.isArray(data.suggestions))onSuggestions?.(data.suggestions.filter((row:any)=>row&&["question","id","value","label","evidence"].every(key=>typeof row[key]==="string")).slice(0,60));
-        if(data.passportStatus==="all" || (data.passportStatus==null && data.allPassports===true)) onAllPassports?.(true);
-        else if(data.passportStatus==="unknown") onAllPassports?.(false);
+        if(Array.isArray(data.suggestions))latestSuggestions.current?.(data.suggestions.filter((row:any)=>row&&["question","id","value","label","evidence"].every(key=>typeof row[key]==="string")).slice(0,60));
+        const policy = data.passportPolicy;
+        const mode = policy?.mode;
+        if (mode === "only" || mode === "except") {
+          const countries = Array.isArray(policy.countries) ? policy.countries.filter((value: unknown): value is string => typeof value === "string" && /^[A-Z]{2}$/.test(value)) : [];
+          onPassports?.({ mode: countries.length ? mode : "restricted", countries, explicit: true });
+        } else if (mode === "restricted" || data.passportStatus === "restricted") {
+          onPassports?.({ mode: "restricted", countries: [], explicit: true });
+        } else {
+          onPassports?.({ mode: "all", countries: [], explicit: policy?.explicit === true || data.allPassports === true });
+        }
         if(typeof data.publicEmail==="string"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.publicEmail))onPublicEmail?.(data.publicEmail);
         if(used.includes("destination")&&typeof data.mapCandidate==="string"){
           const map=normalizeProviderLink(data.mapCandidate,"map");

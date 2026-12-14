@@ -25,7 +25,7 @@ import PublicationGallery from "@/app/publicacion/[id]/_components/PublicationGa
 import PublicationSidebarCard from "@/app/publicacion/[id]/_components/PublicationSidebarCard";
 import ProviderInfo from "@/app/publicacion/[id]/_components/ProviderInfo";
 import RichText from "@/components/RichText";
-import { passportDescription, providerExtraNotes } from "@/app/lib/providerDraftPresentation";
+import { passportDescription, completeDraftDetails, providerExtraNotes } from "@/app/lib/providerDraftPresentation";
 import { PlanProvider } from "@/app/buscar/_components/PlanStore";
 import PreviewViewport from "./PreviewViewport";
 import { uploadImageAsset, type ImageAsset } from "@/app/lib/cloudinaryUpload";
@@ -1493,7 +1493,17 @@ export default function ModalOferente({
             mapUrl: String(parsed.primaryVenue.mapUrl ?? "").trim(),
           }
         : { country: "", city: "", mapUrl: "" };
-      setPrimaryVenue(nextVenue);
+      const savedDestinationCity = String(parsed.providerDetails?.destinationCity ?? "").trim();
+      const savedDestinationCountry = String(parsed.destinationCountry ?? "").trim();
+      if ((parsed.websiteImported ?? restoredWebsiteImport) && parsed.sourceMode === "web" && savedDestinationCity && savedDestinationCountry &&
+        (!nextVenue.country || normalize(nextVenue.country) === normalize(savedDestinationCountry)) &&
+        (!nextVenue.city || normalize(nextVenue.city) === normalize(savedDestinationCity))) {
+        setPrimaryVenue({
+          country: nextVenue.country || savedDestinationCountry,
+          city: nextVenue.city || savedDestinationCity,
+          mapUrl: nextVenue.mapUrl || normalizeProviderLink(parsed.providerDetails?.destinationMapUrl, "map") || "",
+        });
+      } else setPrimaryVenue(nextVenue);
       setDescription(String(parsed.description ?? "").trim());
       setWebsite(String(parsed.website ?? "").trim());
       if (!lockEmail) setEmail(String(parsed.email ?? initialEmail ?? "").trim());
@@ -2336,8 +2346,25 @@ export default function ModalOferente({
     }
   };
 
-  const confirmedPassportMode = passportUnverified ? "" : providerDetails.passportMode;
-  const presentation = passportDescription(description,modalLocale,confirmedPassportMode,passportCountries,passportUnverified);
+  const confirmedPassportMode = providerDetails.passportMode;
+  const selectedDescriptionLabels = (key: string) => questionCatalog.find(question => question.key === key)?.options
+    .filter(option => providerDetails.filterSelections.includes(option.value)).map(option =>
+      providerDetails.conditionalAnswers[`${key}:${option.id}`]?.trim() || option.label).join(", ") ?? "";
+  const displayPrice = priceEntries.find(entry => entry.currency && /^\d+(?:[.,]\d+)?$/.test(entry.amount.trim()));
+  const billingPeriod = ({month:mt("oferente_periodo_mes"),week:mt("oferente_periodo_semana"),day:mt("oferente_periodo_dia"),year:mt("oferente_periodo_anio"),once:mt("oferente_periodo_unico")} as Record<string,string>)[pricePeriod];
+  const presentation = completeDraftDetails(passportDescription(description,modalLocale,confirmedPassportMode,passportCountries), modalLocale, {
+    audience: selectedDescriptionLabels("field-audience"),
+    requirements: providerExtraNotes(providerDetails.requirements) || selectedDescriptionLabels("field-requirements"),
+    summary: [
+      providerDetails.startDate || selectedDescriptionLabels("field-start"),
+      selectedDescriptionLabels("field-duration"),
+      priceNegotiable ? mt("oferente_a_convenir") : displayPrice
+        ? [displayPrice.currency, displayPrice.amount.trim(), billingPeriod].filter(Boolean).join(" ")
+        : selectedDescriptionLabels("field-cost"),
+    ],
+    included: providerExtraNotes(included) || providerDetails.prestaciones.join(", "),
+    excluded: providerExtraNotes(notIncluded) || providerDetails.excludedPrestaciones.join(", "),
+  });
   const buildPayload = (
     publicationPlan: "basic_free" | "featured" | "monthly",
     activePromo = promoValidation,
@@ -2872,8 +2899,10 @@ export default function ModalOferente({
   };
 
   const passportEditor = <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-    <h3 className="flex items-center gap-2 text-sm font-semibold text-[#273166]"><Globe2 className="h-4 w-4 text-[#0B8FA3]"/>{detailCopy.passports}{providerDetails.passportMode==="all"&&aiConfirmedOptions.passport?.includes("all")&&<span className="rounded-full bg-cyan-50 px-2 py-1 text-[11px] text-[#007D92]">{({es:"Según la web",en:"From the website",pt:"Conforme o site",it:"Dal sito web"} as const)[modalLocale]}</span>}</h3>
-    {passportUnverified&&providerDetails.passportMode==="all"&&<p className="text-xs text-amber-800">{({es:"Seleccionado por defecto. Confirmá que tu oferta acepta todos los pasaportes.",en:"Selected by default. Please confirm your offer accepts all passports.",pt:"Selecionado por padrão. Confirme se sua oferta aceita todos os passaportes.",it:"Selezionato per impostazione predefinita. Conferma che la tua offerta accetta tutti i passaporti."} as const)[modalLocale]}</p>}
+    <h3 className="flex items-center gap-2 text-sm font-semibold text-[#273166]"><Globe2 className="h-4 w-4 text-[#0B8FA3]"/>{detailCopy.passports}{providerDetails.passportMode&&aiConfirmedOptions.passport?.includes(providerDetails.passportMode)&&<span className="rounded-full bg-cyan-50 px-2 py-1 text-[11px] text-[#007D92]">{({es:"Según la web",en:"From the website",pt:"Conforme o site",it:"Dal sito web"} as const)[modalLocale]}</span>}</h3>
+    {!providerDetails.passportMode && aiConfirmedOptions.passport?.includes("restricted") && <p role="status" className="text-xs text-amber-800">
+      {({es:"La oferta indica una restricción de pasaportes. Revisá qué países corresponde seleccionar.",en:"The offer lists a passport restriction. Confirm which countries to select.",pt:"A oferta informa uma restrição de passaportes. Confira quais países selecionar.",it:"L’offerta indica una limitazione sui passaporti. Verifica quali Paesi selezionare."} as const)[modalLocale]}
+    </p>}
     <div className="space-y-2">{(["all","only","except"] as const).map(mode=><button type="button" key={mode} aria-pressed={providerDetails.passportMode===mode} disabled={formLocked} onClick={()=>{setPassportUnverified(false);setAiConfirmedOptions(prev=>({...prev,passport:[]}));if(providerDetails.passportMode!==mode)setPassportCountries([]);updateDetails("passportMode",mode);}} className={`w-full rounded-xl border px-3 py-3 text-left text-sm transition hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#00A9C6]/30 ${providerDetails.passportMode===mode?"border-[#0B8FA3] bg-[#E3F5F3] font-semibold text-[#0E5E58]":"border-slate-200 bg-white text-[#273166]"}`}>{detailCopy[mode]}</button>)}</div>
     {(providerDetails.passportMode==="only"||providerDetails.passportMode==="except")&&<CountryMultiSelect label={providerDetails.passportMode==="except"?detailCopy.except:detailCopy.only} selected={passportCountries} onChange={setPassportCountries} placeholder={mt("oferente_pasaportes_placeholder")}/>}
   </section>;
@@ -2959,7 +2988,7 @@ export default function ModalOferente({
     const applied:string[]=[];
     const marks:Record<string,string[]>={};
     const choices=(key:string):string[]=>key==="field-type"?[nextType].filter(Boolean):key==="field-activity"?next.activity:key==="field-modality"?next.modality:key==="field-language"?nextLanguages:key==="field-included"?next.prestaciones:key==="field-excluded"?next.excludedPrestaciones:next.filterSelections.filter(v=>questionCatalog.find(q=>q.key===key)?.options.some(o=>o.value===v));
-    const allowedQuestion=(key:string)=>providerQuestions.some(f=>f.id===key&&(fromWebsite||f.phase==="review"))||(!key.startsWith("field-")&&activeFormConfig.questions.some(q=>q.blockId===key));
+    const allowedQuestion=(key:string)=>providerQuestions.some(f=>f.id===key&&(fromWebsite||f.phase==="review"))||(!key.startsWith("field-")&&manualFilterGroups.some(q=>q.key===key));
     const locked=new Set(questionCatalog.filter(q=>allowedQuestion(q.key)&&choices(q.key).length).map(q=>q.key));
     for(const row of rows){
       if(fromWebsite&&row.question==="field-primary"){
@@ -3025,7 +3054,15 @@ export default function ModalOferente({
   const basicClassification = <div className="relative z-[2] space-y-4">
     {!autoClassify && classificationAssistant}
     {(!canShowIntro||reviewEditingBasic)&&passportEditor}
-    {canShowIntro&&!reviewEditingBasic?<>{["field-stage","field-audience","field-requirements","field-modality","field-kind","field-language"].map(key=>{const g=manualFilterGroups.find(x=>x.key===key);return <div key={key}>{g?genericQuestion(g):key==="field-modality"?specialQuestion(key,modalityOptions,providerDetails.modality,v=>updateDetails("modality",v)):key==="field-included"?includedQuestion:specialQuestion(key,languageOptions,languages,setLanguages)}</div>;})}{manualFilterGroups.filter(g=>!g.key.startsWith("field-")).map(g=>genericQuestion(g))}</>:<>{manualFilterGroups.map(g=>genericQuestion(g))}{specialQuestion("field-modality",modalityOptions,providerDetails.modality,v=>updateDetails("modality",v))}{includedQuestion}{canShowIntro&&specialQuestion("field-language",languageOptions,languages,setLanguages)}</>}
+    {canShowIntro&&!reviewEditingBasic ? <>
+      {["field-stage","field-audience","field-requirements","field-modality","field-kind","field-language"].map(key=>{
+        const group=manualFilterGroups.find(question=>question.key===key);
+        if (key==="field-modality") return <div key={key}>{specialQuestion(key,modalityOptions,providerDetails.modality,value=>updateDetails("modality",value))}</div>;
+        if (key==="field-language") return <div key={key}>{specialQuestion(key,languageOptions,languages,setLanguages)}</div>;
+        return group && (group.options.length || isPreview) ? <div key={key}>{genericQuestion(group)}</div> : null;
+      })}
+      {manualFilterGroups.filter(group=>!group.key.startsWith("field-")).map(group=>genericQuestion(group))}
+    </> : <>{manualFilterGroups.map(group=>genericQuestion(group))}{specialQuestion("field-modality",modalityOptions,providerDetails.modality,value=>updateDetails("modality",value))}{includedQuestion}{canShowIntro&&specialQuestion("field-language",languageOptions,languages,setLanguages)}</>}
     {canShowIntro&&!reviewEditingBasic&&includedQuestion}
     {canShowIntro&&<details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#007D92]">{({es:"Otra cosa que incluye (opcional)",en:"Other inclusions (optional)",pt:"Outras inclusões (opcional)",it:"Altre inclusioni (facoltativo)"} as const)[modalLocale]}</summary><div className="mt-3"><MaterialTextarea isContanos labelAbove value={included} setValue={setIncluded} placeholder={includedLabel} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/></div></details>}
     {excludedQuestion}
@@ -3065,7 +3102,7 @@ export default function ModalOferente({
       case "notIncluded": setNotIncluded(value); break;
     }
   };
-  const applyWebsiteLocation = async(kind:"destination"|"headquarter",country:string,city:string,mapUrl=""):Promise<boolean> => {
+  const applyWebsiteLocation = async(kind:"destination"|"headquarter",country:string,city:string,mapUrl?:string):Promise<boolean> => {
     if(formLocked) return false;
     const response=await fetch("/api/countries");
     if(!response.ok) return false;
@@ -3082,8 +3119,8 @@ export default function ModalOferente({
     } else {
       const importedMap = normalizeProviderLink(mapUrl, "map") || "";
       setPrimaryVenue(previous => {
-        if (importedMap && ((previous.country && normalize(previous.country) !== normalize(canonical)) ||
-          (previous.city && normalize(previous.city) !== normalize(city)))) return previous;
+        if (mapUrl !== undefined && ((previous.country && normalize(previous.country) !== normalize(canonical)) ||
+          (previous.city && city && normalize(previous.city) !== normalize(city)))) return previous;
         const sameCountry = normalize(previous.country) === normalize(canonical);
         const sameCity = !previous.city || !city || normalize(previous.city) === normalize(city);
         return {
@@ -3121,7 +3158,15 @@ export default function ModalOferente({
       return merged.length?merged:previous;
     });
   };
-  const websiteImport = (importStep:"basic"|"featured"|"all") => <ProviderWebsiteImport key={importStep+":"+websiteImportReset} onWebsiteExtras={importStep==="all"?applyWebsiteExtras:undefined} onPrice={importStep==="all"?value=>{if(priceNegotiable||priceEntries.some(entry=>entry.amount.trim())||providerDetails.filterSelections.some(value=>questionCatalog.find(q=>q.key==="field-cost")?.options.some(option=>option.value===value)))return;if(value.mode==="negotiable"){setPriceNegotiable(true);setShowPriceAmount(false);}else{setPriceEntries([{amount:value.amount,currency:value.currency}]);setPricePeriod(value.period);setPriceNegotiable(false);setShowPriceAmount(true);}}:undefined} onPublicEmail={importStep==="all"?value=>{if(!lockEmail&&!email.trim()){setEmail(prev=>prev.trim()?prev:value);setEmailError("");setIsEmptyEmail(false);}}:undefined} onAllPassports={importStep==="all"?(verified)=>{if(!providerDetails.passportMode){updateDetails("passportMode","all");setPassportUnverified(!verified);setAiConfirmedOptions(prev=>({...prev,passport:verified?["all"]:[]}));}}:undefined} onComplete={importStep==="all"?()=>setWebsiteImported(true):undefined} onMapCandidate={importStep==="all"?url=>setProviderDetails(prev=>prev.destinationMapUrl?prev:{...prev,destinationMapUrl:url}):undefined} onBusyChange={importStep==="all"?setWebsiteImportBusy:undefined} onSuggestions={importStep==="all"?rows=>{applyAutomaticSuggestions(rows,true);}:undefined} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked){setWebsite(value);if(importStep==="all")setWebsiteImported(false);}}}/>;
+  const applyWebsitePassports: NonNullable<React.ComponentProps<typeof ProviderWebsiteImport>["onPassports"]> = ({ mode, countries, explicit }) => {
+    if (providerDetails.passportMode && !passportUnverified) return;
+    const countryNames = new Intl.DisplayNames(["es"], { type: "region" });
+    updateDetails("passportMode", mode === "restricted" ? "" : mode);
+    setPassportCountries(countries.map(code => countryNames.of(code) ?? code));
+    setPassportUnverified(mode === "all" && !explicit);
+    setAiConfirmedOptions(previous => ({ ...previous, passport: explicit ? [mode] : [] }));
+  };
+  const websiteImport = (importStep:"basic"|"featured"|"all") => <ProviderWebsiteImport key={importStep+":"+websiteImportReset} onWebsiteExtras={importStep==="all"?applyWebsiteExtras:undefined} onPrice={importStep==="all"?value=>{if(priceNegotiable||priceEntries.some(entry=>entry.amount.trim())||providerDetails.filterSelections.some(value=>questionCatalog.find(q=>q.key==="field-cost")?.options.some(option=>option.value===value)))return;if(value.mode==="negotiable"){setPriceNegotiable(true);setShowPriceAmount(false);}else{setPriceEntries([{amount:value.amount,currency:value.currency}]);setPricePeriod(value.period);setPriceNegotiable(false);setShowPriceAmount(true);}}:undefined} onPublicEmail={importStep==="all"?value=>{if(!lockEmail&&!email.trim()){setEmail(prev=>prev.trim()?prev:value);setEmailError("");setIsEmptyEmail(false);}}:undefined} onPassports={importStep==="all"?applyWebsitePassports:undefined} onComplete={importStep==="all"?()=>setWebsiteImported(true):undefined} onMapCandidate={importStep==="all"?url=>setProviderDetails(prev=>prev.destinationMapUrl?prev:{...prev,destinationMapUrl:url}):undefined} onBusyChange={importStep==="all"?setWebsiteImportBusy:undefined} onSuggestions={importStep==="all"?rows=>{applyAutomaticSuggestions(rows,true);}:undefined} locale={modalLocale} step={importStep} website={website} disabled={formLocked} preview={isPreview} existing={{title:publicationTitle,name:profileName,description,destinationCountry,destinationCity:providerDetails.destinationCity,providerDescription:providerDetails.providerDescription,providerStartYear:providerDetails.providerStartYear,requirements:providerDetails.requirements,availability:providerDetails.availability,included,notIncluded,headquarterCountry:primaryVenue.country,headquarterCity:primaryVenue.city}} onApply={applyWebsiteField} onLocation={applyWebsiteLocation} onSource={value=>{if(!formLocked){setWebsite(value);if(importStep==="all")setWebsiteImported(false);}}}/>;
   const introCopy=({es:{title:"Publica tu oferta en pocos minutos",sub:"Empieza con tu web o cuéntanos qué ofreces. Podrás revisar y completar todos los datos antes de publicar.",web:"Tengo web",manual:"No tengo web",link:"Enlace de tu oferta",text:"Cuéntanos tu oferta con tus palabras",contact:"Enlace público de tu red social o WhatsApp",next:"Continuar"},en:{title:"Publish your offer in minutes",sub:"Start with your website or describe your offer. You can review and complete every detail before publishing.",web:"I have a website",manual:"I do not have a website",link:"Offer link",text:"Describe your offer in your own words",contact:"Public social media or WhatsApp link",next:"Continue"},pt:{title:"Publique sua oferta em poucos minutos",sub:"Comece pelo seu site ou descreva sua oferta. Revise e complete os dados antes de publicar.",web:"Tenho site",manual:"Não tenho site",link:"Link da oferta",text:"Descreva sua oferta com suas palavras",contact:"Link público de rede social ou WhatsApp",next:"Continuar"},it:{title:"Pubblica la tua offerta in pochi minuti",sub:"Inizia dal sito o descrivi la tua offerta. Puoi rivedere tutti i dati prima di pubblicare.",web:"Ho un sito",manual:"Non ho un sito",link:"Link della tua offerta",text:"Descrivi la tua offerta con parole tue",contact:"Link pubblico social o WhatsApp",next:"Continua"}} as const)[modalLocale];
   const completionCopy=({es:{portal:"¿Ya publicaste? Entra a tu portal",sent:"Tu solicitud fue enviada",review:"Tu publicación gratuita está pendiente de revisión. No se realizó ningún cobro.",finish:"Cerrar",test:"Simulación: no se ha enviado ninguna solicitud.",progress:"Datos completados"},en:{portal:"Already published? Open your portal",sent:"Your request was sent",review:"Your free publication is pending review. No payment was made.",finish:"Close",test:"Simulation: no request was submitted.",progress:"Completed details"},pt:{portal:"Já publicou? Acesse seu portal",sent:"Sua solicitação foi enviada",review:"Sua publicação gratuita está pendente de revisão. Nenhum pagamento foi realizado.",finish:"Fechar",test:"Simulação: nenhuma solicitação foi enviada.",progress:"Dados preenchidos"},it:{portal:"Hai già pubblicato? Apri il tuo portale",sent:"La tua richiesta è stata inviata",review:"La tua pubblicazione gratuita è in attesa di revisione. Non è stato effettuato alcun pagamento.",finish:"Chiudi",test:"Simulazione: nessuna richiesta è stata inviata.",progress:"Dati completati"}} as const)[modalLocale];
   
@@ -3641,7 +3686,7 @@ export default function ModalOferente({
           </div>}
         </section>
         {reviewSection("title",reviewCopy.title,<p className="break-words text-lg font-semibold leading-snug text-[#273166]">{publicationTitle||reviewCopy.notSet}</p>,<input aria-label={reviewCopy.title} value={publicationTitle} onChange={event=>setPublicationTitle(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/>)}
-        {reviewText("description",reviewCopy.description,description,setDescription)}
+        {reviewText("description",reviewCopy.description,presentation,setDescription)}
         {reviewText("included",includedLabel,included,setIncluded)}
         {reviewText("notIncluded",notIncludedLabel,notIncluded,setNotIncluded)}
         {reviewSection("details",detailCopy.about,<dl className="space-y-3">{reviewRow(detailCopy.about,providerDetails.providerDescription)}{reviewRow(detailCopy.year,providerDetails.providerStartYear)}{reviewRow(detailCopy.requirements,providerDetails.requirements)}{reviewRow(detailCopy.availability,providerDetails.availability)}</dl>,featuredContentEditor)}
