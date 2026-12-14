@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { type ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
   ArrowUpRight,
@@ -54,6 +54,41 @@ import {
   type TravelService,
   type TravelServicePaymentItem,
 } from "../shared/types";
+
+const VISIBLE_SUBMISSIONS = 4;
+
+function LoadedSubmissionsList({ rows }: { rows: ReactElement[] }) {
+  const scrollable = rows.length > VISIBLE_SUBMISSIONS;
+  const firstRows = useRef<HTMLDivElement>(null);
+  const [visibleHeight, setVisibleHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    const group = firstRows.current;
+    if (!scrollable || !group) return;
+
+    const measure = () => setVisibleHeight(group.offsetHeight);
+    measure();
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [scrollable]);
+
+  return (
+    <div
+      role={scrollable ? "region" : undefined}
+      aria-label={scrollable ? "Solicitudes cargadas" : undefined}
+      tabIndex={scrollable ? 0 : undefined}
+      className={scrollable ? "max-h-64 overflow-y-auto rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 [scrollbar-color:#94a3b8_transparent] [scrollbar-width:thin] [scrollbar-gutter:stable]" : undefined}
+      style={scrollable ? { maxHeight: visibleHeight } : undefined}
+    >
+      <div ref={firstRows} className="flex flex-col gap-1.5">
+        {rows.slice(0, VISIBLE_SUBMISSIONS)}
+      </div>
+      {scrollable && <div className="mt-1.5 flex flex-col gap-1.5">{rows.slice(VISIBLE_SUBMISSIONS)}</div>}
+    </div>
+  );
+}
 
 export default function UsersSection() {
   const { t } = useTranslation();
@@ -2465,7 +2500,7 @@ export default function UsersSection() {
                                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
                                   Solicitudes cargadas ({allUserServices.length}):
                                 </p>
-                                {allUserServices.map((subService) => {
+                                <LoadedSubmissionsList rows={allUserServices.map((subService) => {
                                   const subExtra = parseTravelServiceExtra(subService);
                                   const subStatus = serviceEffectiveStatus(subService);
                                   const subTitle = String(subExtra.publicationTitle ?? "").trim() || "Sin título propuesto";
@@ -2508,7 +2543,7 @@ export default function UsersSection() {
                                       </div>
                                     </div>
                                   );
-                                })}
+                                })} />
                               </div>
                             );
                           })()}
