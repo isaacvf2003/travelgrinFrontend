@@ -18,6 +18,7 @@ import CountryMultiSelect from "../CountryMultiSelect";
 import TurnstileWidget from "@/components/TurnstileWidget";
 import ProviderWebsiteImport, {type ImportKey} from "./ProviderWebsiteImport";
 import ProviderRewrite from "./ProviderRewrite";
+import ProviderDescriptionEditor from "./ProviderDescriptionEditor";
 import { normalizeProviderLink } from "@/app/lib/providerLinks";
 import { canonicalTaxonomy, configuredQuestions, emptyFormConfig, sanitizeFormConfig, providerQuestions, type ProviderFormConfig } from "@/app/lib/providerFormConfig";
 import ProviderClassificationAssistant, { type ClassificationSuggestion, type PublicationDraft } from "./ProviderClassificationAssistant";
@@ -3677,7 +3678,7 @@ export default function ModalOferente({
       {reviewEdit===key?<div className="space-y-3">{editor}{reviewEditFooter(key)}</div>:read}
     </section>
   );
-  const reviewText = (key: "description" | "included" | "notIncluded",label: string,value: string,setValue:(value:string)=>void) => reviewSection(key,label,reviewValue(value),<textarea aria-label={label} value={value} onChange={event=>setValue(event.target.value)} maxLength={key==="description"?4000:500} rows={4} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 resize-y" />);
+  const reviewText = (key: "included" | "notIncluded",label: string,value: string,setValue:(value:string)=>void) => reviewSection(key,label,reviewValue(value),<textarea aria-label={label} value={value} onChange={event=>setValue(event.target.value)} maxLength={500} rows={4} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 resize-y" />);
   const featuredContentEditor = (
     <div className="space-y-4">
       {!canShowIntro && organizationProfileFields}
@@ -3716,7 +3717,12 @@ export default function ModalOferente({
           </div>}
         </section>
         {reviewSection("title",reviewCopy.title,<p className="break-words text-lg font-semibold leading-snug text-[#273166]">{publicationTitle||reviewCopy.notSet}</p>,<input aria-label={reviewCopy.title} value={publicationTitle} onChange={event=>setPublicationTitle(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"/>)}
-        {reviewText("description",reviewCopy.description,presentation,setDescription)}
+        {reviewSection("description", reviewCopy.description,
+          presentation.trim()
+            ? <RichText value={presentation} className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800" />
+            : reviewValue(""),
+          <ProviderDescriptionEditor label={reviewCopy.description} value={presentation} onChange={setDescription} />,
+        )}
         {reviewText("included",includedLabel,included,setIncluded)}
         {reviewText("notIncluded",notIncludedLabel,notIncluded,setNotIncluded)}
         {reviewSection("details",detailCopy.about,<dl className="space-y-3">{reviewRow(detailCopy.about,providerDetails.providerDescription)}{reviewRow(detailCopy.year,providerDetails.providerStartYear)}{reviewRow(detailCopy.requirements,providerDetails.requirements)}{reviewRow(detailCopy.availability,providerDetails.availability)}</dl>,featuredContentEditor)}
