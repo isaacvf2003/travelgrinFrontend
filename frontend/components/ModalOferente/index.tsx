@@ -590,6 +590,7 @@ type ProviderFormDraft = {
   manualContact?:string;
   basicPhase?: "questions"|"confirm";
   analysisSource?:string;
+  websiteImported?: boolean;
   updatedAt: number;
   step: Step;
   reviewEditingBasic?: boolean;
@@ -1461,6 +1462,10 @@ export default function ModalOferente({
       if(parsed.publicationTitle||parsed.website||parsed.description||parsed.profileName)setRestoredDraft(true);
       if(parsed.publicationTitle||parsed.website||parsed.description||parsed.step!=="basic")setShowIntro(false);
       setSourceMode(parsed.sourceMode==="manual"?"manual":"web");
+      const restoredWebsiteImport = parsed.sourceMode === "web" && Boolean(
+        normalizeProviderLink(parsed.website ?? "") && parsed.publicationTitle && parsed.profileName && parsed.description
+      );
+      setWebsiteImported(parsed.websiteImported ?? restoredWebsiteImport);
       if(parsed.manualContactKind&&["whatsapp","instagram","facebook","web"].includes(parsed.manualContactKind))setManualContactKind(parsed.manualContactKind);
       setManualContact(String(parsed.manualContact??""));
       setBasicPhase(parsed.basicPhase==="confirm"?"confirm":"questions");
@@ -1524,7 +1529,7 @@ export default function ModalOferente({
     if (publicationChangeMode || requestKind === "edit_publication" || sourcePublicationId.trim()) return;
     const draft: ProviderFormDraft = {
       version: PROVIDER_DRAFT_VERSION,
-      sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,
+      sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,websiteImported,
       updatedAt: Date.now(),
       step,
       reviewEditingBasic,
@@ -1569,7 +1574,7 @@ export default function ModalOferente({
   }, [
     acceptedTerms,
     freeSubmissionComplete,
-    sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,
+    sourceMode,manualContactKind,manualContact,basicPhase,analysisSource,websiteImported,
     contactLinks,
     description,
     destinationAvailabilityCountries,
@@ -3002,7 +3007,18 @@ export default function ModalOferente({
   });
   const aiAnalysisKey=JSON.stringify([modalLocale,analysisSource||description,profileName,providerDetails.destinationCity,destinationCountry,{category:proposalCategories,priceNegotiable,priceEntries,pricePeriod,passportCountries,filters:providerDetails.filterSelections.filter(v=>manualFilterGroups.some(g=>providerQuestions.some(q=>q.id===g.key&&q.phase==="basic")&&g.options.some(o=>o.value===v))),startDate:providerDetails.startDate,passportMode:providerDetails.passportMode,conditionalAnswers:providerDetails.conditionalAnswers}]);
   const autoClassify = canShowIntro && step === "basic" && basicPhase === "confirm" && !reviewEditingBasic;
-  const classificationAssistant = (
+  const importedClassification = autoClassify && sourceMode === "web" && websiteImported;
+  const classificationAssistant = importedClassification ? (
+    <p role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">
+      <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+      {({
+        es: "Análisis de la web completado. Ya podés revisar tu publicación.",
+        en: "Website analysis complete. Your publication is ready to review.",
+        pt: "Análise do site concluída. Você já pode revisar sua publicação.",
+        it: "Analisi del sito completata. Ora puoi rivedere la pubblicazione.",
+      } as const)[modalLocale]}
+    </p>
+  ) : (
     <ProviderClassificationAssistant locale={modalLocale} description={analysisSource||description} name={profileName} destination={[providerDetails.destinationCity,destinationCountry].filter(Boolean).join(", ")} answers={aiAnswers} auto={autoClassify} completed={completedAiAnalysis===aiAnalysisKey} onComplete={()=>setCompletedAiAnalysis(aiAnalysisKey)} preview={isPreview} disabled={formLocked} onApply={applyClassificationSuggestion} onDraft={applyPublicationDraft} onSuggestions={applyAutomaticSuggestions}/>
   );
   const basicClassification = <div className="relative z-[2] space-y-4">
@@ -3069,7 +3085,7 @@ export default function ModalOferente({
   };
   const applyWebsiteExtras: NonNullable<React.ComponentProps<typeof ProviderWebsiteImport>["onWebsiteExtras"]> = ({images,logo,contacts}) => {
     const importedAsset = (url:string):ImageAsset => ({url,secureUrl:url,publicId:"",source:"data-url"});
-    const extraImages=images.filter(url=>!serviceImages.includes(url)).slice(0,Math.max(0,5-serviceImages.length));
+    const extraImages=[...new Set(images)].filter(url=>url!==logo&&!serviceImages.includes(url)).slice(0,Math.max(0,5-serviceImages.length));
     if(extraImages.length){
       setServiceImages([...serviceImages,...extraImages]);
       setServiceImageAssets([...serviceImages.map((url,index)=>serviceImageAssets[index]??importedAsset(url)),...extraImages.map(importedAsset)]);

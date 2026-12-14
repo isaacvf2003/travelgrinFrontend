@@ -117,12 +117,13 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
         const validImage = (value: unknown): value is string =>
           typeof value==="string" && value.length<=700000 && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value);
         const extras=data.websiteExtras;
-        const images=Array.isArray(extras?.images)?extras.images.filter(validImage).slice(0,5):validImage(data.previewImage)?[data.previewImage]:[];
+        const images = Array.isArray(extras?.images) ? extras.images.filter(validImage).slice(0, 5) : [];
+        if (!images.length && validImage(data.previewImage)) images.push(data.previewImage);
         const contacts=Array.isArray(extras?.contacts)?extras.contacts.filter((entry: any) => typeof entry?.kind==="string"&&typeof entry?.url==="string").slice(0,12):[];
         onWebsiteExtras?.({images,logo:validImage(extras?.logo)?extras.logo:"",contacts});
       }
       setSearched(true);
-      if(suggestions.length)onComplete?.();
+      if (suggestions.length || (Array.isArray(data.suggestions) && data.suggestions.length)) onComplete?.();
     } catch {
       if (!controller.signal.aborted) setError(c.error);
     } finally {
