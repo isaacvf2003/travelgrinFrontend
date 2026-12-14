@@ -16,9 +16,10 @@ function descriptionText(node: Node): string {
   return content;
 }
 
-export default function ProviderDescriptionEditor({ label, value, onChange }: {
+export default function ProviderDescriptionEditor({ label, value, onChange, disabled }: {
   label: string;
   value: string;
+  disabled: boolean;
   onChange: (value: string) => void;
 }) {
   const editor = useRef<HTMLDivElement>(null);
@@ -30,7 +31,7 @@ export default function ProviderDescriptionEditor({ label, value, onChange }: {
 
   function sync() {
     const field = editor.current;
-    if (!field) return;
+    if (!field || disabled) return;
     const next = Array.from(field.childNodes, descriptionText).join("").trim();
     if (next.length <= 4000) onChange(next);
     else field.innerHTML = sanitizeRichText(value);
@@ -42,12 +43,13 @@ export default function ProviderDescriptionEditor({ label, value, onChange }: {
       role="textbox"
       aria-label={label}
       aria-multiline="true"
-      contentEditable
+      aria-disabled={disabled}
+      contentEditable={!disabled}
       onInput={event => { if (!(event.nativeEvent as InputEvent).isComposing) sync(); }}
       onCompositionEnd={sync}
       onPaste={event => {
         event.preventDefault();
-        document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
+        if (!disabled) document.execCommand("insertText", false, event.clipboardData.getData("text/plain"));
       }}
       onDrop={event => event.preventDefault()}
       className="rich-text-content min-h-28 w-full whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-800 outline-none focus:ring-2 focus:ring-[#00A9C6]/30"

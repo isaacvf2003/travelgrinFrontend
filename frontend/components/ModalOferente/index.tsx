@@ -3721,7 +3721,7 @@ export default function ModalOferente({
           presentation.trim()
             ? <RichText value={presentation} className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800" />
             : reviewValue(""),
-          <ProviderDescriptionEditor label={reviewCopy.description} value={presentation} onChange={setDescription} />,
+          <ProviderDescriptionEditor label={reviewCopy.description} value={presentation} onChange={setDescription} disabled={formLocked} />,
         )}
         {reviewText("included",includedLabel,included,setIncluded)}
         {reviewText("notIncluded",notIncludedLabel,notIncluded,setNotIncluded)}
