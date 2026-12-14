@@ -17,7 +17,7 @@ type Props = {
   preview?: boolean;
   existing: Partial<Record<ImportKey,string>>;
   onApply: (key:ImportKey,value:string) => void;
-  onLocation: (kind:"destination"|"headquarter",country:string,city:string) => Promise<boolean>;
+  onLocation: (kind:"destination"|"headquarter",country:string,city:string,mapUrl?:string) => Promise<boolean>;
   onSource: (value:string) => void;
   onBusyChange?: (busy:boolean) => void;
   onSuggestions?: (rows:ClassificationSuggestion[]) => void;
@@ -96,9 +96,16 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           const cityKey:ImportKey=kind==="destination"?"destinationCity":"headquarterCity";
           const country=suggestions.find(field=>field.key===countryKey);
           const city=suggestions.find(field=>field.key===cityKey);
-          // Preserve locations the provider already entered; imports fill empty fields only.
-          if(country&&!existing[countryKey]?.trim()&&!existing[cityKey]?.trim()&&!controller.signal.aborted){
-            try{if(await onLocation(kind,country.value,city?.value||""))used.push(kind);else setError(c.locationError);}catch{setError(c.locationError);}
+          const headquarterMap = kind === "headquarter" ? normalizeProviderLink(data.headquarterMapUrl, "map") || "" : "";
+          const hasExistingLocation = Boolean(existing[countryKey]?.trim() || existing[cityKey]?.trim());
+          // The location handler can fill an empty map for the same headquarters.
+          if (country && (!hasExistingLocation || headquarterMap) && !controller.signal.aborted) {
+            try {
+              if (await onLocation(kind, country.value, city?.value || "", headquarterMap)) used.push(kind);
+              else if (!hasExistingLocation) setError(c.locationError);
+            } catch {
+              if (!hasExistingLocation) setError(c.locationError);
+            }
           }
         }
         if(controller.signal.aborted)return;

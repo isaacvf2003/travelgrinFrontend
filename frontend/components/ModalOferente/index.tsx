@@ -2221,6 +2221,7 @@ export default function ModalOferente({
       return false;
     }
     if (canShowIntro&&((providerDetails.destinationMapUrl.trim()&&!normalizeProviderLink(providerDetails.destinationMapUrl,"map"))||[primaryVenue,...providerDetails.additionalVenues].some(v=>v.mapUrl.trim()&&!normalizeProviderLink(v.mapUrl,"map"))||contactLinks.some(v=>v.url.trim()&&!normalizeProviderLink(v.url,v.kind)))) {toast.error(detailCopy.invalidLink);return false;}
+    if (canShowIntro && providerDetails.providerStartYear && (!/^\d{4}$/.test(providerDetails.providerStartYear)||Number(providerDetails.providerStartYear)>new Date().getFullYear()||Number(providerDetails.providerStartYear)<1000)) {toast.error(detailCopy.invalidYear);return false;}
     if (canShowIntro&&(providerDetails.additionalVenues.some(v=>!v.country.trim()||!v.city.trim())||(!primaryVenue.country.trim()&&Boolean(primaryVenue.city.trim()||primaryVenue.mapUrl.trim())))) {toast.error(detailCopy.invalidVenue);return false;}
     setIsEmptyTerms(false);
     return true;
@@ -2240,7 +2241,7 @@ export default function ModalOferente({
       );
       return false;
     }
-    if (providerDetails.providerStartYear && (!/^\d{4}$/.test(providerDetails.providerStartYear)||Number(providerDetails.providerStartYear)>new Date().getFullYear()||Number(providerDetails.providerStartYear)<1000)) {toast.error(detailCopy.invalidYear);return false;}
+    if (!canShowIntro && providerDetails.providerStartYear && (!/^\d{4}$/.test(providerDetails.providerStartYear)||Number(providerDetails.providerStartYear)>new Date().getFullYear()||Number(providerDetails.providerStartYear)<1000)) {toast.error(detailCopy.invalidYear);return false;}
     if (providerDetails.additionalVenues.some(v=>!v.country.trim()||!v.city.trim())) {toast.error(detailCopy.invalidVenue);return false;}
     if (contactLinks.filter(v=>v.url.trim()).length>12) {toast.error(detailCopy.invalidLink);return false;}
     if ([primaryVenue,...providerDetails.additionalVenues].some(v=>v.mapUrl.trim()&&!normalizeProviderLink(v.mapUrl,"map")) || contactLinks.some(v=>v.url.trim()&&!normalizeProviderLink(v.url,v.kind))) {toast.error(detailCopy.invalidLink);return false;}
@@ -2408,7 +2409,7 @@ export default function ModalOferente({
       receivingCountriesMode: providerDetails.passportMode || "all",
       receivingCountries: providerDetails.passportMode==="all"?[]:passportCountries,
       providerDescription: providerDetails.providerDescription,
-      providerStartYear: isPaidPlan?providerDetails.providerStartYear:"",
+      providerStartYear: isPaidPlan || canShowIntro ? providerDetails.providerStartYear : "",
       requirements: providerDetails.requirements,
       availability: providerDetails.availability,
       contanos: presentation.slice(0, 4000),
@@ -3064,7 +3065,7 @@ export default function ModalOferente({
       case "notIncluded": setNotIncluded(value); break;
     }
   };
-  const applyWebsiteLocation = async(kind:"destination"|"headquarter",country:string,city:string):Promise<boolean> => {
+  const applyWebsiteLocation = async(kind:"destination"|"headquarter",country:string,city:string,mapUrl=""):Promise<boolean> => {
     if(formLocked) return false;
     const response=await fetch("/api/countries");
     if(!response.ok) return false;
@@ -3078,8 +3079,19 @@ export default function ModalOferente({
       if(destinationAvailabilityMode==="some"&&!destinationAvailabilityCountries.some(value=>[canonical,match.name?.common,match.cca2].some(v=>typeof v==="string"&&normalize(v)===normalize(value)))) return false;
       setDestinationCountry(canonical);
       if(city||normalize(canonical)!==normalize(destinationCountry)) updateDetails("destinationCity",city);
-    }else{
-      setPrimaryVenue(prev=>normalize(canonical)===normalize(prev.country)?{...prev,country:canonical,city:city||prev.city,...(city&&normalize(city)!==normalize(prev.city)?{mapUrl:""}:{})}:{country:canonical,city,mapUrl:""});
+    } else {
+      const importedMap = normalizeProviderLink(mapUrl, "map") || "";
+      setPrimaryVenue(previous => {
+        if (importedMap && ((previous.country && normalize(previous.country) !== normalize(canonical)) ||
+          (previous.city && normalize(previous.city) !== normalize(city)))) return previous;
+        const sameCountry = normalize(previous.country) === normalize(canonical);
+        const sameCity = !previous.city || !city || normalize(previous.city) === normalize(city);
+        return {
+          country: canonical,
+          city: city || (sameCountry ? previous.city : ""),
+          mapUrl: (sameCountry && sameCity ? previous.mapUrl : "") || importedMap,
+        };
+      });
     }
     return true;
   };
@@ -3272,6 +3284,15 @@ export default function ModalOferente({
     <progress aria-label={qualityText.score} value={qualityDone} max={qualityChecks.length} className="mt-4 block h-2 w-full overflow-hidden rounded-full accent-[#0B8FA3]"/>
     {qualityMissing.length?<details className="group mt-3 rounded-xl border border-[#CDEAE9] bg-white/80"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-semibold text-[#007D92] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0B8FA3]"><span>{qualityText.missing} <span className="font-normal text-slate-500">({qualityMissing.length})</span></span><ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true"/></summary><div className="border-t border-[#E3F2F1] px-3 pb-3 pt-2"><ul className="grid gap-2 sm:grid-cols-2">{qualityMissing.map((item,index)=><li key={index} className="flex items-start gap-2 text-xs leading-relaxed text-slate-700"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0B8FA3]"/>{item.label}</li>)}</ul><p className="mt-3 text-xs leading-relaxed text-slate-500">{qualityText.optional}</p></div></details>:<p className="mt-3 flex items-center gap-2 text-sm font-medium text-[#0E706A]"><Check className="h-4 w-4 shrink-0" aria-hidden="true"/>{qualityText.complete}</p>}
   </section>;
+  const organizationProfileFields = (
+    <>
+      <MaterialTextarea isContanos labelAbove value={providerDetails.providerDescription}
+        setValue={value=>updateDetails("providerDescription",value)} placeholder={detailCopy.about}
+        textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
+      <ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear}
+        onChange={value=>updateDetails("providerStartYear",value)} maxLength={4} icon={FileText} />
+    </>
+  );
   const basicStep = (
     <>
       {!reviewEditingBasic&&!manualFlow&&!canShowIntro&&websiteImport("basic")}
@@ -3351,7 +3372,7 @@ export default function ModalOferente({
       </>}
       {sectionHeading(canShowIntro?questionsCopy.filters:layoutCopy.identity)}
       {basicClassification}
-      {canShowIntro&&!reviewEditingBasic&&<details className="rounded-2xl border border-[#BFEAF3] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">{formCopy.organization} · {mt("oferente_sede")}</summary><div className="mt-3 space-y-3">{primaryVenueEditor}<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm text-[#007D92]">{({es:"Detalles adicionales (opcional)",en:"Additional details (optional)",pt:"Detalhes adicionais (opcional)",it:"Dettagli aggiuntivi (facoltativo)"} as const)[modalLocale]}</summary><div className="mt-3 space-y-3"><ProviderTextField label={detailCopy.requirements} value={providerDetails.requirements} onChange={v=>updateDetails("requirements",v)} maxLength={500} icon={FileText}/></div></details></div></details>}
+      {canShowIntro&&!reviewEditingBasic&&<details className="rounded-2xl border border-[#BFEAF3] bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-[#273166]">{formCopy.organization} · {mt("oferente_sede")}</summary><div className="mt-3 space-y-3">{primaryVenueEditor}{organizationProfileFields}<details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm text-[#007D92]">{({es:"Detalles adicionales (opcional)",en:"Additional details (optional)",pt:"Detalhes adicionais (opcional)",it:"Dettagli aggiuntivi (facoltativo)"} as const)[modalLocale]}</summary><div className="mt-3 space-y-3"><ProviderTextField label={detailCopy.requirements} value={providerDetails.requirements} onChange={v=>updateDetails("requirements",v)} maxLength={500} icon={FileText}/></div></details></div></details>}
       {(!canShowIntro||reviewEditingBasic)&&<>{sectionHeading(layoutCopy.contact)}
       <div className="space-y-4">
         {(!canShowIntro||reviewEditingBasic)&&<MaterialTextarea maxLengthOverride={4000} value={presentation} setValue={setDescription} isContanos placeholder={"* " + t("contanos")} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />}
@@ -3557,7 +3578,7 @@ export default function ModalOferente({
             </div>
           </div>
         </div>
-<MaterialTextarea isContanos value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")}/><ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>{primaryVenueEditor}{additionalVenueEditor}</div>,Boolean(providerLogo&&primaryVenue.country))}
+{!canShowIntro&&<>{organizationProfileFields}{primaryVenueEditor}</>}{additionalVenueEditor}</div>,Boolean(providerLogo&&primaryVenue.country))}
     {canShowIntro?<><button type="button" disabled={formLocked} onClick={goReview} className="w-full rounded-xl bg-[#273166] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{featureCopy.next} · {featuredPriceBreakdown.finalLabel}</button><button type="button" onClick={()=>{setStep("basic");setBasicPhase("confirm");modalBodyRef.current?.scrollTo({top:0});}} className="w-full text-sm text-[#007D92]">{questionsCopy.back}</button></>:paidPlanCard}
   </>;
 
@@ -3584,8 +3605,7 @@ export default function ModalOferente({
   const reviewText = (key: "description" | "included" | "notIncluded",label: string,value: string,setValue:(value:string)=>void) => reviewSection(key,label,reviewValue(value),<textarea aria-label={label} value={value} onChange={event=>setValue(event.target.value)} maxLength={key==="description"?4000:500} rows={4} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-[#00A9C6]/30 resize-y" />);
   const featuredContentEditor = (
     <div className="space-y-4">
-      <MaterialTextarea isContanos labelAbove value={providerDetails.providerDescription} setValue={v=>updateDetails("providerDescription",v)} placeholder={detailCopy.about} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
-      <ProviderTextField label={detailCopy.year} value={providerDetails.providerStartYear} onChange={v=>updateDetails("providerStartYear",v)} maxLength={4} icon={FileText}/>
+      {!canShowIntro && organizationProfileFields}
       <MaterialTextarea isContanos labelAbove value={providerDetails.requirements} setValue={v=>updateDetails("requirements",v)} placeholder={detailCopy.requirements} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
       <MaterialTextarea isContanos labelAbove value={providerDetails.availability} setValue={v=>updateDetails("availability",v)} placeholder={detailCopy.availability} textCharsRestantes={t("caracteres_restantes")} textPerfecto={t("perfecto")} />
     </div>
