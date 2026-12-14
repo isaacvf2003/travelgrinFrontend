@@ -26,7 +26,6 @@ type Props = {
   onComplete?: () => void;
   onPassports?: (policy: ImportedPassportPolicy) => void;
   onPublicEmail?: (email:string) => void;
-  onMapCandidate?: (url:string) => void;
   onPrice?: (value:{mode:"negotiable"}|{mode:"amount";amount:string;currency:string;period:"day"|"week"|"month"|"year"|"once"}) => void;
   onWebsiteExtras?: (extras: {images:string[]; logo:string; contacts:Array<{kind:string;url:string}>}) => void;
 };
@@ -41,7 +40,7 @@ const COPY = {
 const BASIC_KEYS: ImportKey[] = ["title","name","description","destinationCountry","destinationCity"];
 const FEATURED_KEYS: ImportKey[] = ["providerDescription","providerStartYear","requirements","availability","included","notIncluded","headquarterCountry","headquarterCity"];
 
-export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onPassports,onPublicEmail,onMapCandidate,onPrice,onWebsiteExtras}:Props) {
+export default function ProviderWebsiteImport({locale,step,website,disabled,preview=false,existing,onApply,onLocation,onSource,onBusyChange,onSuggestions,onComplete,onPassports,onPublicEmail,onPrice,onWebsiteExtras}:Props) {
   const c = COPY[locale];
   const latestSuggestions = useRef(onSuggestions);
   latestSuggestions.current = onSuggestions;
@@ -100,12 +99,12 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           const cityKey:ImportKey=kind==="destination"?"destinationCity":"headquarterCity";
           const country=suggestions.find(field=>field.key===countryKey);
           const city=suggestions.find(field=>field.key===cityKey);
-          const headquarterMap = kind === "headquarter" ? normalizeProviderLink(data.headquarterMapUrl, "map") || "" : "";
+          const mapUrl = normalizeProviderLink(kind === "headquarter" ? data.headquarterMapUrl : data.mapCandidate, "map") || "";
           const hasExistingLocation = Boolean(existing[countryKey]?.trim() || existing[cityKey]?.trim());
-          // The location handler can fill an empty map for the same headquarters.
-          if (country && (!hasExistingLocation || kind === "headquarter") && !controller.signal.aborted) {
+          // The location handler fills missing city and map values only when the current location matches.
+          if (country && !controller.signal.aborted) {
             try {
-              if (await onLocation(kind, country.value, city?.value || "", headquarterMap)) used.push(kind);
+              if (await onLocation(kind, country.value, city?.value || "", mapUrl)) used.push(kind);
               else if (!hasExistingLocation) setError(c.locationError);
             } catch {
               if (!hasExistingLocation) setError(c.locationError);
@@ -126,10 +125,6 @@ export default function ProviderWebsiteImport({locale,step,website,disabled,prev
           onPassports?.({ mode: "all", countries: [], explicit: policy?.explicit === true || data.allPassports === true });
         }
         if(typeof data.publicEmail==="string"&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.publicEmail))onPublicEmail?.(data.publicEmail);
-        if(used.includes("destination")&&typeof data.mapCandidate==="string"){
-          const map=normalizeProviderLink(data.mapCandidate,"map");
-          if(map)onMapCandidate?.(map);
-        }
         if(data.priceQuote?.mode==="negotiable")onPrice?.({mode:"negotiable"});
         if(data.priceQuote?.mode==="amount"&&typeof data.priceQuote.amount==="string"&&typeof data.priceQuote.currency==="string"&&["day","week","month","year","once"].includes(data.priceQuote.period))onPrice?.(data.priceQuote);
         if(!data.priceQuote)onPrice?.({mode:"negotiable"});
