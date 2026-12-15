@@ -2,6 +2,7 @@
 
 import { type ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import ProviderPublicationSummary from "./ProviderPublicationSummary";
 import {
   ArrowUpRight,
   Building2,
@@ -2439,17 +2440,6 @@ export default function UsersSection() {
               const serviceCategories = normalizeStringArray((serviceExtra.category as string[] | string | undefined) ?? service.category);
               const linkedPublications = isDemandante ? [] : publicationsByProviderEmail.get(String(service.email ?? "").toLowerCase()) ?? [];
               const totalSubmissionsByEmail = serviceSubmissionCountsByEmail.get(String(service.email ?? "").toLowerCase()) ?? 1;
-              const aggregated = linkedPublications.reduce(
-                (acc, publication) => {
-                  const metrics = readPublicationAnalytics(publication);
-                  acc.views += metrics.views;
-                  acc.leads += metrics.leads;
-                  acc.favorites += metrics.favorites;
-                  acc.shares += metrics.shares;
-                  return acc;
-                },
-                { views: 0, leads: 0, favorites: 0, shares: 0 },
-              );
               return (
                 <article key={service.id} className="rounded-2xl border border-slate-100 bg-white p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2547,24 +2537,7 @@ export default function UsersSection() {
                               </div>
                             );
                           })()}
-                          <div className="mt-2 text-xs text-slate-600">
-                            <b>Tiene {linkedPublications.length} publicación(es) activa(s)</b>
-                            {linkedPublications.length ? (
-                              <div className="mt-1 space-y-1">
-                                {linkedPublications.slice(0, 3).map((publication) => (
-                                  <div key={`${service.id}-${publication.id}`}>
-                                    [{normalizeVisibleText(linkedPublicationPlanLabel(publication))}] {normalizeVisibleText(publication.title || "Sin título")} — {normalizeVisibleText(publication.publisherName || "Sin oferente")}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5">Visitas: {aggregated.views}</span>
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5">Leads: {aggregated.leads}</span>
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5">Favoritos: {aggregated.favorites}</span>
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5">Compartidos: {aggregated.shares}</span>
-                          </div>
+                          <ProviderPublicationSummary publications={linkedPublications} />
                           {String(serviceExtra.monthlySubscriptionStatus ?? "").trim().toLowerCase() === "cancelled" ? (
                             <p className="mt-2 rounded-lg border border-violet-200 bg-violet-50 px-2 py-1 text-xs text-violet-900">
                               <b>Suscripción mensual cancelada:</b> la publicación vinculada sigue activa hasta su vencimiento actual y luego queda pausada si no se reactiva.
